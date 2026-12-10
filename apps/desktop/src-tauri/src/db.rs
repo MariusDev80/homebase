@@ -57,6 +57,12 @@ pub fn migrations() -> Vec<Migration> {
             sql: include_str!("../migrations/V8__habits.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 9,
+            description: "net_access",
+            sql: include_str!("../migrations/V9__net_access.sql"),
+            kind: MigrationKind::Up,
+        },
     ]
 }
 

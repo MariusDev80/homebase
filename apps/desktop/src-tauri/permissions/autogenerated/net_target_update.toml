@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-net-target-update"
+description = "Enables the net_target_update command without any pre-configured scope."
+commands.allow = ["net_target_update"]
+
+[[permission]]
+identifier = "deny-net-target-update"
+description = "Denies the net_target_update command without any pre-configured scope."
+commands.deny = ["net_target_update"]

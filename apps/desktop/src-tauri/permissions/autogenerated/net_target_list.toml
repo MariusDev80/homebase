@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-net-target-list"
+description = "Enables the net_target_list command without any pre-configured scope."
+commands.allow = ["net_target_list"]
+
+[[permission]]
+identifier = "deny-net-target-list"
+description = "Denies the net_target_list command without any pre-configured scope."
+commands.deny = ["net_target_list"]

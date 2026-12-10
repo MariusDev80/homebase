@@ -6,10 +6,20 @@ use std::net::IpAddr;
 pub const URL_MAX_LEN: usize = 2048;
 const HOST_MAX_LEN: usize = 253;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum TargetScope {
     Public,
     Lan,
+}
+
+impl TargetScope {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            TargetScope::Public => "public",
+            TargetScope::Lan => "lan",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

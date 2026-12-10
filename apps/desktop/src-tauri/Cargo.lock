@@ -1766,6 +1766,7 @@ name = "homebase"
 version = "0.0.0"
 dependencies = [
  "chrono",
+ "idna",
  "jiff",
  "reqwest",
  "rfd 0.16.0",

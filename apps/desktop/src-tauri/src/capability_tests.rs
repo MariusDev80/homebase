@@ -49,6 +49,11 @@ fn main_window_permissions_are_exactly_the_expected_ones() {
             "allow-set-autostart",
             "allow-weather-forecast",
             "allow-weather-geocode",
+            "allow-net-target-list",
+            "allow-net-target-request",
+            "allow-net-target-update",
+            "allow-net-target-rename",
+            "allow-net-target-delete",
             "allow-backup-list",
             "allow-backup-create",
             "allow-backup-open-folder",
@@ -381,6 +386,58 @@ fn data_commands_of_lot_tc3_add_exactly_twenty_five_permissions() {
     assert_eq!(count("allow-note-"), 5);
     assert_eq!(count("allow-shortcut-"), 6);
     assert_eq!(count("allow-todo-"), 14);
+}
+
+/// Outbound allowlist, lot OH2: five permissions (the other net_*, feed_* and probe_* ones come
+/// with their own lots), and still no `dialog:` permission (the dialog is opened from Rust).
+#[test]
+fn net_commands_add_exactly_five_permissions_so_far() {
+    let count = |prefix: &str| {
+        permissions()
+            .iter()
+            .filter(|p| p.as_str().is_some_and(|s| s.starts_with(prefix)))
+            .count()
+    };
+    assert_eq!(count("allow-net-target-"), 5);
+    assert_eq!(count("allow-net-settings-"), 0);
+    assert_eq!(count("allow-feed-"), 0);
+    assert_eq!(count("allow-probe-"), 0);
+}
+
+#[test]
+fn net_sql_stays_in_net_modules() {
+    let mut files = Vec::new();
+    rust_sources(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut files,
+    );
+    let tables = ["net_targets", "net_settings", "feed_filters", "feed_items"];
+    for file in files {
+        let path = file.to_string_lossy().replace('\\', "/");
+        // Allowed locations (spec http-client 12); tests and this guard are exempt.
+        if path.ends_with("capability_tests.rs")
+            || path.contains("/net/targets/")
+            || path.ends_with("/net/settings.rs")
+            || path.contains("/feed/")
+            || path.ends_with("_tests.rs")
+        {
+            continue;
+        }
+        let text = fs::read_to_string(&file).expect("read source");
+        let production = text
+            .split(
+                "#[cfg(test)]
+mod tests",
+            )
+            .next()
+            .expect("production part");
+        for table in tables {
+            assert!(
+                !production.contains(table),
+                "{path} mentions {table} outside the net modules"
+            );
+        }
+    }
 }
 
 fn read_json(name: &str) -> Value {

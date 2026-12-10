@@ -8,13 +8,14 @@
 // The consumers of these modules (target list, feeds, probes) arrive in the lots OH2 to OH5.
 #[allow(dead_code)]
 pub mod address;
+pub mod command_error;
 #[allow(dead_code)]
 pub mod fetch;
 #[allow(dead_code)]
 pub mod host_gate;
 #[allow(dead_code)]
 pub mod resolver;
-#[allow(dead_code)]
+pub mod targets;
 pub mod url_policy;
 
 use fetch::{Fetched, HttpTransport, OutboundRequest, RawResponse};

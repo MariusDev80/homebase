@@ -254,14 +254,17 @@ Ordre strict, dans la commande Rust :
 0. `ctx.ensure_writable()?` (restauration armée → `unavailable`, T7 d'O3) ; `validate::new_id(id)` (forme UUID, sinon `invalid_input { field: "id" }`).
 1. Valider l'entrée (types, longueurs, §11.2) et la politique d'URL ou d'hôte (§6.2) ; déduire le `scope`. Échec → erreur, aucun dialogue.
 2. Refuser un doublon d'identité (§12) ou d'identifiant → `already_exists { id }` (id de la cible existante) ; 50 cibles déjà présentes → `limit_reached`. Aucun dialogue.
-3. Cible publique désignée par un nom : le résoudre par le résolveur gardé (§6.3), sans se connecter. Échec DNS → `dns` ; adresse interdite → `private_name` si toutes les adresses sont de classe `Lan`, sinon `forbidden_address`. (Information au moment de l'ajout ; la vérification qui fait foi est celle de chaque connexion.)
-4. Prendre le verrou de dialogue (§5.4) ; fenêtre principale non visible → `window_hidden` (un dialogue ne surgit jamais depuis la zone de notification).
-5. Ouvrir le **dialogue natif** (dans `spawn_blocking`, parent = fenêtre principale) avec un texte construit par une fonction pure (§5.5). Refus → `declined`.
-6. Dans une transaction `BEGIN IMMEDIATE` : revérifier la limite et le doublon (`already_exists`), insérer la ligne (`consented_at` = `created_at` = `updated_at` = `ctx.now()`), relire et renvoyer la cible.
+3. Prendre le verrou de dialogue (§5.4) ; refus récent → `dialog_busy` ; fenêtre principale non visible ou réduite → `window_hidden` (un dialogue ne surgit jamais depuis la zone de notification).
+4. Ouvrir le **dialogue natif** (dans `spawn_blocking`, parent = fenêtre principale) avec un texte construit par une fonction pure (§5.5), qui ne dépend d'aucune résolution. Refus → `declined`.
+5. Après « Autoriser » seulement, pour une cible publique désignée par un nom : le résoudre par le résolveur gardé (§6.3), sans se connecter, sous un délai de 5 s. Échec DNS ou délai → `dns` ; adresse interdite → `private_name` si toutes les adresses sont de classe `Lan`, sinon `forbidden_address` ; rien n'est inséré. (Information au moment de l'ajout ; la vérification qui fait foi est celle de chaque connexion.)
+6. Dans une transaction `BEGIN IMMEDIATE` : relire l'état réel de restauration (`unavailable`), revérifier la limite et le doublon (`already_exists`), insérer la ligne (`consented_at` = `created_at` = `updated_at` = `ctx.now()`), relire et renvoyer la cible.
+
+*Amendement du 2026-12-10 (revue OH2a, I1)* : la résolution venait avant le verrou et le dialogue. Un script pouvait donc envoyer en boucle des requêtes DNS vers un domaine de son choix (`<donnée>.attaquant.example`) sans aucun clic, même fenêtre cachée : une exfiltration par DNS alors que la CSP bloque toute autre sortie. Désormais, aucune requête DNS ne part sans un clic sur « Autoriser ».
 
 ### 5.4 Verrou et anti-harcèlement
 - Un seul dialogue de consentement à la fois, ajout et modification confondus (`tokio::sync::Mutex`, `try_lock`) : sinon `dialog_busy`.
-- Après un refus, toute nouvelle demande (ajout ou modification) est refusée pendant 10 s (`dialog_busy { retryAfterMs }`) : un script ne peut pas enchaîner les dialogues pour arracher un clic.
+- Après un refus, toute nouvelle demande (ajout ou modification) est refusée pendant 10 s (`dialog_busy { retryAfterMs }`) : un script ne peut pas enchaîner les dialogues pour arracher un clic. Si l'horloge a reculé depuis le refus, le délai repart de l'instant présent. Dialogue déjà ouvert : `dialog_busy { retryAfterMs: 1000 }`.
+- **Bouton par défaut : « Annuler »** (amendement du 2026-12-10, revue OH2a, I2 ; **mise en œuvre en attente de Marius**, N19 : avec tauri-plugin-dialog 2.8.4, inverser les deux boutons ferait passer Échap et la croix pour « Autoriser » ; aujourd'hui, « Autoriser » a encore le focus). Avec rfd sous Windows, le premier bouton personnalisé reçoit le focus. S'il s'agissait de « Autoriser », un script pourrait demander « appuyez deux fois sur Entrée » et obtenir le consentement au second appui. Le consentement n'est donc retenu que si le bouton cliqué est identifié explicitement comme « Autoriser ». Toute autre issue vaut refus : Entrée, Échap, la croix, une erreur ou un panic.
 - Au plus 50 cibles au total, libellé de 100 unités UTF-16 au plus.
 
 ### 5.5 Textes du dialogue (FR, fonctions pures testées)
@@ -270,7 +273,7 @@ Titre « Homebase : accès réseau ». Boutons « Autoriser » / « Annuler ». 
 - `feed` : « Autoriser Homebase à lire régulièrement ce flux ?\n\nSite : {host}\nAdresse : {url}\n\nHomebase le consultera au plus souvent toutes les 15 minutes (fréquence réglable dans Réglages, Accès réseau). Vous pourrez retirer cet accès dans Réglages. » (15 = plus petite valeur de la liste §8.7 : le texte reste vrai quel que soit le réglage futur.)
 - `http_probe` public : « Autoriser Homebase à vérifier régulièrement que ce service répond ?\n\nSite : {host}\nAdresse : {url}\n\nSeuls le code et le temps de réponse sont relevés. »
 - `tcp_probe` public : « Autoriser Homebase à vérifier régulièrement que ce service répond ?\n\nHôte : {host}\nPort : {port}\n\nHomebase ouvre seulement une connexion, sans rien envoyer. »
-- `http_probe` ou `tcp_probe` LAN : « Autoriser Homebase à sonder un appareil de votre réseau local ?\n\nAdresse : {ip}\nPort : {port}\nProtocole : {TCP | HTTP (non chiffré) | HTTPS}[\nChemin : {path}]\n\nHomebase vérifie seulement que l'appareil répond ; aucune donnée n'est lue ni envoyée. N'autorisez que vos propres appareils. »
+- `http_probe` ou `tcp_probe` LAN : « Autoriser Homebase à sonder un appareil de votre réseau local ?\n\nAdresse : {ip}\nPort : {port}\nProtocole : {TCP | HTTP (non chiffré) | HTTPS}[\nChemin : {path, suivi de la requête `?…` éventuelle}]\n\nHomebase vérifie seulement que l'appareil répond ; aucune donnée n'est lue ni envoyée. N'autorisez que vos propres appareils. »
 - `minecraft_probe` (OH5) : « Autoriser Homebase à interroger régulièrement ce serveur Minecraft ?\n\n{Serveur : {host} | Adresse (réseau local) : {ip}}\nPort : {port}\n\nHomebase demande seulement l'état public du serveur (description, joueurs connectés, version), comme la liste des serveurs du jeu. »
 - Modification (§5.8) : le corps du genre et du scope **nouveaux** est précédé de « Modifier l'accès « {label} » ?\n\nAvant : {identité actuelle sur une ligne : URL, ou hôte:port et protocole}\n\nAprès :\n » ; titre et boutons inchangés.
 
@@ -294,8 +297,8 @@ Entrée : `{ id, input: NetTargetInput }` (identité complète voulue, libellé 
 1. Valider `input` comme à l'ajout (§5.3, étape 1).
 2. Famille : `feed` reste `feed` ; une sonde (`http_probe`, `tcp_probe`, `minecraft_probe`) peut devenir une autre sonde ; sinon `wrong_kind`.
 3. **Identité inchangée** (même `kind`, URL normalisée, hôte, port) : aucun dialogue ; le libellé fourni est appliqué (comme `net_target_rename`) ; la cible est renvoyée.
-4. Identité changée : doublon d'une **autre** cible → `already_exists { id }` ; étape 3 de §5.3 (résolution d'information) ; verrou, fenêtre visible, dialogue de modification (§5.5) ; refus → `declined`, rien ne change.
-5. Transaction `BEGIN IMMEDIATE` : revérifier le doublon ; mettre à jour `kind`, `scope`, `url`, `host`, `port`, `label` (si fourni), `consented_at` = `updated_at` = `ctx.now()` ; l'**identifiant est conservé** (les widgets qui le citent continuent de fonctionner). Pour un flux, le **filtre et l'historique sont conservés** (les articles déjà vus restent visibles ; un nouveau départ = retirer puis ajouter). L'état mémoire de la cible (validateurs, recul, cache de sonde) est vidé.
+4. Identité changée : doublon d'une **autre** cible → `already_exists { id }` ; verrou, refus récent, fenêtre visible, dialogue de modification (§5.5) ; refus → `declined`, rien ne change ; après « Autoriser », étape 5 de §5.3 (résolution d'information, sous 5 s ; échec → erreur, rien ne change).
+5. Transaction `BEGIN IMMEDIATE` : relire l'état réel de restauration, revérifier que la cible existe toujours (`not_found`) et le doublon ; mettre à jour `kind`, `scope`, `url`, `host`, `port`, `label` (si fourni), `consented_at` = `updated_at` = `ctx.now()` ; l'**identifiant est conservé** (les widgets qui le citent continuent de fonctionner). Pour un flux, le **filtre et l'historique sont conservés** (les articles déjà vus restent visibles ; un nouveau départ = retirer puis ajouter). L'état mémoire de la cible (validateurs, recul, cache de sonde) est vidé.
 6. Une requête en vol sur l'ancienne identité se termine ; son résultat n'est ni enregistré ni mis en cache (la fusion vérifie, dans sa transaction, que l'URL de la cible est toujours celle qui a été requêtée).
 
 ---
@@ -747,7 +750,7 @@ Une seule énumération Rust `NetCommandError` (`src/net/command_error.rs`, `#[s
 | `already_exists` | `id` | request, update | Doublon d'identité (ou d'identifiant) ; `id` = cible existante |
 | `limit_reached` | — | request | 50 cibles |
 | `declined` | — | request, update | Refus dans le dialogue |
-| `dialog_busy` | `retryAfterMs` | request, update | Dialogue déjà ouvert, ou refus récent (§5.4) |
+| `dialog_busy` | `retryAfterMs` | request, update | Dialogue déjà ouvert (`retryAfterMs: 1000`), ou refus récent (temps restant sur 10 s) (§5.4) |
 | `window_hidden` | — | request, update | Fenêtre principale cachée |
 | `not_found` | — | update, rename, fetch, items, filter, run | Cible absente (ou ligne invalide à la relecture, §12) |
 | `wrong_kind` | — | update, fetch, items, filter, run | Commande de flux sur une sonde, ou l'inverse ; modification qui change de famille |
@@ -770,7 +773,7 @@ Une seule énumération Rust `NetCommandError` (`src/net/command_error.rs`, `#[s
 
 ## 12. Persistance (modèle O3 ; couplages §20 résolus)
 
-Quatre tables, **Rust seulement** (aucun SQL front : garde générale `data/front-sql-guard.spec.ts` ; accès Rust par `DataCtx`, `with_conn!`, `BEGIN IMMEDIATE` pour toute écriture de plusieurs instructions ou lecture suivie d'une écriture dépendante), dans **une** migration, **`V9__net_access.sql`** (V8 est la dernière, F6). Texte figé en revue ; style de V8. `INSTANT(c)` ci-dessous désigne **exactement** le `CHECK` de `created_at` dans V8 (`c GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]Z'`), écrit en entier dans le fichier.
+Quatre tables, **Rust seulement** (aucun SQL front : garde générale `data/front-sql-guard.spec.ts` ; accès Rust par `DataCtx`, `with_conn!`, `BEGIN IMMEDIATE` pour toute écriture de plusieurs instructions ou lecture suivie d'une écriture dépendante), dans **une** migration, **`V9__net_access.sql`** (V8 est la dernière, F6). Texte figé en revue ; style de V8. `INSTANT(c)` ci-dessous désigne **exactement** le `CHECK` de `created_at` dans V8 (`c GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]Z'`), écrit en entier dans le fichier, **suivi de `AND instr(c, char(0)) = 0`** (amendement du 2026-12-10, revue OH2a, I3 : `length()` et `GLOB` s'arrêtent au premier caractère NUL ; sans ces gardes, un texte `'a'||char(0)||…` de 100 000 caractères passait les `CHECK`. Les bornes de longueur des textes sont doublées par `length(CAST(x AS BLOB))`, en octets : 4 × la borne en caractères pour les textes libres, la borne elle-même pour `url` et `host` de `net_targets`, déjà ASCII).
 ```sql
 -- V9__net_access : accès réseau sortants (spec http-client) : cibles consenties, filtres et
 -- historique des flux, réglage d'actualisation.
@@ -785,12 +788,12 @@ Quatre tables, **Rust seulement** (aucun SQL front : garde générale `data/fron
 
 CREATE TABLE net_targets (
   id           TEXT    NOT NULL PRIMARY KEY
-               CHECK (length(id) = 36 AND id NOT GLOB '*[^0-9a-f-]*'),
+               CHECK (length(id) = 36 AND id NOT GLOB '*[^0-9a-f-]*' AND instr(id, char(0)) = 0),
   kind         TEXT    NOT NULL
                CHECK (kind IN ('feed', 'http_probe', 'tcp_probe', 'minecraft_probe')),
   scope        TEXT    NOT NULL CHECK (scope IN ('public', 'lan')),
-  url          TEXT    NULL CHECK (url IS NULL OR length(url) BETWEEN 1 AND 2048),
-  host         TEXT    NOT NULL CHECK (length(host) BETWEEN 1 AND 253),
+  url          TEXT    NULL CHECK (url IS NULL OR (length(url) BETWEEN 1 AND 2048 AND length(CAST(url AS BLOB)) <= 2048)),
+  host         TEXT    NOT NULL CHECK (length(host) BETWEEN 1 AND 253 AND length(CAST(host AS BLOB)) <= 253),
   port         INTEGER NULL CHECK (port IS NULL OR port BETWEEN 1 AND 65535),
   label        TEXT    NOT NULL
                CHECK (length(trim(label)) >= 1 AND length(label) <= 100
@@ -817,12 +820,12 @@ CREATE TABLE feed_filters (
 
 CREATE TABLE feed_items (
   target_id     TEXT NOT NULL REFERENCES net_targets (id) ON DELETE CASCADE,
-  item_id       TEXT NOT NULL CHECK (length(item_id) = 32 AND item_id NOT GLOB '*[^0-9a-f]*'),
-  title         TEXT NULL CHECK (title IS NULL OR length(title) <= 300),
-  url           TEXT NULL CHECK (url IS NULL OR length(url) <= 2048),
+  item_id       TEXT NOT NULL CHECK (length(item_id) = 32 AND item_id NOT GLOB '*[^0-9a-f]*' AND instr(item_id, char(0)) = 0),
+  title         TEXT NULL CHECK (title IS NULL OR (length(title) <= 300 AND length(CAST(title AS BLOB)) <= 1200)),
+  url           TEXT NULL CHECK (url IS NULL OR (length(url) <= 2048 AND length(CAST(url AS BLOB)) <= 8192)),
   published_at  TEXT NULL CHECK (published_at IS NULL OR INSTANT(published_at)),
-  excerpt       TEXT NULL CHECK (excerpt IS NULL OR length(excerpt) <= 500),
-  author        TEXT NULL CHECK (author IS NULL OR length(author) <= 100),
+  excerpt       TEXT NULL CHECK (excerpt IS NULL OR (length(excerpt) <= 500 AND length(CAST(excerpt AS BLOB)) <= 2000)),
+  author        TEXT NULL CHECK (author IS NULL OR (length(author) <= 100 AND length(CAST(author AS BLOB)) <= 400)),
   first_seen_at TEXT NOT NULL CHECK (INSTANT(first_seen_at)),
   last_seen_at  TEXT NOT NULL CHECK (INSTANT(last_seen_at)),
   PRIMARY KEY (target_id, item_id)
@@ -874,8 +877,8 @@ CREATE TABLE net_settings (
 |---|---|---|
 | L1 | URL de flux `http://…` | `forbidden_url { reason: scheme }` (N2) |
 | L2 | `https://192.168.1.10/feed` saisi comme flux | `forbidden_url { reason: lan_not_allowed }` |
-| L3 | `http://NAS/`, `https://nas.local/` comme sonde | `single_label` ; `private_name` (nas.local résout en privé) ; message « saisissez l'adresse IP » |
-| L4 | `https://localtest.me/` (DNS public → 127.0.0.1) | `forbidden_address` à l'ajout, et à chaque connexion si le DNS change |
+| L3 | `http://NAS/`, `https://nas.local/` comme sonde | `single_label` ; `private_name` après le clic « Autoriser » (nas.local résout en privé ; §5.3, étape 5) ; message « saisissez l'adresse IP » |
+| L4 | `https://localtest.me/` (DNS public → 127.0.0.1) | `forbidden_address` à l'ajout (après le clic, §5.3 étape 5), et à chaque connexion si le DNS change |
 | L5 | `https://[::ffff:127.0.0.1]/`, `https://2130706433/`, `https://0x7f.1/`, `https://[::1]/`, `https://0.0.0.0/` | `forbidden_address` |
 | L6 | DNS qui renvoie une IP publique et une privée | `forbidden_address` (tout ou rien) |
 | L7 | Rebinding : public à l'ajout, privé ensuite | `forbidden_address` à la requête suivante |
@@ -932,6 +935,8 @@ CREATE TABLE net_settings (
 | L58 | Sonde Minecraft vers `192.168.0.253:25565` sans serveur | `reachable: false`, `failure: "refused"` |
 | L59 | Sonde Minecraft ou HTTP vers le port 9100 (imprimante) | `forbidden_url { reason: port }` ; la sonde TCP (qui n'envoie rien) reste permise |
 | L60 | `mc.hypixel.net` sondé par deux widgets | Même cible : une demande d'état par minute au plus (`HostGate`), résultat en cache 30 s |
+| L61 | Ligne invalide dans `net_targets`, par exemple après la restauration d'une archive modifiée à la main (revalidation à la lecture, §12) | Absente de `net_target_list`, `not_found` ailleurs ; elle compte quand même dans la limite de 50 et peut rendre `already_exists` avec un id que l'interface n'affiche pas. Risque accepté (revue OH2a, M7) : cas improbable sur un poste mono-utilisateur. Pour s'en sortir, restaurer une autre archive |
+| L62 | Un script appelle `net_target_request` en boucle avec `https://<donnée>.attaquant.example/` (exfiltration par DNS) | Aucune requête DNS sans clic sur « Autoriser » (§5.3, étape 5) : chaque essai donne au mieux un dialogue visible, puis 10 s d'attente après un refus |
 
 ---
 
@@ -1069,7 +1074,7 @@ Tests front : adaptateur (noms et arguments exacts, `id` généré, chaque `kind
 
 Critères :
 - **CA-OH2-1** Tests verts ; le stub prouve qu'aucun dialogue ne s'ouvre avant la validation complète, ni pour un renommage.
-- **CA-OH2-2** `rg -n "net_targets|feed_items|feed_filters|net_settings" apps/web/src` vide ; `front-sql-guard.spec.ts` vert ; `net_sql_stays_in_net_modules` vert.
+- **CA-OH2-2** `rg -n "net_targets|feed_items|feed_filters|net_settings" apps/web/src --glob "!**/data/migrations.spec.ts"` vide (ce test de schéma exécute les migrations Rust et doit citer leurs tables, §12 ; ce n'est pas du SQL front) ; `front-sql-guard.spec.ts` vert ; `net_sql_stays_in_net_modules` vert.
 - **CA-OH2-3** `default.json` = liste §13 (part OH2 : 5 permissions) ; tests de capabilities à jour ; aucune permission `dialog:`.
 - **CA-OH2-4** Les commandes figurent dans les deux `invoke_handler` et dans `build.rs` (tests de `lib.rs` étendus).
 - **CA-OH2-5** Front : seul `data/tauri/tauri-net-access.repository.ts` invoque `net_target_*` ; `NET_ACCESS_REPOSITORY` absent du bundle initial (`npm run web:build` puis `npm run web:check-bundle`, initial ≤ valeur de début de lot + 1 kB) ; tests Vitest verts.
@@ -1220,8 +1225,8 @@ Rapport attendu à la fin de chaque lot : fichiers créés et modifiés, résult
 Dans la console, `inv = window.__TAURI_INTERNALS__.invoke` ; `id = () => crypto.randomUUID()`.
 
 - **M-OH1-1** La météo s'affiche et s'actualise comme avant.
-- **M-OH2-1** Réglages, Accès réseau, « Ajouter un accès », Internet, Flux : `https://hypixel.net/forums/official-announcements.4/index.rss` : le dialogue Windows affiche le site et l'URL entière ; « Annuler » → rien n'est ajouté ; « Autoriser » → la cible apparaît dans la liste avec sa date.
-- **M-OH2-2** Console : `await inv('net_target_request', { id: id(), input: { kind: 'feed', url: 'https://127.0.0.1/' } })` → rejet `forbidden_address`, **aucun dialogue** ; `http://example.com/` → `forbidden_url`/`scheme` ; `https://localtest.me/` → `forbidden_address` ; `{ kind: 'feed', url: 'https://example.com/', scope: 'lan' }` → `invalid args …` ; `{ kind: 'http_probe', url: 'http://127.0.0.1:4200/' }` → `forbidden_address`.
+- **M-OH2-1** Réglages, Accès réseau, « Ajouter un accès », Internet, Flux : `https://hypixel.net/forums/official-announcements.4/index.rss` : le dialogue Windows affiche le site et l'URL entière ; « Annuler » → rien n'est ajouté ; « Autoriser » → la cible apparaît dans la liste avec sa date. Le bouton « Annuler » a le focus à l'ouverture : la touche Entrée referme le dialogue sans rien ajouter (I2).
+- **M-OH2-2** Console : `await inv('net_target_request', { id: id(), input: { kind: 'feed', url: 'https://127.0.0.1/' } })` → rejet `forbidden_address`, **aucun dialogue** ; `http://example.com/` → `forbidden_url`/`scheme` ; `https://localtest.me/` → dialogue (le nom n'est résolu qu'après le clic, I1), puis « Autoriser » → `forbidden_address`, rien n'est ajouté ; `{ kind: 'feed', url: 'https://example.com/', scope: 'lan' }` → `invalid args …` ; `{ kind: 'http_probe', url: 'http://127.0.0.1:4200/' }` → `forbidden_address`.
 - **M-OH2-3** Lancer `setTimeout(() => inv('net_target_request', { id: id(), input: { kind: 'feed', url: 'https://example.com/rss' } }).catch(console.log), 5000)` puis réduire la fenêtre dans la zone de notification → `window_hidden`, aucun dialogue.
 - **M-OH2-4** Deux appels rapprochés → un seul dialogue ; après un refus, nouvel appel immédiat → `dialog_busy`.
 - **M-OH2-5** Réseau local : IP `192.168.0.253`, port `80`, protocole HTTP, chemin `/`, nom « OpenMediaVault » → dialogue « réseau local » avec « Protocole : HTTP (non chiffré) » ; « Autoriser » → ligne avec le badge « Réseau local ».
