@@ -1,6 +1,6 @@
 # Spec : commandes Rust typées pour toutes les données du front (ADR-002 O3, fermeture de R1)
 
-- **Statut** : réalisée (2026-11-25) sur la branche phase-3-typed-sql ; vérifications manuelles MC1 à MC8 en attente. Acceptée le 2026-11-25 ; décisions T1 à T9 validées par Marius le 2026-11-25, telles que recommandées
+- **Statut** : réalisée (2026-11-25) sur la branche phase-3-typed-sql ; vérifications manuelles MC1 à MC8 validées par Marius le 2026-12-10. Acceptée le 2026-11-25 ; décisions T1 à T9 validées par Marius le 2026-11-25, telles que recommandées
 - **Auteur** : architect (Opus)
 - **Destinataire** : `implementer` (Sonnet), un lot à la fois (§6), sur la branche `phase-3-typed-sql`
 - **Liens** : `CLAUDE.md` ; `docs/PLAN.md` §2, §6 ; `docs/SECURITY-NOTES.md` ; ADR-001 §3.7 ; ADR-002 (§2.1, §2.3, §2.4, §2.5, §3.3, §3.5, §3.6, R1, R10, R13, O3) ; `docs/specs/timers-reminders.md` (D2, D3, §4.4, §4.7) ; `docs/specs/habits.md` (D1, §4.3, §4.4) ; `docs/specs/backup-restore.md` ; `docs/specs/dashboards-sidebar.md` (D10, §4.7, §4.8)
@@ -639,7 +639,7 @@ Sur `npm run dev` (identifiant `.dev`), sauf MC2 et MC8 sur l'exe release constr
 - **MC7** (PV1) Console : 20 fois `const t = performance.now(); await window.__TAURI_INTERNALS__.invoke('widget_list', { dashboardId: '<id d'un tableau>' }); performance.now() - t` → médiane < 15 ms ; ouverture d'un tableau sans ralentissement perceptible.
 - **MC8** Export de configuration puis import du même fichier : aperçu « aucune différence », données identiques ; sauvegarde manuelle puis restauration : tout est présent après redémarrage.
 
-*Résultats (Marius, 2026-12-10)* : MC1 OK : `plugin:sql|select`, `execute` et `load` refusés (« sql.select not allowed. Permissions associated with this command: sql:allow-select, sql:default », etc.) ; S1 confirmée. PV2 : texte exact « invalid args `items` for command `widget_update_layout`: invalid type: floating point `1.5`, expected i64 » (S2 confirmée). MC2 OK. MC5 OK (archive `pre-delete`). MC6 OK (`50%` trouvé, instantané). MC7 OK : médiane 2,8 ms (PV1). MC8 OK (export puis import sans différence). MC4 : la consigne « réduire la fenêtre » était fausse (grille fixe de 12 × 8 cases, le redimensionnement de la fenêtre ne crée jamais de widget sans place) ; refaite avec des widgets créés en trop par la console. MC3 : en attente.
+*Résultats (Marius, 2026-12-10)* : MC1 OK : `plugin:sql|select`, `execute` et `load` refusés (« sql.select not allowed. Permissions associated with this command: sql:allow-select, sql:default », etc.) ; S1 confirmée. PV2 : texte exact « invalid args `items` for command `widget_update_layout`: invalid type: floating point `1.5`, expected i64 » (S2 confirmée). MC2 OK. MC5 OK (archive `pre-delete`). MC6 OK (`50%` trouvé, instantané). MC7 OK : médiane 2,8 ms (PV1). MC8 OK (export puis import sans différence). MC4 : la consigne « réduire la fenêtre » était fausse (grille fixe de 12 × 8 cases, le redimensionnement de la fenêtre ne crée jamais de widget sans place) ; refaite avec des widgets créés en trop par la console. MC4 OK (tableau « (suite) » créé, aucune archive `pre-delete`). MC5 : le dernier tableau ne peut pas être supprimé. MC3 OK (base neuve, tableau par défaut, `journal_mode = wal`).
 
 ---
 
