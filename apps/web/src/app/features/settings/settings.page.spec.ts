@@ -2,6 +2,8 @@ import { provideRouter } from '@angular/router';
 import { TestBed } from '@angular/core/testing';
 import { ApplicationInitStatus } from '@angular/core';
 import { SETTINGS_REPOSITORY } from '../../data';
+import { NET_ACCESS_REPOSITORY } from '../../data/net.tokens';
+import { FakeNetAccessRepository } from '../../core/testing/fake-net-access.repository';
 import { provideAppI18n } from '../../core/i18n';
 import { SYSTEM_TIME_ZONE_READER, SUPPORTED_TIME_ZONES_READER } from '../../core/time';
 import { FakeSettingsRepository } from '../../core/testing/fake-settings.repository';
@@ -25,6 +27,7 @@ describe('SettingsPage system section', () => {
         { provide: BackupService, useValue: { isAvailable: () => false } },
         { provide: ConfigTransferService, useValue: { isAvailable: () => false } },
         { provide: SETTINGS_REPOSITORY, useValue: new FakeSettingsRepository() },
+        { provide: NET_ACCESS_REPOSITORY, useValue: new FakeNetAccessRepository() },
         { provide: SYSTEM_TIME_ZONE_READER, useValue: () => 'Europe/Paris' },
         { provide: SystemService, useValue: system },
         { provide: SPIKE_TOOLS_ENABLED, useValue: opts.spikeTools ?? true },
@@ -60,6 +63,14 @@ describe('SettingsPage system section', () => {
     const el = fixture.nativeElement as HTMLElement;
     expect(el.querySelector('[data-testid="test-notification"]')).toBeNull();
     expect(el.querySelector('[data-testid="autostart-toggle"]')).not.toBeNull();
+  });
+
+  it('shows the network access section', async () => {
+    setup({ available: true });
+    const fixture = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('#network-access h2')?.textContent).toContain('Accès réseau');
+    expect(el.querySelector('[data-testid="net-add"]')).not.toBeNull();
   });
 
   it('reflects the autostart state on load', async () => {

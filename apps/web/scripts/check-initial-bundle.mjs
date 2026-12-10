@@ -9,8 +9,8 @@ import { fileURLToPath } from 'node:url';
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const dist = path.resolve(process.argv[2] ?? path.join(scriptDir, '..', 'dist', 'web', 'browser'));
-// Command names owned by the lazy content repositories (data/tauri/tauri-{todo,note,shortcut}).
-const FORBIDDEN = ['todo_list_items', 'note_search', 'shortcut_reorder'];
+// Command names owned by the lazy repositories (data/tauri/tauri-{todo,note,shortcut,net-access}).
+const FORBIDDEN = ['todo_list_items', 'note_search', 'shortcut_reorder', 'net_target_list'];
 // Must appear in no .js file of the dist at all (no relevance guard: absence is the goal).
 const FORBIDDEN_EVERYWHERE = ['plugin:sql'];
 

@@ -909,6 +909,92 @@
   "common": {
     "desktopOnly": "Disponible uniquement dans l'application Windows."
   },
+  "netAccess": {
+    "title": "Accès réseau",
+    "description": "Sites et appareils que Homebase est autorisé à contacter.",
+    "empty": "Aucun accès autorisé.",
+    "add": "Ajouter un accès",
+    "edit": "Modifier",
+    "editTitle": "Modifier l'accès",
+    "editLabel": "Modifier l'accès {{ label }}",
+    "save": "Enregistrer",
+    "cancel": "Annuler",
+    "remove": "Retirer",
+    "removeLabel": "Retirer l'accès {{ label }}",
+    "removeConfirm": "Retirer l'accès à {{ label }} ? Les widgets qui l'utilisent ne pourront plus l'actualiser, et les articles gardés seront effacés.",
+    "consentHint": "Windows vous demandera de confirmer.",
+    "waiting": "En attente de votre confirmation dans la fenêtre Windows…",
+    "loading": "Chargement…",
+    "loadError": "Impossible de lire la liste des accès.",
+    "retry": "Réessayer",
+    "listLabel": "Accès autorisés",
+    "lanHint": "Pour un NAS ou une box, choisissez HTTP ou TCP : HTTPS échoue avec un certificat auto-signé.",
+    "mode": {
+      "internet": "Site ou service Internet",
+      "lan": "Appareil du réseau local"
+    },
+    "kind": {
+      "feed": "Flux",
+      "httpProbe": "Page web",
+      "tcpProbe": "Port TCP",
+      "minecraftProbe": "Serveur Minecraft"
+    },
+    "field": {
+      "kind": "Type",
+      "url": "Adresse",
+      "host": "Hôte",
+      "ip": "Adresse IP",
+      "port": "Port",
+      "protocol": "Protocole",
+      "path": "Chemin",
+      "label": "Nom"
+    },
+    "protocol": {
+      "http": "HTTP (non chiffré)",
+      "https": "HTTPS",
+      "tcp": "TCP (connexion seule)",
+      "minecraft": "Minecraft"
+    },
+    "scope": {
+      "lan": "Réseau local"
+    },
+    "consentedOn": "Autorisé le {{ date }}",
+    "errors": {
+      "forbiddenUrl": {
+        "invalid": "Adresse invalide.",
+        "scheme": "Seules les adresses https:// sont acceptées pour un site Internet.",
+        "credentials": "L'adresse ne doit contenir ni identifiant ni mot de passe.",
+        "tooLong": "Adresse trop longue.",
+        "port": "Ce port n'est pas autorisé.",
+        "localName": "Nom local : saisissez l'adresse IP de l'appareil.",
+        "singleLabel": "Nom local : saisissez l'adresse IP de l'appareil.",
+        "lanNotAllowed": "Les adresses du réseau local ne sont acceptées que pour les sondes, par leur adresse IP."
+      },
+      "field": {
+        "url": "Saisissez l'adresse du site.",
+        "host": "Saisissez le nom de l'hôte.",
+        "ip": "Saisissez seulement l'adresse IP, sans chemin, port ni identifiant.",
+        "port": "Saisissez un port entre 1 et 65535.",
+        "path": "Chemin invalide.",
+        "label": "Le nom ne peut pas être vide."
+      },
+      "forbiddenAddress": "Cette adresse est interdite (machine locale, adresse réservée ou réseau privé).",
+      "privateName": "Ce nom désigne un appareil du réseau local : saisissez son adresse IP.",
+      "dns": "Nom introuvable.",
+      "alreadyExists": "Cet accès existe déjà.",
+      "limitReached": "Nombre maximal d'accès atteint (50).",
+      "declined": "Accès non autorisé.",
+      "dialogBusy": "Une demande d'autorisation est déjà en cours, ou vient d'être refusée : réessayez dans quelques secondes.",
+      "windowHidden": "Ouvrez la fenêtre de Homebase pour autoriser cet accès.",
+      "wrongKind": "Un flux ne peut pas devenir une sonde, ni l'inverse : retirez-le puis ajoutez-en un autre.",
+      "notFound": "Cet accès n'existe plus.",
+      "invalidInput": "Valeur refusée.",
+      "busy": "Base occupée, réessayez.",
+      "unavailable": "Indisponible (restauration en attente de redémarrage, ou application lancée hors Homebase).",
+      "storage": "Enregistrement impossible.",
+      "unknown": "Erreur inattendue."
+    }
+  },
   "backup": {
     "title": "Sauvegardes",
     "intro": "Une sauvegarde contient la base et les images. Homebase garde les 10 dernières sauvegardes manuelles, les 7 quotidiennes, les 5 de sécurité et les 3 d'avant mise à jour.",
