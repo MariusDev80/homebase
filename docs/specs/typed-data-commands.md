@@ -639,11 +639,13 @@ Sur `npm run dev` (identifiant `.dev`), sauf MC2 et MC8 sur l'exe release constr
 - **MC7** (PV1) Console : 20 fois `const t = performance.now(); await window.__TAURI_INTERNALS__.invoke('widget_list', { dashboardId: '<id d'un tableau>' }); performance.now() - t` → médiane < 15 ms ; ouverture d'un tableau sans ralentissement perceptible.
 - **MC8** Export de configuration puis import du même fichier : aperçu « aucune différence », données identiques ; sauvegarde manuelle puis restauration : tout est présent après redémarrage.
 
+*Résultats (Marius, 2026-12-10)* : MC1 OK : `plugin:sql|select`, `execute` et `load` refusés (« sql.select not allowed. Permissions associated with this command: sql:allow-select, sql:default », etc.) ; S1 confirmée. PV2 : texte exact « invalid args `items` for command `widget_update_layout`: invalid type: floating point `1.5`, expected i64 » (S2 confirmée). MC2 OK. MC5 OK (archive `pre-delete`). MC6 OK (`50%` trouvé, instantané). MC7 OK : médiane 2,8 ms (PV1). MC8 OK (export puis import sans différence). MC4 : la consigne « réduire la fenêtre » était fausse (grille fixe de 12 × 8 cases, le redimensionnement de la fenêtre ne crée jamais de widget sans place) ; refaite avec des widgets créés en trop par la console. MC3 : en attente.
+
 ---
 
 ## 8. Amendements proposés (à appliquer par le coordinateur après validation)
 
-*État au 2026-11-25* : §8.1, §8.2, §8.3 et §8.5 sont appliqués, sous forme d'amendements datés dans chaque document (l'historique reste lisible). §8.4 n'est pas appliqué tel quel : la tâche de la ROADMAP reste ouverte jusqu'à MC1 à MC8, avec une note d'avancement en fin de ligne. §8.6 (`CLAUDE.md`) attend la validation de Marius.
+*État au 2026-11-25* : §8.1, §8.2, §8.3 et §8.5 sont appliqués, sous forme d'amendements datés dans chaque document (l'historique reste lisible). §8.4 n'est pas appliqué tel quel : la tâche de la ROADMAP reste ouverte jusqu'à MC1 à MC8, avec une note d'avancement en fin de ligne. §8.6 (`CLAUDE.md`) : validé par Marius et appliqué le 2026-12-10.
 
 ### 8.1 ADR-002 (`docs/adr/002-data-layer.md`)
 - **§3.6** : remplacer par « *Amendement (spec typed-data-commands)* : **aucune permission `sql:*`**. Le front accède aux données par des commandes Rust typées (`setting_*`, `dashboard_*`, `widget_*`, `note_*`, `shortcut_*`, `todo_*`, plus `reminder_*`, `session_*`, `habit_*`, `dashboard_delete`). `tauri-plugin-sql` n'est plus utilisé que côté Rust pour les migrations (`preload`). »
