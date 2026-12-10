@@ -12,8 +12,8 @@ import {
 } from '@angular/core';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { TimeDisplay, TimeError } from '../../core/time';
-import { NET_TARGET_LABEL_MAX, NetAccessError } from '../../data/net-access';
-import type { NetTarget, NetTargetKind } from '../../data/net-access';
+import { FEED_INTERVAL_MINUTES, NET_TARGET_LABEL_MAX, NetAccessError } from '../../data/net-access';
+import type { FeedIntervalMinutes, NetTarget, NetTargetKind } from '../../data/net-access';
 import { NET_ACCESS_REPOSITORY } from '../../data/net.tokens';
 import {
   DEFAULT_LAN_PORT,
@@ -48,6 +48,22 @@ const KIND_KEYS: Readonly<Record<NetTargetKind, string>> = {
 /** Kinds offered by the form (the Minecraft option comes with lot OH5). */
 const FORM_KINDS = ['feed', 'http_probe', 'tcp_probe'] as const satisfies readonly NetFormKind[];
 const LAN_PROTOCOLS = ['http', 'https', 'tcp'] as const satisfies readonly NetLanProtocol[];
+
+/** i18n key and parameters of each refresh interval option (spec §15.6). */
+const INTERVAL_OPTIONS: readonly {
+  readonly minutes: FeedIntervalMinutes;
+  readonly key: string;
+  readonly params: Readonly<Record<string, number>>;
+}[] = FEED_INTERVAL_MINUTES.map((minutes) => ({
+  minutes,
+  key:
+    minutes === 60
+      ? 'netAccess.interval.hour'
+      : minutes === 120
+        ? 'netAccess.interval.twoHours'
+        : 'netAccess.interval.option',
+  params: { minutes },
+}));
 
 interface TargetRow {
   readonly target: NetTarget;
@@ -194,6 +210,61 @@ interface TargetRow {
               {{ errorKey(failure) | transloco }}
             </p>
           }
+
+          <div class="flex w-full flex-col items-start gap-1 border-t border-muted pt-3">
+            @if (interval(); as current) {
+              <label class="flex flex-col items-start gap-1" for="net-interval">
+                {{ 'netAccess.interval.label' | transloco }}
+              </label>
+              <select
+                id="net-interval"
+                class="field"
+                data-testid="net-interval"
+                [disabled]="intervalSaving()"
+                [attr.aria-invalid]="intervalError() !== null"
+                [attr.aria-describedby]="
+                  intervalError() !== null
+                    ? 'net-interval-hint net-interval-error'
+                    : 'net-interval-hint'
+                "
+                (change)="onInterval($event)"
+              >
+                @for (option of intervalOptions; track option.minutes) {
+                  <option [value]="option.minutes" [selected]="current === option.minutes">
+                    {{ option.key | transloco: option.params }}
+                  </option>
+                }
+              </select>
+            } @else {
+              <span class="font-semibold" data-testid="net-interval-title">
+                {{ 'netAccess.interval.label' | transloco }}
+              </span>
+            }
+            <p id="net-interval-hint" class="text-xs text-fg-muted">
+              {{ 'netAccess.interval.hint' | transloco }}
+            </p>
+            @if (intervalError(); as failure) {
+              <p
+                id="net-interval-error"
+                role="alert"
+                [class]="flashClass(failure)"
+                data-testid="net-interval-error"
+              >
+                <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
+                {{ errorKey(failure) | transloco }}
+                @if (interval() === null) {
+                  <button
+                    type="button"
+                    class="btn btn-compact"
+                    data-testid="net-interval-retry"
+                    (click)="loadInterval()"
+                  >
+                    {{ 'netAccess.retry' | transloco }}
+                  </button>
+                }
+              </p>
+            }
+          </div>
 
           @if (form(); as current) {
             <form
@@ -439,6 +510,11 @@ export class NetAccessSettingsComponent implements OnInit {
   protected readonly formError = signal<unknown>(null);
   protected readonly confirmingId = signal<string | null>(null);
   protected readonly removeError = signal<unknown>(null);
+  protected readonly intervalOptions = INTERVAL_OPTIONS;
+  /** Interval held by Rust (settings commands); null until read. */
+  protected readonly interval = signal<FeedIntervalMinutes | null>(null);
+  protected readonly intervalSaving = signal(false);
+  protected readonly intervalError = signal<unknown>(null);
 
   protected readonly isUnavailable = computed(() => this.loadError()?.kind === 'unavailable');
   /** A feed stays a feed: no switch to the local-network form while editing one. */
@@ -476,8 +552,51 @@ export class NetAccessSettingsComponent implements OnInit {
       this.loadError.set(
         cause instanceof NetAccessError ? cause : new NetAccessError('unknown', ''),
       );
+      return;
     } finally {
       this.loading.set(false);
+    }
+    await this.loadInterval();
+  }
+
+  protected async loadInterval(): Promise<void> {
+    this.intervalError.set(null);
+    try {
+      this.interval.set((await this.repo.getSettings()).feedIntervalMinutes);
+    } catch (cause) {
+      this.interval.set(null);
+      this.intervalError.set(cause);
+    }
+  }
+
+  protected async onInterval(event: Event): Promise<void> {
+    const select = event.target as HTMLSelectElement;
+    const previous = this.interval();
+    const minutes = Number(select.value);
+    const next = FEED_INTERVAL_MINUTES.find((allowed) => allowed === minutes);
+    if (next === undefined || previous === null || this.intervalSaving()) {
+      if (previous !== null) select.value = String(previous);
+      return;
+    }
+    this.intervalError.set(null);
+    this.intervalSaving.set(true);
+    try {
+      const stored = await this.repo.setSettings({ feedIntervalMinutes: next });
+      this.interval.set(stored.feedIntervalMinutes);
+      select.value = String(stored.feedIntervalMinutes);
+    } catch (cause) {
+      // The displayed value stays the one Rust holds.
+      select.value = String(previous);
+      this.intervalError.set(cause);
+    } finally {
+      this.intervalSaving.set(false);
+      // A disabled select loses the focus: give it back, unless the user moved on to another control.
+      this.afterRender(() => {
+        const control = this.element('net-interval');
+        const active = this.host.nativeElement.ownerDocument.activeElement;
+        const ownerBody = this.host.nativeElement.ownerDocument.body;
+        return active === null || active === ownerBody || active === control ? control : null;
+      });
     }
   }
 

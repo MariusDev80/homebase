@@ -216,7 +216,7 @@ describe('NetAccessSettingsComponent', () => {
     const { repo, click, q } = await setup((r) => r.seed(NAS));
     await click('net-target-edit');
     await click('net-save');
-    expect(repo.calls.map((c) => c.method)).toEqual(['list']);
+    expect(repo.calls.map((c) => c.method)).toEqual(['list', 'getSettings']);
     expect(q('net-form')).toBeNull();
   });
 
@@ -309,7 +309,7 @@ describe('NetAccessSettingsComponent', () => {
     await click('net-save');
     expect(q('net-field-error-label')).not.toBeNull();
     expect(q('net-label')?.getAttribute('aria-describedby')).toBe('net-err-label');
-    expect(repo.calls.map((c) => c.method)).toEqual(['list']);
+    expect(repo.calls.map((c) => c.method)).toEqual(['list', 'getSettings']);
   });
 
   it('replaces a stale default label when the address changes', async () => {
@@ -431,6 +431,159 @@ describe('NetAccessSettingsComponent', () => {
       await click('net-target-remove');
       await click('net-remove-yes');
       expect(document.activeElement).toBe(q('net-add'));
+    });
+  });
+
+  describe('feed refresh interval', () => {
+    it('offers only 15, 30, 60 and 120 minutes, with the spec labels (CA-OH3-11)', async () => {
+      const { q } = await setup();
+      const select = q<HTMLSelectElement>('net-interval');
+      expect(
+        Array.from(select?.options ?? []).map((o) => [o.value, o.textContent?.trim()]),
+      ).toEqual([
+        ['15', 'Toutes les 15 min'],
+        ['30', 'Toutes les 30 min'],
+        ['60', 'Toutes les heures'],
+        ['120', 'Toutes les 2 heures'],
+      ]);
+    });
+
+    it('shows the value returned by net_settings_get (CA-OH3-11)', async () => {
+      const { q } = await setup((repo) => {
+        repo.settings = { feedIntervalMinutes: 120 };
+      });
+      expect(q<HTMLSelectElement>('net-interval')?.value).toBe('120');
+    });
+
+    it('defaults to the value Rust returns when nothing was stored', async () => {
+      const { q } = await setup();
+      expect(q<HTMLSelectElement>('net-interval')?.value).toBe('30');
+    });
+
+    it('calls net_settings_set on change and shows the stored value (CA-OH3-11)', async () => {
+      const { repo, q, choose } = await setup();
+      await choose('net-interval', '15');
+      expect(repo.calls.filter((c) => c.method === 'setSettings').map((c) => c.args)).toEqual([
+        [{ feedIntervalMinutes: 15 }],
+      ]);
+      expect(repo.settings).toEqual({ feedIntervalMinutes: 15 });
+      expect(q<HTMLSelectElement>('net-interval')?.value).toBe('15');
+      expect(q('net-interval-error')).toBeNull();
+    });
+
+    it('ignores a value outside the list', async () => {
+      const { repo, q, choose } = await setup();
+      await choose('net-interval', '7');
+      expect(repo.calls.some((c) => c.method === 'setSettings')).toBe(false);
+      expect(q<HTMLSelectElement>('net-interval')?.value).toBe('30');
+    });
+
+    it('shows the error and goes back to the stored value when saving fails', async () => {
+      const { repo, q, text, choose } = await setup();
+      repo.nextFailure = new NetAccessError('storage', 'x');
+      await choose('net-interval', '60');
+      expect(text('net-interval-error')).toBe('Enregistrement impossible.');
+      expect(q<HTMLSelectElement>('net-interval')?.value).toBe('30');
+      expect(q('net-interval')?.getAttribute('aria-invalid')).toBe('true');
+      expect(repo.settings).toEqual({ feedIntervalMinutes: 30 });
+    });
+
+    it('describes the control by its hint', async () => {
+      const { el, q } = await setup();
+      expect(q('net-interval')?.getAttribute('aria-describedby')).toContain('net-interval-hint');
+      expect(el.querySelector('#net-interval-hint')?.textContent).toContain('au moins une minute');
+      expect(el.querySelector('label[for="net-interval"]')).not.toBeNull();
+    });
+
+    it('gives the focus back to the select when saving made it lose it', async () => {
+      const { repo, el, q, settle } = await setup();
+      document.body.appendChild(el);
+      let release!: () => void;
+      repo.settingsGate = new Promise((resolve) => (release = resolve));
+      const select = q<HTMLSelectElement>('net-interval');
+      select?.focus();
+      select!.value = '120';
+      select!.dispatchEvent(new Event('change'));
+      // What a browser does when the focused select becomes disabled: the focus goes to the body.
+      select?.blur();
+      await settle();
+      expect(select?.disabled).toBe(true);
+      expect(document.activeElement).toBe(document.body);
+      release();
+      await settle();
+      expect(select?.disabled).toBe(false);
+      expect(document.activeElement).toBe(select);
+      el.remove();
+    });
+
+    it('does not take the focus back from a control the user moved to', async () => {
+      const { repo, el, q, settle } = await setup();
+      document.body.appendChild(el);
+      const other = document.createElement('button');
+      document.body.appendChild(other);
+      let release!: () => void;
+      repo.settingsGate = new Promise((resolve) => (release = resolve));
+      const select = q<HTMLSelectElement>('net-interval');
+      select?.focus();
+      select!.value = '60';
+      select!.dispatchEvent(new Event('change'));
+      await settle();
+      other.focus();
+      release();
+      await settle();
+      expect(document.activeElement).toBe(other);
+      other.remove();
+      el.remove();
+    });
+
+    it('writes the stored value back to the select and ignores a change while saving', async () => {
+      const { repo, q, settle } = await setup();
+      let release!: () => void;
+      repo.settingsGate = new Promise((resolve) => (release = resolve));
+      const select = q<HTMLSelectElement>('net-interval')!;
+      select.value = '15';
+      select.dispatchEvent(new Event('change'));
+      select.value = '120';
+      select.dispatchEvent(new Event('change'));
+      await settle();
+      expect(select.value).toBe('30');
+      release();
+      await settle();
+      expect(repo.calls.filter((c) => c.method === 'setSettings').map((c) => c.args)).toEqual([
+        [{ feedIntervalMinutes: 15 }],
+      ]);
+      expect(select.value).toBe('15');
+      expect(repo.settings).toEqual({ feedIntervalMinutes: 15 });
+    });
+
+    it('shows a settings read error without hiding the targets, and retries', async () => {
+      const { repo, el, q, click } = await setup((r) => {
+        r.seed(NAS);
+        const original = r.getSettings.bind(r);
+        r.getSettings = async () => {
+          r.getSettings = original;
+          throw new NetAccessError('busy', 'x');
+        };
+      });
+      expect(repo.targets).toHaveLength(1);
+      expect(q('net-target-row')).not.toBeNull();
+      expect(q('net-interval')).toBeNull();
+      expect(q('net-interval-error')).not.toBeNull();
+      expect(el.querySelector('label[for="net-interval"]')).toBeNull();
+      expect(q('net-interval-title')).not.toBeNull();
+      await click('net-interval-retry');
+      expect(q<HTMLSelectElement>('net-interval')?.value).toBe('30');
+      expect(q('net-interval-error')).toBeNull();
+      expect(q('net-interval-retry')).toBeNull();
+      expect(el.querySelector('label[for="net-interval"]')).not.toBeNull();
+    });
+
+    it('is not shown, and nothing is called, outside Tauri', async () => {
+      const { repo, q } = await setup((r) => {
+        r.nextFailure = new NetAccessError('unavailable', 'x');
+      });
+      expect(q('net-interval')).toBeNull();
+      expect(repo.calls.map((c) => c.method)).toEqual(['list']);
     });
   });
 });

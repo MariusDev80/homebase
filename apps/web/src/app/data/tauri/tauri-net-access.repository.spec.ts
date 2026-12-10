@@ -133,4 +133,42 @@ describe('TauriNetAccessRepository', () => {
     vi.mocked(invoke).mockResolvedValueOnce([{ ...DTO, url: 3 }]);
     await expect(repo.list()).rejects.toMatchObject({ kind: 'corrupt_data' });
   });
+
+  it('getSettings calls net_settings_get and checks the shape', async () => {
+    vi.mocked(invoke).mockResolvedValue({ feedIntervalMinutes: 60 });
+    expect(await repo.getSettings()).toEqual({ feedIntervalMinutes: 60 });
+    expect(invoke).toHaveBeenCalledWith('net_settings_get', undefined);
+    for (const bad of [
+      { feedIntervalMinutes: 7 },
+      { feedIntervalMinutes: '30' },
+      { feedIntervalMinutes: 30, extra: 1 },
+      {},
+      null,
+    ]) {
+      vi.mocked(invoke).mockResolvedValue(bad);
+      await expect(repo.getSettings()).rejects.toMatchObject({ kind: 'corrupt_data' });
+    }
+  });
+
+  it('setSettings sends the exact wire shape and returns the stored value', async () => {
+    vi.mocked(invoke).mockResolvedValue({ feedIntervalMinutes: 15 });
+    expect(await repo.setSettings({ feedIntervalMinutes: 15 })).toEqual({
+      feedIntervalMinutes: 15,
+    });
+    expect(invoke).toHaveBeenCalledWith('net_settings_set', {
+      settings: { feedIntervalMinutes: 15 },
+    });
+  });
+
+  it('translates a settings rejection and works only inside Tauri', async () => {
+    vi.mocked(invoke).mockRejectedValue({ kind: 'invalid_input', field: 'feedIntervalMinutes' });
+    await expect(repo.setSettings({ feedIntervalMinutes: 15 })).rejects.toMatchObject({
+      kind: 'invalid_input',
+      field: 'feedIntervalMinutes',
+    });
+    vi.mocked(invoke).mockReset();
+    vi.mocked(isTauri).mockReturnValue(false);
+    await expect(repo.getSettings()).rejects.toMatchObject({ kind: 'unavailable' });
+    expect(invoke).not.toHaveBeenCalled();
+  });
 });

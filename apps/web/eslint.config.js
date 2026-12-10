@@ -107,6 +107,20 @@ const TEMPORAL_USAGE_RULES = [
   },
 ];
 const TEMPORAL_RULES = [TEMPORAL_IMPORT_RULE, ...TEMPORAL_USAGE_RULES];
+// Spec http-client 9.4: text from feeds, Markdown or the web is only rendered by interpolation.
+// scripts/check-no-raw-html.mjs is the exhaustive guard; these rules give the message at edit time.
+const RAW_HTML_MESSAGE = 'No raw HTML (spec http-client 9.4): render text by interpolation only.';
+const RAW_HTML_RULES = [
+  {
+    selector:
+      'MemberExpression[property.name=/^(inner|outer)HTML$/], MemberExpression[property.value=/^(inner|outer)HTML$/]',
+    message: RAW_HTML_MESSAGE,
+  },
+  {
+    selector: 'CallExpression[callee.property.name=insertAdjacentHTML]',
+    message: RAW_HTML_MESSAGE,
+  },
+];
 const DATE_RULES_EXEMPT = [
   'src/app/core/time/**',
   'src/app/data/clock.ts',
@@ -206,20 +220,27 @@ module.exports = defineConfig([
   // ADR-003 section 8.3: no hand-made date arithmetic, one clock, one formatter.
   {
     files: ['src/**/*.ts'],
-    rules: { 'no-restricted-syntax': ['error', ...TEMPORAL_RULES] },
+    rules: { 'no-restricted-syntax': ['error', ...TEMPORAL_RULES, ...RAW_HTML_RULES] },
   },
   {
     files: ['src/**/*.ts'],
     ignores: DATE_RULES_EXEMPT,
-    rules: { 'no-restricted-syntax': ['error', ...DATE_RULES, ...TEMPORAL_RULES] },
+    rules: {
+      'no-restricted-syntax': ['error', ...DATE_RULES, ...TEMPORAL_RULES, ...RAW_HTML_RULES],
+    },
+  },
+  {
+    // Specs reset the test DOM with document.body.innerHTML = ''.
+    files: ['src/**/*.spec.ts'],
+    rules: { 'no-restricted-syntax': ['error', ...TEMPORAL_RULES] },
   },
   {
     files: ['src/app/core/time/temporal.ts', 'src/test-setup.ts'],
-    rules: { 'no-restricted-syntax': ['error', ...TEMPORAL_USAGE_RULES] },
+    rules: { 'no-restricted-syntax': ['error', ...TEMPORAL_USAGE_RULES, ...RAW_HTML_RULES] },
   },
   {
     files: ['src/app/core/time/clock.ts'],
-    rules: { 'no-restricted-syntax': 'off' },
+    rules: { 'no-restricted-syntax': ['error', ...RAW_HTML_RULES] },
   },
   {
     files: ['**/*.html'],

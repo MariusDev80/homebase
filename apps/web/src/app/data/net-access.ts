@@ -32,6 +32,16 @@ export interface NetTarget {
   readonly updatedAt: string;
 }
 
+/** Allowed feed refresh intervals, in minutes (spec §8.7, CA-OH3-11). */
+export const FEED_INTERVAL_MINUTES = [15, 30, 60, 120] as const;
+
+export type FeedIntervalMinutes = (typeof FEED_INTERVAL_MINUTES)[number];
+
+/** Global network settings (§11.2). */
+export interface NetSettings {
+  readonly feedIntervalMinutes: FeedIntervalMinutes;
+}
+
 /** Input of `request` and `update` (§11.2). Never carries a `scope`: Rust deduces it. */
 export type NetTargetInput =
   | { readonly kind: 'feed'; readonly url: string; readonly label?: string }

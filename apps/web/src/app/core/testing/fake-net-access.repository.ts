@@ -1,5 +1,5 @@
 import { NetAccessError } from '../../data/net-access';
-import type { NetTarget, NetTargetInput, NetTargetScope } from '../../data/net-access';
+import type { NetSettings, NetTarget, NetTargetInput, NetTargetScope } from '../../data/net-access';
 import type { NetAccessRepository } from '../../data/repositories';
 
 const PRIVATE_IPV4 = /^(10|127)\.|^192\.168\.|^172\.(1[6-9]|2\d|3[01])\./;
@@ -15,6 +15,9 @@ export class FakeNetAccessRepository implements NetAccessRepository {
   dialog: Promise<void> | null = null;
   /** When set, `remove` waits for it first. */
   removeGate: Promise<void> | null = null;
+  settings: NetSettings = { feedIntervalMinutes: 30 };
+  /** When set, `setSettings` waits for it first. */
+  settingsGate: Promise<void> | null = null;
   private counter = 0;
 
   constructor(private readonly now = '2026-12-10T10:00:00.000Z') {}
@@ -74,6 +77,23 @@ export class FakeNetAccessRepository implements NetAccessRepository {
     this.failIfAsked();
     await this.removeGate;
     this.targets = this.targets.filter((target) => target.id !== id);
+  }
+
+  async getSettings(): Promise<NetSettings> {
+    this.record('getSettings');
+    this.failIfAsked();
+    return this.settings;
+  }
+
+  async setSettings(settings: NetSettings): Promise<NetSettings> {
+    this.record('setSettings', settings);
+    this.failIfAsked();
+    await this.settingsGate;
+    if (![15, 30, 60, 120].includes(settings.feedIntervalMinutes)) {
+      throw new NetAccessError('invalid_input', 'Value refused', { field: 'feedIntervalMinutes' });
+    }
+    this.settings = settings;
+    return settings;
   }
 
   private record(method: string, ...args: unknown[]): void {

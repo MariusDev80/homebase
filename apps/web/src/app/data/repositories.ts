@@ -1,4 +1,4 @@
-import type { NetTarget, NetTargetInput } from './net-access';
+import type { NetSettings, NetTarget, NetTargetInput } from './net-access';
 import { JsonObject, JsonValue } from './json';
 import type { InstantIso, LocalDateIso, LocalDateTimeIso } from './time-formats';
 import {
@@ -338,4 +338,8 @@ export interface NetAccessRepository {
   rename(id: string, label: string): Promise<NetTarget>;
   /** No dialog; idempotent. */
   remove(id: string): Promise<void>;
+  /** Feed refresh interval (Rust settings read); 30 min when never set. */
+  getSettings(): Promise<NetSettings>;
+  /** Settings write: no dialog; a value outside 15, 30, 60, 120 is `invalid_input`. */
+  setSettings(settings: NetSettings): Promise<NetSettings>;
 }

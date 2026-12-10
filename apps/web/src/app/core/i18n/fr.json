@@ -959,6 +959,13 @@
       "lan": "Réseau local"
     },
     "consentedOn": "Autorisé le {{ date }}",
+    "interval": {
+      "label": "Actualisation des flux",
+      "option": "Toutes les {{ minutes }} min",
+      "hour": "Toutes les heures",
+      "twoHours": "Toutes les 2 heures",
+      "hint": "Homebase espace toujours d'au moins une minute deux demandes au même site et respecte les demandes d'attente des sites."
+    },
     "errors": {
       "forbiddenUrl": {
         "invalid": "Adresse invalide.",
@@ -989,6 +996,30 @@
       "wrongKind": "Un flux ne peut pas devenir une sonde, ni l'inverse : retirez-le puis ajoutez-en un autre.",
       "notFound": "Cet accès n'existe plus.",
       "invalidInput": "Valeur refusée.",
+      "busy": "Base occupée, réessayez.",
+      "unavailable": "Indisponible (restauration en attente de redémarrage, ou application lancée hors Homebase).",
+      "storage": "Enregistrement impossible.",
+      "unknown": "Erreur inattendue."
+    }
+  },
+  "feeds": {
+    "errors": {
+      "invalidInput": "Valeur refusée.",
+      "forbiddenAddress": "Cette adresse est interdite (machine locale, adresse réservée ou réseau privé).",
+      "dns": "Nom introuvable.",
+      "notFound": "Ce flux n'est plus autorisé.",
+      "wrongKind": "Cet accès n'est pas un flux.",
+      "clientUnavailable": "Le client réseau n'est pas disponible.",
+      "network": "Connexion impossible.",
+      "timeout": "Le site met trop de temps à répondre.",
+      "upstreamStatus": "Le site a répondu par une erreur ({{ status }}).",
+      "blocked": "Le site bloque les lecteurs automatiques pour le moment.",
+      "tooManyRedirects": "Trop de redirections.",
+      "insecureRedirect": "Redirection vers une adresse non sécurisée refusée.",
+      "tooLarge": "Le flux est trop volumineux.",
+      "notAFeed": "Cette adresse ne renvoie pas un flux.",
+      "invalidResponse": "Réponse du site illisible.",
+      "throttled": "Le site demande d'attendre : nouvelle tentative plus tard.",
       "busy": "Base occupée, réessayez.",
       "unavailable": "Indisponible (restauration en attente de redémarrage, ou application lancée hors Homebase).",
       "storage": "Enregistrement impossible.",

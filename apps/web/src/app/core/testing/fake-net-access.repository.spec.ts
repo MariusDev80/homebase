@@ -50,4 +50,15 @@ describe('FakeNetAccessRepository', () => {
     const repo = new FakeNetAccessRepository();
     await expect(repo.rename('nope', 'x')).rejects.toMatchObject({ kind: 'not_found' });
   });
+
+  it('keeps the interval in memory and refuses a value outside the list', async () => {
+    const repo = new FakeNetAccessRepository();
+    expect(await repo.getSettings()).toEqual({ feedIntervalMinutes: 30 });
+    await repo.setSettings({ feedIntervalMinutes: 120 });
+    expect(await repo.getSettings()).toEqual({ feedIntervalMinutes: 120 });
+    await expect(repo.setSettings({ feedIntervalMinutes: 7 as never })).rejects.toMatchObject({
+      kind: 'invalid_input',
+      field: 'feedIntervalMinutes',
+    });
+  });
 });

@@ -2,12 +2,14 @@ import { invoke } from '@tauri-apps/api/core';
 import { isTauriRuntime } from '../../tauri-runtime';
 import type { IdGenerator } from '../clock';
 import {
+  FEED_INTERVAL_MINUTES,
   FORBIDDEN_URL_REASONS,
   NET_ACCESS_ERROR_KINDS,
   NET_TARGET_KINDS,
   NetAccessError,
   type ForbiddenUrlReason,
   type NetAccessErrorKind,
+  type NetSettings,
   type NetTarget,
   type NetTargetInput,
 } from '../net-access';
@@ -108,6 +110,21 @@ export function toNetTarget(value: unknown): NetTarget {
   };
 }
 
+/** Checks a Rust NetSettings: exactly one key, a value of the closed list. */
+export function toNetSettings(value: unknown): NetSettings {
+  if (typeof value !== 'object' || value === null) throw corrupt();
+  const keys = Object.keys(value);
+  const minutes = field(value, 'feedIntervalMinutes');
+  if (
+    keys.length !== 1 ||
+    typeof minutes !== 'number' ||
+    !(FEED_INTERVAL_MINUTES as readonly number[]).includes(minutes)
+  ) {
+    throw corrupt();
+  }
+  return { feedIntervalMinutes: minutes as NetSettings['feedIntervalMinutes'] };
+}
+
 /** Exact wire shape of NetTargetInput: never a `scope`, no `label` key when absent. */
 function wireInput(input: NetTargetInput): Record<string, unknown> {
   const label = input.label === undefined ? {} : { label: input.label };
@@ -128,7 +145,7 @@ async function call(name: string, args?: Record<string, unknown>): Promise<unkno
   }
 }
 
-/** NetAccessRepository over the `net_target_*` Rust commands: the only file that invokes them. */
+/** NetAccessRepository over the `net_target_*` and `net_settings_*` Rust commands: the only file that invokes them. */
 export class TauriNetAccessRepository implements NetAccessRepository {
   constructor(private readonly newId: IdGenerator) {}
 
@@ -154,5 +171,17 @@ export class TauriNetAccessRepository implements NetAccessRepository {
 
   async remove(id: string): Promise<void> {
     await call('net_target_delete', { id });
+  }
+
+  async getSettings(): Promise<NetSettings> {
+    return toNetSettings(await call('net_settings_get'));
+  }
+
+  async setSettings(settings: NetSettings): Promise<NetSettings> {
+    return toNetSettings(
+      await call('net_settings_set', {
+        settings: { feedIntervalMinutes: settings.feedIntervalMinutes },
+      }),
+    );
   }
 }
