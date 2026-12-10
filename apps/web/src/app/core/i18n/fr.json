@@ -1026,6 +1026,31 @@
       "unknown": "Erreur inattendue."
     }
   },
+  "probes": {
+    "errors": {
+      "invalidInput": "Valeur refusée.",
+      "notFound": "Cette cible n'est plus autorisée.",
+      "wrongKind": "Cette cible n'est pas une sonde.",
+      "clientUnavailable": "Le client réseau n'est pas disponible.",
+      "throttled": "Sonde trop fréquente : nouvelle tentative dans un instant.",
+      "busy": "Base occupée, réessayez.",
+      "unavailable": "Indisponible (restauration en attente de redémarrage, ou application lancée hors Homebase).",
+      "storage": "Lecture de la cible impossible.",
+      "invalidResponse": "Réponse de la sonde illisible.",
+      "unknown": "Erreur inattendue."
+    },
+    "failure": {
+      "timeout": "Pas de réponse dans le délai imparti.",
+      "refused": "Connexion refusée : aucun service n'écoute sur ce port.",
+      "unreachable": "Machine ou réseau injoignable.",
+      "dns": "Nom introuvable.",
+      "tls": "Certificat non vérifiable (par exemple auto-signé). Pour un appareil du réseau local, utilisez plutôt une sonde HTTP ou TCP.",
+      "forbiddenAddress": "Adresse interdite (machine locale, adresse réservée ou réseau privé non autorisé).",
+      "blocked": "Le site bloque les sondes automatiques pour le moment.",
+      "network": "Connexion impossible.",
+      "invalidResponse": "Le service a répondu autrement qu'un serveur Minecraft."
+    }
+  },
   "backup": {
     "title": "Sauvegardes",
     "intro": "Une sauvegarde contient la base et les images. Homebase garde les 10 dernières sauvegardes manuelles, les 7 quotidiennes, les 5 de sécurité et les 3 d'avant mise à jour.",
