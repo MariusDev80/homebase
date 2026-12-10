@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Links</title>
+    <link>/home</link>
+    <item><title>relative</title><link>/posts/a</link><guid>l1</guid></item>
+    <item><title>router</title><link>http://192.168.1.1/</link><guid>l2</guid></item>
+    <item><title>localhost</title><link>http://localhost:8080/x</link><guid>l3</guid></item>
+    <item><title>javascript</title><link>javascript:alert(1)</link><guid>l4</guid></item>
+    <item><title>absolute</title><link>https://other.example.org/p?q=1#f</link><guid>l5</guid></item>
+    <item><title>mailto</title><link>mailto:a@example.com</link><guid>l6</guid></item>
+  </channel>
+</rss>

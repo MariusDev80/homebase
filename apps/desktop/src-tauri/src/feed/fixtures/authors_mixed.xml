@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>Authors</title>
+    <item><title>creator only</title><guid>a1</guid><dc:creator>Hypixel Team</dc:creator></item>
+    <item><title>author only</title><guid>a2</guid><author>invalid@example.com (Hypixel Team)</author></item>
+    <item><title>both</title><guid>a3</guid><author>invalid@example.com (Someone Else)</author><dc:creator>Hypixel Team</dc:creator></item>
+    <item><title>bare address</title><guid>a4</guid><author>jdoe@example.com</author></item>
+    <item><title>none</title><guid>a5</guid></item>
+    <item><title>nbsp</title><guid>a6</guid><dc:creator>hypixel&#160;team&#160;</dc:creator></item>
+  </channel>
+</rss>

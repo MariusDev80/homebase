@@ -119,6 +119,17 @@ fn check_common(url: &reqwest::Url, schemes: &[&str]) -> Result<(), UrlPolicyErr
 /// Public target (feed, public HTTP probe, every redirect hop).
 pub fn check_public_url(url: &reqwest::Url) -> Result<(), UrlPolicyError> {
     check_common(url, &["https"])?;
+    check_public_host(url)
+}
+
+/// Link shown to the user and opened by a click (feed articles): `http` or `https`, with the same
+/// address, name, port, credentials and length rules as `check_public_url`.
+pub fn check_link_url(url: &reqwest::Url) -> Result<(), UrlPolicyError> {
+    check_common(url, &["http", "https"])?;
+    check_public_host(url)
+}
+
+fn check_public_host(url: &reqwest::Url) -> Result<(), UrlPolicyError> {
     if url
         .port()
         .is_some_and(|port| port == 0 || is_bad_port(port))
@@ -461,5 +472,35 @@ mod tests {
             tcp_host_key(&TcpHost::Ip("192.168.0.253".parse().unwrap())),
             "192.168.0.253"
         );
+    }
+
+    fn link(raw: &str) -> Result<(), UrlPolicyError> {
+        check_link_url(&url(raw))
+    }
+
+    #[test]
+    fn link_urls_accept_http_and_https_on_public_hosts() {
+        assert_eq!(link("https://example.com/a"), Ok(()));
+        assert_eq!(link("http://example.com/a"), Ok(()));
+        assert_eq!(link("http://93.184.216.34:8080/"), Ok(()));
+    }
+
+    #[test]
+    fn link_urls_keep_the_host_name_port_and_credential_rules() {
+        assert_eq!(link("ftp://example.com/"), Err(Scheme));
+        assert_eq!(link("http://user:pw@example.com/"), Err(Credentials));
+        assert_eq!(link("http://192.168.1.1/"), Err(ForbiddenAddress));
+        assert_eq!(link("https://[::1]/"), Err(ForbiddenAddress));
+        assert_eq!(link("http://localhost/"), Err(LocalName));
+        assert_eq!(link("http://router/"), Err(SingleLabel));
+        assert_eq!(link("http://example.com:9100/"), Err(Port));
+        // No suffix refusal beyond the spec (.local stays a name).
+        assert_eq!(link("http://nas.local/"), Ok(()));
+    }
+
+    #[test]
+    fn link_url_length_limit_applies_to_http_too() {
+        let long = format!("http://example.com/{}", "a".repeat(2100));
+        assert_eq!(link(&long), Err(TooLong));
     }
 }

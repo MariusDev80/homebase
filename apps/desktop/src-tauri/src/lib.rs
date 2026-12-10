@@ -3,6 +3,9 @@ mod backup;
 mod capability_tests;
 mod data;
 mod db;
+// Consumed by OH3b (feed commands and history).
+#[allow(dead_code)]
+mod feed;
 mod net;
 mod schedule;
 mod spike;

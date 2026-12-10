@@ -595,7 +595,12 @@ Passe en flux avec `quick_xml::Reader` (pas `NsReader`, pas de résolution d'esp
 | `DOCTYPE` externe simple (RSS 0.91 Netscape) | accepté (ignoré par feed-rs) | |
 | Erreur de syntaxe XML | | `invalid_response` |
 
-JSON Feed : pas de pré-analyse (limite de récursion de `serde_json` = 128, taille déjà bornée).
+| Déclaration `<?xml …?>` précédée d'autre chose que des blancs ASCII (espace, `	`, ``, `
+` : défaut courant des flux PHP, toléré), seconde déclaration, ou déclaration qui finit au-delà des 64 premiers octets du document | refusée | `invalid_response` |
+
+JSON Feed : pas de pré-analyse (limite de récursion de `serde_json` = 128, taille déjà bornée). Un `id` numérique (`"id": 5`) fait refuser tout le flux (feed-rs le type en chaîne) : limite connue, acceptée.
+
+*Amendement du 2026-12-10 (revue OH3a, B1)* : quick-xml (`DecodingReader::set_encoding`) panique sur une déclaration d'encodage tardive. feed-rs 3.0.0 panique aussi sur certains auteurs « adresse + caractère multi-octets » (`Person::parse` découpe les octets au milieu d'un caractère), y compris dans `dc:creator`. D'où la règle ci-dessus, et `catch_unwind` autour de la pré-analyse et de `feed_rs::parser::parse` : un panic donne `invalid_response`. Le profil de compilation doit rester en `panic = "unwind"`, ce qu'un test vérifie.
 
 ### 9.3 Articles produits
 Champs (tous en texte nettoyé §9.4, bornés) :
@@ -604,7 +609,7 @@ Champs (tous en texte nettoyé §9.4, bornés) :
 |---|---|---|
 | `title` (du flux) | `feed.title` | ≤ 200 caractères, `null` si vide |
 | `siteUrl` | premier lien du flux de `rel` absent ou `alternate` | règle des liens ci-dessous, sinon `null` |
-| `id` | `entry.id` | **SHA-256 hexadécimal tronqué à 32 caractères** de l'identifiant brut (jamais l'identifiant lui-même) ; doublons dans un même flux : le premier gagne |
+| `id` | `entry.id` (générateur d'identifiants de feed-rs remplacé par une chaîne vide) | **SHA-256 hexadécimal tronqué à 32 caractères** de l'identifiant brut (jamais l'identifiant lui-même). Si le flux n'en fournit pas : `"link\0"` + premier lien brut ; sinon `"content\0"` + titre + `"\0"` + date brute + `"\0"` + résumé ou contenu ; entrée entièrement vide → ignorée. Doublons dans un même flux : le premier gagne. *(Amendement du 2026-12-10, revue OH3a, I1 : feed-rs invente sinon un UUID aléatoire, ou un hachage du lien **et du titre**. Chaque récupération aurait alors réinséré l'article, et un titre corrigé aurait créé un nouvel article, contrairement à L30.)* |
 | `title` | `entry.title` | ≤ 300 caractères ; `null` si vide (le front affiche « Sans titre ») |
 | `url` | lien de `rel` absent ou `alternate`, sinon premier lien (S8) | règle des liens |
 | `publishedAt` | `published`, sinon `updated` | `format_instant` UTC ; `null` si avant `1990-01-01` ou après maintenant + 2 jours |
@@ -614,19 +619,19 @@ Champs (tous en texte nettoyé §9.4, bornés) :
 **Règle de l'auteur** (`feed/author.rs`, pure) :
 1. Candidats dans l'ordre : le premier `Person` de rôle `creator` (`dc:creator`), puis le premier de rôle `author` (RSS `<author>`, Atom `<author>`), puis le premier `Person` quelconque.
 2. Pour un candidat, texte brut = `name` (et `email` s'il est séparé et que `name` est vide).
-3. Normalisation : si le texte a la forme `<adresse> (<nom>)` (adresse = suite sans espace contenant `@`, parenthèses finales), garder `<nom>` ; si le texte n'est qu'une adresse (contient `@`, sans espace), le candidat est **vide** (aucune adresse électronique renvoyée au front) ; puis `clean_text`.
+3. Normalisation : si le texte a la forme `<adresse> (<nom>)` (adresse = suite sans espace contenant `@`, parenthèses finales), garder `<nom>` ; si le texte n'est qu'une adresse (contient `@`, sans espace), le candidat est **vide** ; tout autre jeton qui ressemble à une adresse (parenthèses comprises, par exemple « Jane (jane@example.com) ») est retiré : aucune adresse électronique n'est renvoyée au front ; puis `html_to_text` (les entités sont fréquentes dans `dc:creator`) et `clean_text`. feed-rs découpe déjà « adresse (nom) » en `email` + `name` « (nom) » : la forme d'origine est recomposée avant cette règle.
 4. Premier candidat non vide → `author` ; aucun → `null`.
 Exemples : `dc:creator` « Hypixel Team » → « Hypixel Team » ; `<author>` seul « invalid@example.com (Hypixel Team) » → « Hypixel Team » ; « jdoe@example.com » seul → `null`.
 
 - Au plus 100 entrées lues dans l'ordre du document.
 - Ignorés volontairement : contenu complet, images, médias (enclosures, MediaRSS), catégories, commentaires.
 
-**Règle des liens** (`feed/links.rs`, pure) : résolution relative contre l'URL **finale** du flux ; puis `parse_target_url` ; schéma `http` ou `https` seulement (`javascript:`, `data:`, `file:`, `mailto:`… → `null`) ; sans identifiants ; ≤ 2048 ; hôte IP littérale non `Public`, ou nom `localhost`/`*.localhost`/sans point → `null` (un clic ne doit pas viser le routeur). Le front ouvre ces liens par `UrlOpener` (permission `open-url`), qui revalide (`parseWebUrl`).
+**Règle des liens** (`feed/links.rs`, pure) : résolution relative contre l'URL **finale** du flux ; puis `parse_target_url` ; schéma `http` ou `https` seulement (`javascript:`, `data:`, `file:`, `mailto:`… → `null`) ; sans identifiants ; ≤ 2048 ; hôte IP littérale non `Public`, ou nom `localhost`/`*.localhost`/sans point → `null` (un clic ne doit pas viser le routeur) ; ports de `is_bad_port` → `null`. Fonction dédiée `check_link_url` dans `url_policy.rs`. Un lien `http` reste en `http`. feed-rs résout d'abord les liens relatifs contre un éventuel `xml:base` du document ; le résultat repasse par cette règle, donc un `xml:base` vers le réseau local donne `null`. Le front ouvre ces liens par `UrlOpener` (permission `open-url`), qui revalide (`parseWebUrl`).
 
 ### 9.4 Nettoyage du texte (`feed/text.rs`, pur ; réutilisé par la sonde Minecraft)
-- `html_to_text(input: &str) -> String` : automate en une passe, sans récursion. Contenu de `script`, `style`, `template`, `noscript`, `iframe`, `object`, `svg`, `math` supprimé ; balises retirées ; `br`, `p`, `div`, `li`, `tr`, `h1` à `h6` → espace ; balise non fermée en fin de texte → retirée jusqu'à la fin ; entités décodées : 5 entités XML, références numériques décimales et hexadécimales (valeur 0, surrogate ou > U+10FFFF → U+FFFD), table fermée d'entités HTML courantes (`nbsp`, `eacute`, `egrave`, `ecirc`, `agrave`, `acirc`, `ccedil`, `ocirc`, `ucirc`, `ugrave`, `icirc`, `iuml`, `euml`, `rsquo`, `lsquo`, `ldquo`, `rdquo`, `laquo`, `raquo`, `hellip`, `mdash`, `ndash`, `euro`, `copy`, `reg`, `trade`, `deg`, `middot`, `bull`) ; entité inconnue → laissée telle quelle.
-- `pub fn clean_text(input: &str, max_chars: usize) -> Option<String>` (appliqué à **tous** les champs texte, y compris après `html_to_text`, et aux textes Minecraft) : suppression des caractères de contrôle (`char::is_control`), des formatages bidirectionnels (U+202A à U+202E, U+2066 à U+2069), de U+200B à U+200F, U+2028, U+2029, U+FEFF ; tout espace Unicode (`char::is_whitespace`, dont U+00A0) remplacé par une espace, suites réduites à une ; `trim` ; vide → `None` ; troncature en points de code, à la dernière espace si elle est dans les 20 derniers caractères, suivie de « … » (le total reste ≤ `max_chars`). (Les sauts de ligne sont des caractères de contrôle : la sonde Minecraft découpe ses lignes **avant** d'appeler `clean_text`.)
-- Le choix texte brut / HTML est N6 (a, texte brut). **Invariant** : le front n'utilise jamais `innerHTML`, `[innerHTML]`, `outerHTML`, `insertAdjacentHTML` ni `DomSanitizer.bypassSecurityTrust*` (garde CA-OH3-8).
+- `html_to_text(input: &str) -> String` : automate en une passe, sans récursion. Contenu de `script`, `style`, `template`, `noscript`, `iframe`, `object`, `svg`, `math` supprimé ; balises retirées ; `br`, `p`, `div`, `li`, `tr`, `h1` à `h6` → espace ; balise non fermée en fin de texte → retirée jusqu'à la fin ; `<script/>` auto-fermant : seule la balise est retirée (le texte qui suit reste du texte) ; blancs ASCII (`\t`, `\n`, `\r`, VT, FF), littéraux ou issus d'une référence numérique, → espace ; entités décodées : 5 entités XML, références numériques décimales et hexadécimales (valeur 0, surrogate ou > U+10FFFF → U+FFFD), table fermée d'entités HTML courantes (`nbsp`, `eacute`, `egrave`, `ecirc`, `agrave`, `acirc`, `ccedil`, `ocirc`, `ucirc`, `ugrave`, `icirc`, `iuml`, `euml`, `rsquo`, `lsquo`, `ldquo`, `rdquo`, `laquo`, `raquo`, `hellip`, `mdash`, `ndash`, `euro`, `copy`, `reg`, `trade`, `deg`, `middot`, `bull`) ; entité inconnue → laissée telle quelle.
+- `pub fn clean_text(input: &str, max_chars: usize) -> Option<String>` (appliqué à **tous** les champs texte, y compris après `html_to_text`, et aux textes Minecraft) : suppression des caractères de contrôle (`char::is_control`), des formatages bidirectionnels (U+202A à U+202E, U+2066 à U+2069), de U+200B à U+200F, U+2028, U+2029, U+FEFF, U+061C, U+00AD, U+2060 à U+2064, U+FFF9 à U+FFFB, U+E0000 à U+E007F (revue OH3a, M2) ; tout espace Unicode (`char::is_whitespace`, dont U+00A0) remplacé par une espace, suites réduites à une ; `trim` ; vide → `None` ; troncature en points de code, à la dernière espace si elle est dans les 20 derniers caractères, suivie de « … » (le total reste ≤ `max_chars`). (Les sauts de ligne sont des caractères de contrôle : la sonde Minecraft découpe ses lignes **avant** d'appeler `clean_text`.)
+- Le choix texte brut / HTML est N6 (a, texte brut). La sortie peut contenir `<` : un contenu doublement échappé (`&amp;lt;script&amp;gt;`) donne le **texte** `<script>`. Ce qui protège, c'est l'interpolation en texte, jamais un filtrage de la sortie ; aucune sortie de ce module ne doit aller dans un contexte HTML, notifications comprises. **Invariant** : le front n'utilise jamais `innerHTML`, `[innerHTML]`, `outerHTML`, `insertAdjacentHTML` ni `DomSanitizer.bypassSecurityTrust*` (garde CA-OH3-8).
 
 ### 9.5 Contrainte CSP
 Aucune image ni ressource distante : `img-src 'self' data:` et `connect-src` inchangés. Les favicons des sites et l'icône des serveurs Minecraft ne sont pas affichées (icône locale générique).
@@ -888,7 +893,7 @@ CREATE TABLE net_settings (
 | L11 | XML à 10 000 niveaux, DTD interne (« billion laughs »), 10 000 attributs | `invalid_response` par la pré-analyse, sans appeler feed-rs |
 | L12 | Flux déclaré en ISO-8859-1 / windows-1252 | Décodé (quick-xml `encoding`) ; octets invalides → `invalid_response` |
 | L13 | `<script>`, `onerror=`, `javascript:` dans titre, description ou lien | Texte brut (balises retirées, contenu de `script` supprimé) ; lien → `null` |
-| L14 | Titre de 1 Mo, 5 000 entrées, dates en 1970 ou 2099, identifiants en double, entrée sans identifiant | Tronqué à 300 ; 100 lues, 50 renvoyées ; `publishedAt: null` ; premier gardé ; identifiant fourni par feed-rs puis haché |
+| L14 | Titre de 1 Mo, 5 000 entrées, dates en 1970 ou 2099, identifiants en double, entrée sans identifiant | Tronqué à 300 ; 100 lues, 50 renvoyées ; `publishedAt: null` ; premier gardé ; identifiant déterministe haché (§9.3 : guid, sinon lien, sinon contenu), stable d'une récupération à l'autre ; entrée entièrement vide ignorée |
 | L15 | Flux sans entrée | Historique inchangé ; succès |
 | L16 | Deux widgets RSS sur la même source | Même cible, même filtre, même historique, une requête |
 | L17 | Double clic « Enregistrer » (ajout ou modification) | Second appel : `dialog_busy` ; si le premier a abouti : `already_exists` |
@@ -899,7 +904,7 @@ CREATE TABLE net_settings (
 | L22 | 429 sans `Retry-After` | Hôte bloqué 15 min |
 | L23 | Trois flux du même hôte au démarrage | Requêtes espacées de 60 s (0, 60, 120 s) |
 | L24 | Défi Cloudflare (`cf-mitigated: challenge`) | `blocked`, hôte bloqué 1 h, aucun contournement (§8.6) |
-| L25 | `skyblock-alpha` : 20 articles dont 2 de « Hypixel Team » | 2 enregistrés ; les fils de joueurs jamais stockés ; au fil des semaines, l'historique accumule les notes officielles (200 max) |
+| L25 | `skyblock-alpha` : 20 articles dont quelques-uns de « Hypixel Team » (3 dans la réponse réelle du 2026-12-10, fixture S11) | Seuls ceux-là sont enregistrés ; les fils de joueurs jamais stockés ; au fil des semaines, l'historique accumule les notes officielles (200 max) |
 | L26 | `<author>` seul au format « invalid@example.com (Hypixel Team) » | `author: "Hypixel Team"` |
 | L27 | Auteur « hypixel team » (casse différente), ou « Hypixel Team » suivi d'une espace insécable | Retenu (comparaison insensible à la casse après `clean_text`) |
 | L28 | Filtre d'auteur et article sans auteur | Écarté |
