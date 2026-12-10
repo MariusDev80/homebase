@@ -3,8 +3,6 @@ mod backup;
 mod capability_tests;
 mod data;
 mod db;
-// Consumed by OH3b (feed commands and history).
-#[allow(dead_code)]
 mod feed;
 mod net;
 mod schedule;
@@ -31,6 +29,11 @@ fn invoke_handler<R: tauri::Runtime>(
         net::targets::commands::net_target_update,
         net::targets::commands::net_target_rename,
         net::targets::commands::net_target_delete,
+        net::settings::net_settings_get,
+        net::settings::net_settings_set,
+        feed::feed_fetch,
+        feed::feed_items,
+        feed::feed_filter_set,
         backup::commands::backup_list,
         backup::commands::backup_create,
         backup::commands::backup_open_folder,
@@ -122,6 +125,11 @@ fn invoke_handler<R: tauri::Runtime>(
         net::targets::commands::net_target_update,
         net::targets::commands::net_target_rename,
         net::targets::commands::net_target_delete,
+        net::settings::net_settings_get,
+        net::settings::net_settings_set,
+        feed::feed_fetch,
+        feed::feed_items,
+        feed::feed_filter_set,
         backup::commands::backup_list,
         backup::commands::backup_create,
         backup::commands::backup_open_folder,
@@ -223,6 +231,8 @@ pub fn run() {
     register_dialog(builder)
         .manage(net::NetClient::new())
         .manage(net::targets::consent::ConsentGate::default())
+        .manage(net::settings::NetSettingsState::default())
+        .manage(feed::FeedState::default())
         .plugin(tauri_plugin_notification::init())
         .plugin(
             tauri_plugin_opener::Builder::new()
@@ -410,6 +420,11 @@ mod tests {
             "net::targets::commands::net_target_update",
             "net::targets::commands::net_target_rename",
             "net::targets::commands::net_target_delete",
+            "net::settings::net_settings_get",
+            "net::settings::net_settings_set",
+            "feed::feed_fetch",
+            "feed::feed_items",
+            "feed::feed_filter_set",
             "time::commands::time_validate",
             "time::commands::time_expand",
             "schedule::commands::reminder_list",
@@ -494,6 +509,11 @@ mod tests {
             "net_target_update",
             "net_target_rename",
             "net_target_delete",
+            "net_settings_get",
+            "net_settings_set",
+            "feed_fetch",
+            "feed_items",
+            "feed_filter_set",
             "backup_list",
             "backup_create",
             "backup_open_folder",

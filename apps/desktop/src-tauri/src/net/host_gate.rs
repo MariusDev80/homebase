@@ -60,6 +60,16 @@ impl HostGate {
     }
 
     /// Blocks the host until `until`; never shortens an existing block.
+    /// Read-only: remaining block time of the host in ms, `None` if it is not blocked. Reserves
+    /// nothing (used after a wait, to see whether another call blocked the host meanwhile).
+    pub fn blocked_for(&self, host: &str, now: Timestamp) -> Option<u64> {
+        let now_ms = now.as_millisecond();
+        let hosts = self.hosts.lock().unwrap_or_else(|e| e.into_inner());
+        let state = hosts.get(host)?;
+        (state.blocked_until_ms > now_ms)
+            .then(|| (state.blocked_until_ms - now_ms).min(MAX_BLOCK_MS) as u64)
+    }
+
     pub fn block(&self, host: &str, until: Timestamp) {
         let mut hosts = self.hosts.lock().unwrap_or_else(|e| e.into_inner());
         let state = hosts.entry(host.to_owned()).or_insert(HostState {
@@ -132,6 +142,21 @@ mod tests {
         assert_eq!(gate.reserve("a.example", clock.now()), Err(30_000));
         clock.advance(SignedDuration::from_secs(30));
         assert_eq!(gate.reserve("a.example", clock.now()), Ok(secs(0)));
+    }
+
+    #[test]
+    fn blocked_for_is_read_only_and_reports_the_remaining_time() {
+        let gate = HostGate::new();
+        let clock = clock();
+        let now = clock.now();
+        assert_eq!(gate.blocked_for("a.example", now), None);
+        gate.block("a.example", now + SignedDuration::from_secs(120));
+        assert_eq!(gate.blocked_for("a.example", now), Some(120_000));
+        assert_eq!(gate.blocked_for("b.example", now), None);
+        clock.advance(SignedDuration::from_secs(120));
+        assert_eq!(gate.blocked_for("a.example", clock.now()), None);
+        // Nothing was reserved by the reads.
+        assert_eq!(gate.reserve("b.example", now), Ok(secs(0)));
     }
 
     #[test]

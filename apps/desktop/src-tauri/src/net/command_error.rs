@@ -22,7 +22,6 @@ pub enum ForbiddenUrlReason {
 
 // The variants of the lots OH3 to OH5 (fetch, feeds, probes) are declared now: the contract is
 // frozen in §11.4 and the front translation table is closed over all of them.
-#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(
     tag = "kind",

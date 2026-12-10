@@ -2,11 +2,13 @@
 
 use super::FeedItem;
 use crate::net::command_error::NetCommandError;
+use serde::{Deserialize, Serialize};
 
 pub const MAX_ENTRIES: usize = 10;
 pub const MAX_ENTRY_CHARS: usize = 100;
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FeedFilter {
     /// Empty = every author. Compared after trimming, case-insensitively (`to_lowercase`).
     pub authors: Vec<String>,
@@ -65,18 +67,40 @@ pub fn validate(filter: &FeedFilter) -> Result<Option<FeedFilter>, NetCommandErr
         return Ok(None);
     }
     Ok(Some(FeedFilter {
-        authors: filter.authors.iter().map(|e| e.trim().to_owned()).collect(),
-        title_contains: filter
-            .title_contains
-            .iter()
-            .map(|e| e.trim().to_owned())
-            .collect(),
+        authors: dedupe(&filter.authors),
+        title_contains: dedupe(&filter.title_contains),
     }))
+}
+
+/// Trimmed entries, duplicates removed (same key as the comparison: `normalize`, so a no-break
+/// space does not make a distinct entry). The first spelling is kept.
+fn dedupe(list: &[String]) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    list.iter()
+        .map(|e| e.trim().to_owned())
+        .filter(|e| seen.insert(normalize(e)))
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn duplicates_are_removed_after_normalisation() {
+        let filter = FeedFilter {
+            authors: vec![
+                "Hypixel Team".into(),
+                " hypixel team ".into(),
+                "Hypixel\u{a0}Team".into(),
+                "Other".into(),
+            ],
+            title_contains: vec!["Patch".into(), "PATCH".into()],
+        };
+        let valid = validate(&filter).unwrap().unwrap();
+        assert_eq!(valid.authors, ["Hypixel Team", "Other"]);
+        assert_eq!(valid.title_contains, ["Patch"]);
+    }
 
     fn item(author: Option<&str>, title: Option<&str>) -> FeedItem {
         FeedItem {

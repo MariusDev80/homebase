@@ -59,7 +59,10 @@ fn checked(raw: Raw) -> Option<NetTarget> {
     target
 }
 
-async fn fetch_one(conn: &mut SqliteConnection, id: &str) -> Result<Option<NetTarget>, DataError> {
+pub(crate) async fn fetch_one(
+    conn: &mut SqliteConnection,
+    id: &str,
+) -> Result<Option<NetTarget>, DataError> {
     let sql = format!("SELECT {COLUMNS} FROM net_targets WHERE id = ?1");
     let raw = sqlx::query_as::<_, Raw>(&sql)
         .bind(id)

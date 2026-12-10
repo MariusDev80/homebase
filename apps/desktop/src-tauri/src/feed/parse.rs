@@ -18,8 +18,8 @@ pub const MAX_ENTRIES: usize = 100;
 pub const FEED_TITLE_MAX: usize = 200;
 pub const TITLE_MAX: usize = 300;
 pub const EXCERPT_MAX: usize = 500;
-const MIN_PUBLISHED: &str = "1990-01-01T00:00:00Z";
-const MAX_FUTURE: SignedDuration = SignedDuration::from_hours(48);
+pub(super) const MIN_PUBLISHED: &str = "1990-01-01T00:00:00Z";
+pub(super) const MAX_FUTURE: SignedDuration = SignedDuration::from_hours(48);
 
 enum Format {
     Xml,

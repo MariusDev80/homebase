@@ -5,16 +5,12 @@
 //! reqwest is built without compression features: no Accept-Encoding is sent (bodies are small),
 //! so the size limit applies to the bytes actually received.
 
-// The consumers of these modules (target list, feeds, probes) arrive in the lots OH2 to OH5.
-#[allow(dead_code)]
 pub mod address;
 pub mod command_error;
-#[allow(dead_code)]
 pub mod fetch;
-#[allow(dead_code)]
 pub mod host_gate;
-#[allow(dead_code)]
 pub mod resolver;
+pub mod settings;
 pub mod targets;
 pub mod url_policy;
 
@@ -87,7 +83,6 @@ pub enum NetError {
     TooManyRedirects,
     InsecureRedirect,
     InvalidRedirect,
-    #[allow(dead_code)] // built by the feed fetch (lot OH3)
     Challenge,
 }
 
@@ -302,7 +297,6 @@ async fn fetch_permitted<T: HttpTransport>(
 pub struct NetClient {
     client: Option<reqwest::Client>,
     permits: Arc<tokio::sync::Semaphore>,
-    #[allow(dead_code)] // read through `host_gate()` from the lot OH3
     gate: HostGate,
 }
 
@@ -336,7 +330,6 @@ impl NetClient {
     }
 
     /// Per-host regulator shared by feeds and public probes (spec §8.5).
-    #[allow(dead_code)]
     pub fn host_gate(&self) -> &HostGate {
         &self.gate
     }
@@ -344,7 +337,6 @@ impl NetClient {
     /// Public `GET` with manual redirects (spec §6.4). The concurrency permit is carried by the
     /// returned body and released when the body is dropped, so `MAX_CONCURRENT_REQUESTS` also
     /// bounds the body reads done by the caller (bounded by `read_limited`).
-    #[allow(dead_code)] // first caller: feed fetch (lot OH3)
     pub async fn fetch_public(
         &self,
         url: reqwest::Url,

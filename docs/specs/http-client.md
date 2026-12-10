@@ -564,6 +564,16 @@ impl HostGate {
 - Une requête en vol par cible : `tokio::sync::Mutex` par identifiant ; un second appel attend, puis trouve l'état frais et répond sans requête.
 - État mémoire par cible : `{ etag, last_modified, last_attempt_at, failures }`, vidé à la suppression et à la modification d'identité ; perdu à l'arrêt de l'app. L'historique, lui, est en base (§9.7). La prochaine requête permise se **calcule** à chaque appel (`last_attempt_at` + intervalle courant, ou recul) : un changement du réglage prend effet immédiatement, sans état à recalculer.
 - Pendant l'intervalle, le recul ou un blocage d'hôte : réponse construite depuis l'historique (`fromCache: true`) s'il contient au moins un article ou si un appel a déjà réussi depuis le démarrage ; sinon `throttled { retryAfterMs }`.
+- *Précisions du 2026-12-10 (revue OH3b1)* :
+  - **Recul.** Quand des échecs sont en cours, c'est le recul qui fixe l'attente, à la place de l'intervalle ; sans échec, c'est l'intervalle. Avec `force`, l'attente vaut `max(2 min, recul)`. Exemple : après un démarrage hors ligne, une nouvelle tentative est permise au bout de 5 min, même avec un réglage de 30 min.
+  - **Revérification après l'attente du régulateur.** `reserve` ne décide qu'une fois, puis la tâche peut dormir jusqu'à 150 s. Au réveil, et avant l'envoi, on revérifie trois choses :
+    - l'état de restauration, relu en direct : `unavailable` ;
+    - la cible relue : supprimée → `not_found` ; URL changée → historique, sans requête ;
+    - `HostGate::blocked_for`, en lecture seule : hôte bloqué entre-temps → réponse comme ci-dessus, sans requête.
+    Sans cela, avec les trois flux hypixel.net, un défi ou un 429 reçu par le premier n'aurait pas empêché les deux suivants de frapper l'hôte à 60 et 120 s.
+  - **Restauration avant la fusion.** L'état de restauration est relu aussi juste avant la fusion.
+  - **Cible ré-adressée pendant une requête.** Rien n'est enregistré et l'historique de la cible est renvoyé (`fromCache: true`), y compris sur un 304. Seule une cible supprimée donne `not_found` (L19).
+  - **Lecture de l'historique.** Une ligne dont `published_at` sort de la fenêtre de §9.3 est ignorée.
 
 ### 8.6 Défi anti-robot (Cloudflare) et blocages
 - Détection (pure, testée) : en-tête `cf-mitigated: challenge`, **ou** statut 403/429/503 avec `Content-Type: text/html` et en-tête `server: cloudflare`. → erreur `blocked`, hôte bloqué `CHALLENGE_BACKOFF` (1 h).

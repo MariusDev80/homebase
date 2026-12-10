@@ -54,6 +54,11 @@ fn main_window_permissions_are_exactly_the_expected_ones() {
             "allow-net-target-update",
             "allow-net-target-rename",
             "allow-net-target-delete",
+            "allow-net-settings-get",
+            "allow-net-settings-set",
+            "allow-feed-fetch",
+            "allow-feed-items",
+            "allow-feed-filter-set",
             "allow-backup-list",
             "allow-backup-create",
             "allow-backup-open-folder",
@@ -388,10 +393,10 @@ fn data_commands_of_lot_tc3_add_exactly_twenty_five_permissions() {
     assert_eq!(count("allow-todo-"), 14);
 }
 
-/// Outbound allowlist, lot OH2: five permissions (the other net_*, feed_* and probe_* ones come
-/// with their own lots), and still no `dialog:` permission (the dialog is opened from Rust).
+/// Outbound allowlist, lot OH3: five permissions of the OH2 lot plus five (net_settings_* and
+/// feed_*); `probe_*` comes with lot OH4. Still no `dialog:` permission.
 #[test]
-fn net_commands_add_exactly_five_permissions_so_far() {
+fn net_commands_add_exactly_ten_permissions_so_far() {
     let count = |prefix: &str| {
         permissions()
             .iter()
@@ -399,9 +404,167 @@ fn net_commands_add_exactly_five_permissions_so_far() {
             .count()
     };
     assert_eq!(count("allow-net-target-"), 5);
-    assert_eq!(count("allow-net-settings-"), 0);
-    assert_eq!(count("allow-feed-"), 0);
+    assert_eq!(count("allow-net-settings-"), 2);
+    assert_eq!(count("allow-feed-"), 3);
     assert_eq!(count("allow-probe-"), 0);
+}
+
+/// CA-OH3-5: the feed commands only take a target id (the URL always comes from the consented
+/// Parameter names of the first `fn` of `chunk` (one line or several): the text between the
+/// parenthesis that follows `fn` and the first closing one, split on commas, type removed.
+fn parameter_names(chunk: &str) -> Vec<String> {
+    let after_fn = chunk.split("fn ").nth(1).expect("a fn");
+    let params = after_fn
+        .split_once('(')
+        .and_then(|(_, rest)| rest.split_once(')'))
+        .expect("parameter list")
+        .0;
+    params
+        .split(',')
+        .filter_map(|piece| piece.split(':').next())
+        .map(|name| {
+            name.trim()
+                .trim_start_matches("mut ")
+                .trim_start_matches("r#")
+                .to_owned()
+        })
+        .collect()
+}
+
+#[test]
+fn parameter_names_reads_single_and_multi_line_signatures() {
+    assert_eq!(
+        parameter_names("fn f(url: String, mut r#host: u8) {"),
+        ["url", "host"]
+    );
+    let multi = parameter_names(
+        "
+pub async fn f(
+    a: State<'_, X>,
+    port: u16,
+) -> R {",
+    );
+    assert!(multi.contains(&"a".to_owned()) && multi.contains(&"port".to_owned()));
+}
+
+/// CA-OH3-5: the feed commands only take a target id (the URL always comes from the consented
+/// target). Reads the source of every `#[tauri::command]` in `src/feed/mod.rs`; no other file
+/// of `src/feed/` declares a command.
+#[test]
+fn outbound_commands_take_no_url() {
+    // No inline test module in this file: the whole source is production code.
+    let production = include_str!("feed/mod.rs");
+    let mut commands = 0;
+    for chunk in production.split("#[tauri::command]").skip(1) {
+        commands += 1;
+        for name in parameter_names(chunk) {
+            assert!(
+                !["url", "host", "port"].contains(&name.as_str()),
+                "a feed command takes `{name}`"
+            );
+        }
+    }
+    assert_eq!(commands, 3);
+    let mut files = Vec::new();
+    rust_sources(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src/feed"),
+        &mut files,
+    );
+    for file in files.iter().filter(|f| !f.ends_with("mod.rs")) {
+        let text = fs::read_to_string(file).expect("read source");
+        assert!(
+            !text.contains("#[tauri::command]"),
+            "{} declares a command",
+            file.display()
+        );
+    }
+}
+
+/// Production part of a source file: what precedes its test module. Cutting at
+/// the first `#[cfg(test)]` would skip almost all of `lib.rs`, whose second
+/// line is `#[cfg(test)] mod capability_tests;`.
+fn production_part(text: &str) -> &str {
+    let normalized_cut = ["#[cfg(test)]\nmod tests", "#[cfg(test)]\r\nmod tests"]
+        .iter()
+        .filter_map(|marker| text.find(marker))
+        .min();
+    match normalized_cut {
+        Some(at) => &text[..at],
+        None => text,
+    }
+}
+
+fn all_sources() -> Vec<(String, String)> {
+    let mut files = Vec::new();
+    rust_sources(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut files,
+    );
+    files
+        .into_iter()
+        .map(|file| {
+            let path = file.to_string_lossy().replace('\\', "/");
+            let text = fs::read_to_string(&file).expect("read source");
+            (path, text)
+        })
+        .filter(|(path, _)| {
+            !path.ends_with("capability_tests.rs")
+                && !path.ends_with("tests.rs")
+                && !path.contains("/fixtures/")
+        })
+        .collect()
+}
+
+/// §13: the feed sources are Marius' data, never code.
+#[test]
+fn no_hardcoded_feed_hosts() {
+    for (path, text) in all_sources() {
+        assert!(
+            !production_part(&text).contains("hypixel.net"),
+            "{path} hardcodes a feed host"
+        );
+    }
+}
+
+/// §13: no certificate or proxy escape hatch, no extra HTTP stack.
+#[test]
+fn no_dangerous_tls_or_proxy() {
+    for (path, text) in all_sources() {
+        let production = production_part(&text);
+        for needle in ["danger_accept_invalid", ".proxy("] {
+            assert!(!production.contains(needle), "{path} uses {needle}");
+        }
+    }
+    let cargo = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"))
+        .expect("read Cargo.toml");
+    let line = |name: &str| {
+        cargo
+            .lines()
+            .find(|l| l.trim_start().starts_with(name))
+            .unwrap_or_else(|| panic!("{name} not in Cargo.toml"))
+            .to_owned()
+    };
+    let reqwest = line("reqwest");
+    for feature in [
+        "gzip",
+        "brotli",
+        "zstd",
+        "deflate",
+        "cookies",
+        "http2",
+        "system-proxy",
+        "rustls",
+        "default-tls",
+    ] {
+        assert!(!reqwest.contains(feature), "reqwest enables {feature}");
+    }
+    assert!(!line("feed-rs").contains("sanitize"));
+    for forbidden in ["tauri-plugin-http", "hickory", "trust-dns"] {
+        assert!(
+            !cargo.contains(forbidden),
+            "Cargo.toml mentions {forbidden}"
+        );
+    }
 }
 
 #[test]
@@ -431,6 +594,15 @@ mod tests",
             )
             .next()
             .expect("production part");
+        // The command identifiers (invoke handler of lib.rs) are not SQL.
+        let production = if path.ends_with("/src/lib.rs") {
+            production
+                .replace("net_settings_get", "")
+                .replace("net_settings_set", "")
+                .replace("feed::feed_items", "")
+        } else {
+            production.to_owned()
+        };
         for table in tables {
             assert!(
                 !production.contains(table),
