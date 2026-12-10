@@ -239,7 +239,7 @@ fn normalize_key(host: &str) -> String {
 
 /// Key of the per-host regulator (§8.5): lowercase ASCII host without trailing dot.
 pub fn host_key(url: &reqwest::Url) -> String {
-    normalize_key(url.host_str().unwrap_or(""))
+    normalize_key(url.host_str().unwrap_or("").trim_matches(['[', ']']))
 }
 
 /// Same key for a host + port target.
@@ -471,6 +471,15 @@ mod tests {
         assert_eq!(
             tcp_host_key(&TcpHost::Ip("192.168.0.253".parse().unwrap())),
             "192.168.0.253"
+        );
+        // Brackets of an IPv6 literal go: HTTP and TCP probes of one address share a key.
+        assert_eq!(
+            host_key(&url("https://[2606:4700::1111]:8443/")),
+            "2606:4700::1111"
+        );
+        assert_eq!(
+            host_key(&url("https://[2606:4700::1111]/")),
+            tcp_host_key(&TcpHost::Ip("2606:4700::1111".parse().unwrap()))
         );
     }
 

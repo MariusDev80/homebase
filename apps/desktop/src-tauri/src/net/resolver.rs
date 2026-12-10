@@ -86,7 +86,6 @@ impl Resolve for GuardedResolver {
 }
 
 /// LAN client: refuses every name (the target is a literal IP, there is nothing to resolve).
-#[allow(dead_code)] // first user: the LAN client of the probes (lot OH4)
 pub struct DenyAllResolver;
 
 impl Resolve for DenyAllResolver {

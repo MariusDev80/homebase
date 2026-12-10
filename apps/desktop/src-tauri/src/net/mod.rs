@@ -14,16 +14,22 @@ pub mod settings;
 pub mod targets;
 pub mod url_policy;
 
+use crate::probe::http::HttpReply;
 use fetch::{Fetched, HttpTransport, OutboundRequest, RawResponse};
 use host_gate::HostGate;
-use resolver::{GuardedResolver, ResolveError};
+use resolver::{DenyAllResolver, GuardedResolver, ResolveError};
 use std::sync::Arc;
 use std::time::Duration;
-use url_policy::UrlPolicyError;
+use url_policy::{TargetScope, UrlPolicyError};
 
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 pub const TOTAL_TIMEOUT: Duration = Duration::from_secs(10);
 pub const MAX_CONCURRENT_REQUESTS: usize = 4;
+/// Probes (spec §7.2, §8.1): connect and whole-request timeouts, and their own concurrency limit
+/// (a LAN probe that hangs must not hold back the feeds).
+pub const PROBE_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
+pub const PROBE_TOTAL_TIMEOUT: Duration = Duration::from_secs(5);
+pub const MAX_CONCURRENT_PROBES: usize = 4;
 pub const USER_AGENT: &str = concat!("Homebase/", env!("CARGO_PKG_VERSION"));
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,6 +86,12 @@ pub enum NetError {
     ForbiddenAddress,
     LocalName,
     Dns,
+    /// TCP connection refused (probes).
+    Refused,
+    /// No route to the host or the network (probes).
+    Unreachable,
+    /// The TLS handshake failed (certificate not trusted, not a TLS server…).
+    Tls,
     TooManyRedirects,
     InsecureRedirect,
     InvalidRedirect,
@@ -152,26 +164,74 @@ pub(crate) async fn read_limited<S: ChunkSource>(
     Ok(body)
 }
 
-/// The resolver error travels as a source of the reqwest error (S3): look for it first so that a
-/// refused address is never reported as a plain network failure.
-fn classify(error: &reqwest::Error) -> NetError {
-    // Diagnostic only: the kind, never the URL, the name, the address or the body.
+/// Walks the `source()` chain once: the resolver error (S3) and the first I/O error kind.
+fn error_chain(error: &reqwest::Error) -> (Option<ResolveError>, Option<std::io::ErrorKind>) {
     let mut source: Option<&(dyn std::error::Error + 'static)> = Some(error);
     let mut resolver_error = None;
+    let mut io_kind = None;
     while let Some(current) = source {
-        if let Some(found) = current.downcast_ref::<ResolveError>() {
-            resolver_error = Some(*found);
-            break;
+        if resolver_error.is_none() {
+            resolver_error = current.downcast_ref::<ResolveError>().copied();
+        }
+        if io_kind.is_none() {
+            io_kind = current.downcast_ref::<std::io::Error>().map(|e| e.kind());
         }
         source = current.source();
     }
-    let (net_error, kind) = match resolver_error {
-        Some(ResolveError::LocalName) => (NetError::LocalName, "local_name"),
-        Some(ResolveError::Forbidden { .. }) => (NetError::ForbiddenAddress, "forbidden_address"),
-        Some(ResolveError::NotFound) => (NetError::Dns, "dns"),
-        None if error.is_timeout() => (NetError::Timeout, "timeout"),
+    (resolver_error, io_kind)
+}
+
+/// Facts read from a reqwest error (pure input of `decide`).
+#[derive(Debug, Clone, Copy)]
+struct ErrorFacts {
+    resolver: Option<ResolveError>,
+    /// Kind of the first `io::Error` found in the `source()` chain, if any.
+    io_kind: Option<std::io::ErrorKind>,
+    timeout: bool,
+    connect: bool,
+    https: bool,
+}
+
+/// Pure decision table. The resolver error travels as a source of the reqwest error (S3): it
+/// comes first so that a refused address is never reported as a plain network failure. TCP level
+/// kinds come from the I/O error. `Tls` only when the connection failed on an `https` URL and the
+/// chain holds NO I/O error at all (a TCP or OS level problem always carries one); any other I/O
+/// kind (permission denied by a firewall, address in use…) is a plain network failure.
+fn decide(facts: ErrorFacts) -> (NetError, &'static str) {
+    use std::io::ErrorKind;
+    match facts.resolver {
+        Some(ResolveError::LocalName) => return (NetError::LocalName, "local_name"),
+        Some(ResolveError::Forbidden { .. }) => {
+            return (NetError::ForbiddenAddress, "forbidden_address")
+        }
+        Some(ResolveError::NotFound) => return (NetError::Dns, "dns"),
+        None => {}
+    }
+    if facts.timeout {
+        return (NetError::Timeout, "timeout");
+    }
+    match facts.io_kind {
+        Some(ErrorKind::ConnectionRefused) => (NetError::Refused, "refused"),
+        Some(
+            ErrorKind::HostUnreachable | ErrorKind::NetworkUnreachable | ErrorKind::NetworkDown,
+        ) => (NetError::Unreachable, "unreachable"),
+        Some(ErrorKind::TimedOut) => (NetError::Timeout, "timeout"),
+        Some(_) => (NetError::Network, "network"),
+        None if facts.connect && facts.https => (NetError::Tls, "tls"),
         None => (NetError::Network, "network"),
-    };
+    }
+}
+
+fn classify(error: &reqwest::Error) -> NetError {
+    let (resolver, io_kind) = error_chain(error);
+    // Diagnostic only: the kind, never the URL, the name, the address or the body.
+    let (net_error, kind) = decide(ErrorFacts {
+        resolver,
+        io_kind,
+        timeout: error.is_timeout(),
+        connect: error.is_connect(),
+        https: error.url().is_some_and(|url| url.scheme() == "https"),
+    });
     eprintln!("homebase: outbound request failed: {kind}");
     net_error
 }
@@ -294,9 +354,30 @@ async fn fetch_permitted<T: HttpTransport>(
     })
 }
 
+/// Client of the LAN probes (spec §7.2): same as the public one, except that `http` is allowed
+/// and that it refuses to resolve any name (`DenyAllResolver`): the target is an IP literal.
+/// Certificate verification stays on; no proxy; no redirect.
+fn build_lan_client() -> Result<reqwest::Client, reqwest::Error> {
+    reqwest::Client::builder()
+        .https_only(false)
+        .pool_max_idle_per_host(0)
+        .redirect(reqwest::redirect::Policy::none())
+        .dns_resolver(DenyAllResolver)
+        .connect_timeout(PROBE_CONNECT_TIMEOUT)
+        .timeout(PROBE_TOTAL_TIMEOUT)
+        .user_agent(USER_AGENT)
+        .no_proxy()
+        .referer(false)
+        .tls_version_min(reqwest::tls::Version::TLS_1_2)
+        .tls_backend_native()
+        .build()
+}
+
 pub struct NetClient {
     client: Option<reqwest::Client>,
+    lan_client: Option<reqwest::Client>,
     permits: Arc<tokio::sync::Semaphore>,
+    probe_permits: Arc<tokio::sync::Semaphore>,
     gate: HostGate,
 }
 
@@ -322,11 +403,48 @@ impl NetClient {
                 None
             }
         };
+        let lan_client = match build_lan_client() {
+            Ok(client) => Some(client),
+            Err(_) => {
+                eprintln!("homebase: failed to build the LAN probe HTTP client");
+                None
+            }
+        };
         Self {
             client,
+            lan_client,
             permits: Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_REQUESTS)),
+            probe_permits: Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_PROBES)),
             gate: HostGate::new(),
         }
+    }
+
+    /// Concurrency limit of the probes, distinct from the one of the feeds and the weather.
+    pub fn probe_permits(&self) -> &Arc<tokio::sync::Semaphore> {
+        &self.probe_permits
+    }
+
+    /// Transport of a probe, by scope: the LAN client for a LAN target, the public one (guarded
+    /// resolver, https only) otherwise. Private: the only way out is `probe_http`.
+    fn transport_for(&self, scope: TargetScope) -> Option<ReqwestTransport<'_>> {
+        let client = match scope {
+            TargetScope::Lan => self.lan_client.as_ref(),
+            TargetScope::Public => self.client.as_ref(),
+        };
+        client.map(|client| ReqwestTransport { client })
+    }
+
+    /// HTTP probe (spec §7.4): transport chosen by scope, then `probe::http::probe`, which demands
+    /// the stored URL and applies `check_lan_url` or `check_public_url` before sending. The
+    /// concurrency permit of the probes is held by the caller (`probe::run`, for every kind).
+    pub(crate) async fn probe_http(
+        &self,
+        scope: TargetScope,
+        stored: &str,
+        url: &reqwest::Url,
+    ) -> Result<HttpReply, NetError> {
+        let transport = self.transport_for(scope).ok_or(NetError::Unavailable)?;
+        crate::probe::http::probe(&transport, scope, stored, url).await
     }
 
     /// Per-host regulator shared by feeds and public probes (spec §8.5).
@@ -795,5 +913,194 @@ mod tests {
                 "did NOT reach"
             }
         );
+    }
+
+    // ---- LAN transport and failure classification (lot OH4), local listeners only ----
+
+    fn probe_request() -> OutboundRequest<'static> {
+        OutboundRequest {
+            accept: "*/*",
+            if_none_match: None,
+            if_modified_since: None,
+            timeout: Duration::from_secs(5),
+        }
+    }
+
+    /// Accepts one connection, writes `answer`, closes. Returns the port.
+    fn serve_once(answer: &'static [u8]) -> u16 {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buffer = [0u8; 1024];
+                let _ = stream.read(&mut buffer);
+                let _ = stream.write_all(answer);
+            }
+        });
+        port
+    }
+
+    fn send_lan(url: &str) -> Result<RawResponse<ResponseSource>, NetError> {
+        let net = NetClient::new();
+        let transport = net.transport_for(TargetScope::Lan).expect("lan client");
+        let url = reqwest::Url::parse(url).unwrap();
+        tauri::async_runtime::block_on(transport.send(&url, &probe_request()))
+    }
+
+    #[test]
+    fn the_lan_transport_speaks_plain_http_and_does_not_follow_redirects() {
+        let port = serve_once(
+            b"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:1/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        );
+        let response = send_lan(&format!("http://127.0.0.1:{port}/")).expect("answer");
+        assert_eq!(response.status, 302);
+        assert!(response.location.is_some());
+    }
+
+    #[test]
+    fn the_lan_transport_never_resolves_a_name() {
+        assert_eq!(
+            send_lan("http://nas.invalid:80/").err(),
+            Some(NetError::ForbiddenAddress)
+        );
+    }
+
+    #[test]
+    fn a_closed_port_is_refused() {
+        // A port that was just released can be taken again by another process, and Windows takes
+        // about two seconds to report a refusal on the loopback (the connect timeout is 3 s): up
+        // to three freed ports are tried, one refusal is enough.
+        let refused = (0..3).any(|_| {
+            let port = {
+                let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+                listener.local_addr().unwrap().port()
+            };
+            send_lan(&format!("http://127.0.0.1:{port}/")).err() == Some(NetError::Refused)
+        });
+        assert!(refused);
+    }
+
+    fn facts(io_kind: Option<std::io::ErrorKind>) -> ErrorFacts {
+        ErrorFacts {
+            resolver: None,
+            io_kind,
+            timeout: false,
+            connect: true,
+            https: true,
+        }
+    }
+
+    #[test]
+    fn decision_table_for_connection_failures() {
+        use std::io::ErrorKind::*;
+        let kind = |facts: ErrorFacts| decide(facts).0;
+        for (io, expected) in [
+            (ConnectionRefused, NetError::Refused),
+            (HostUnreachable, NetError::Unreachable),
+            (NetworkUnreachable, NetError::Unreachable),
+            (NetworkDown, NetError::Unreachable),
+            (TimedOut, NetError::Timeout),
+            (ConnectionReset, NetError::Network),
+            // False positives of the TLS rule: an OS or firewall level error is never TLS.
+            (PermissionDenied, NetError::Network),
+            (AddrInUse, NetError::Network),
+            (Other, NetError::Network),
+        ] {
+            assert_eq!(kind(facts(Some(io))), expected, "{io:?}");
+            // Same on http.
+            let plain = ErrorFacts {
+                https: false,
+                ..facts(Some(io))
+            };
+            assert_eq!(kind(plain), expected, "{io:?} over http");
+        }
+        // No I/O error at all, connection failed, https: TLS. Not https, or not a connection
+        // error: plain network failure.
+        assert_eq!(kind(facts(None)), NetError::Tls);
+        assert_eq!(
+            kind(ErrorFacts {
+                https: false,
+                ..facts(None)
+            }),
+            NetError::Network
+        );
+        assert_eq!(
+            kind(ErrorFacts {
+                connect: false,
+                ..facts(None)
+            }),
+            NetError::Network
+        );
+        // A timeout wins over everything but the resolver; the resolver wins over a timeout.
+        assert_eq!(
+            kind(ErrorFacts {
+                timeout: true,
+                ..facts(Some(ConnectionRefused))
+            }),
+            NetError::Timeout
+        );
+        assert_eq!(
+            kind(ErrorFacts {
+                resolver: Some(ResolveError::NotFound),
+                timeout: true,
+                ..facts(None)
+            }),
+            NetError::Dns
+        );
+        assert_eq!(
+            kind(ErrorFacts {
+                resolver: Some(ResolveError::Forbidden { all_lan: false }),
+                ..facts(None)
+            }),
+            NetError::ForbiddenAddress
+        );
+        assert_eq!(
+            kind(ErrorFacts {
+                resolver: Some(ResolveError::LocalName),
+                ..facts(None)
+            }),
+            NetError::LocalName
+        );
+    }
+
+    #[test]
+    fn the_transport_follows_the_scope() {
+        // Plain http to a local listener: only the LAN client (https_only(false)) can send it.
+        let net = NetClient::new();
+        let url = |port: u16| reqwest::Url::parse(&format!("http://127.0.0.1:{port}/")).unwrap();
+        let ok = b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n";
+        let lan = net.transport_for(TargetScope::Lan).expect("lan");
+        let port = serve_once(ok);
+        let response =
+            tauri::async_runtime::block_on(lan.send(&url(port), &probe_request())).expect("lan");
+        assert_eq!(response.status, 204);
+        let public = net.transport_for(TargetScope::Public).expect("public");
+        let port = serve_once(ok);
+        assert!(
+            tauri::async_runtime::block_on(public.send(&url(port), &probe_request())).is_err(),
+            "the public client is https only"
+        );
+    }
+
+    #[test]
+    fn a_server_that_does_not_speak_tls_is_a_tls_failure() {
+        let port = serve_once(b"HTTP/1.1 200 OK\r\n\r\n");
+        assert_eq!(
+            send_lan(&format!("https://127.0.0.1:{port}/")).err(),
+            Some(NetError::Tls)
+        );
+    }
+
+    #[test]
+    fn the_lan_client_exists_and_the_probe_semaphore_is_separate() {
+        let net = NetClient::new();
+        assert!(net.transport_for(TargetScope::Lan).is_some());
+        assert!(net.transport_for(TargetScope::Public).is_some());
+        assert_eq!(
+            net.probe_permits().available_permits(),
+            MAX_CONCURRENT_PROBES
+        );
+        assert!(!Arc::ptr_eq(net.probe_permits(), &net.permits));
     }
 }

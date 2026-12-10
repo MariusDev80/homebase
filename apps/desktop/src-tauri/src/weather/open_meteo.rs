@@ -38,7 +38,9 @@ impl From<NetError> for WeatherError {
             NetError::Unavailable => WeatherError::ClientUnavailable,
             NetError::Forbidden => WeatherError::Forbidden,
             NetError::Timeout => WeatherError::Timeout,
-            NetError::Network => WeatherError::Network,
+            NetError::Network | NetError::Refused | NetError::Unreachable | NetError::Tls => {
+                WeatherError::Network
+            }
             NetError::Status(status) => WeatherError::UpstreamStatus { status },
             NetError::TooLarge => WeatherError::TooLarge,
             NetError::UnexpectedContentType => WeatherError::InvalidResponse,

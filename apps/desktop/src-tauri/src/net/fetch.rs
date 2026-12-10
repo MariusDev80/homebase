@@ -1,6 +1,7 @@
 //! Manual redirect loop over an abstract transport (spec http-client §6.4), `Retry-After`
 //! parsing and challenge detection (§8.6). Pure logic: the transport is injected.
 
+use super::host_gate::RETRY_AFTER_DEFAULT_MS;
 use super::url_policy::check_public_url;
 use super::{ChunkSource, NetError};
 
@@ -8,7 +9,6 @@ pub const MAX_REDIRECTS: usize = 3;
 pub const LOCATION_MAX_LEN: usize = 2048;
 const RETRY_AFTER_MIN_MS: u64 = 60_000;
 const RETRY_AFTER_MAX_MS: u64 = 6 * 3_600_000;
-const RETRY_AFTER_DEFAULT_MS: u64 = 15 * 60_000;
 
 pub struct OutboundRequest<'a> {
     pub accept: &'static str,

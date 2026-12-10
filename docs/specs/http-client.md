@@ -474,6 +474,28 @@ reqwest::Client::builder()
 - HTTPS LAN : certificat vérifié (N5) ; un certificat auto-signé donne `failure: "tls"` ; l'interface conseille la sonde HTTP ou TCP.
 - Les sondes publiques passent aussi par le régulateur par hôte (§8.5).
 
+*Précisions du 2026-12-10 (revue OH4a)* :
+- **Accès aux transports.** Ils restent privés au module `net` : la sonde HTTP passe par `NetClient::probe_http`. Cette méthode choisit le client selon le scope, exige l'URL stockée, applique `check_lan_url` ou `check_public_url` ; le permis des sondes est tenu une fois, par `probe::run`, pour HTTP comme pour TCP. Aucun module hors de `src/net/` ne touche `public_client` ni `lan_client` (garde de §13).
+- **Sans réutilisation de connexion.** Le client LAN est construit avec `pool_max_idle_per_host(0)`, pour que chaque sonde mesure une vraie connexion. Une sonde HTTP publique utilise le client public, dont le `connect_timeout` vaut 5 s et non 3 s. Le délai total reste borné par `PROBE_TOTAL_TIMEOUT`.
+- **Classement des échecs.**
+  - `tls` : seulement quand aucune `io::Error` ne figure dans la chaîne d'erreur d'une connexion `https`. Un vrai échec TLS sous schannel (certificat auto-signé, nom différent de l'IP) n'en expose jamais.
+  - `refused` : `ConnectionRefused`.
+  - `unreachable` : `HostUnreachable`, `NetworkUnreachable`, `NetworkDown`.
+  - `timeout` : délai dépassé.
+  - Tout autre cas, par exemple un pare-feu (`PermissionDenied`), donne `network` et non `tls`.
+  - Sur Windows, un port fermé sur la boucle locale ou le LAN répond `refused` après environ 2 s, car le SYN est réessayé.
+- **Cible modifiée pendant la sonde ou l'attente.**
+  - Cible supprimée : `not_found`, et l'état est oublié.
+  - Cible ré-adressée : `throttled { retryAfterMs: 1000 }`.
+  - Dans les deux cas, aucun résultat de l'ancienne identité n'est renvoyé ni mis en cache.
+- **Statuts et blocage de l'hôte.**
+  - Défi sur une cible publique : `reachable: false`, `failure: "blocked"`, hôte bloqué 1 h.
+  - 429 ou 503 sur une cible publique : `reachable: true` avec le statut, et l'hôte est bloqué pendant `Retry-After` (15 min par défaut). Ce blocage touche aussi les flux du même hôte : c'est voulu, on respecte le site.
+  - Si le régulateur refuse un créneau, la sonde renvoie son dernier résultat (`fromCache: true`, `checkedAt` donne son ancienneté), sinon `throttled`.
+- **Restauration en attente.** `probe_run` n'écrit rien et reste permis (L47).
+- **Cache.** Il est rattaché à l'identité de la cible et vidé paresseusement, à la première sonde dont l'identité diffère, comme pour les flux.
+- **Clé du régulateur.** Elle retire les crochets IPv6, pour qu'une même IP sondée en HTTP et en TCP partage sa clé.
+
 ### 7.5 Sonde Minecraft (`probe/minecraft.rs`, OH5 ; N12 amendé, N17, N18)
 **Portée** : Minecraft **Java Edition**, protocole d'état moderne (1.7 et suivantes, F18). Cible `minecraft_probe` = hôte (nom public ou IP littérale publique ou LAN) + port (le formulaire propose 25565). Même politique d'hôtes que la sonde TCP (`check_minecraft_target`, §6.2), même anti-SSRF : public → `resolve_public` puis connexion à une adresse vérifiée ; LAN → IP littérale seulement. **Aucune résolution SRV** (N17 = a recommandé).
 

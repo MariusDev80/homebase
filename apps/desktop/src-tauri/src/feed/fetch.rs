@@ -1,4 +1,4 @@
-//! Fetch chain oSome(filter) => super::filter::validate(&filter)?, a feed (spec http-client §8, §9.1): writable, target lock, interval and
+//! Fetch chain of a feed (spec http-client §8, §9.1): writable, target lock, interval and
 //! back-off, per-host regulator, request, parsing, merge into the history. Generic over the
 //! network (`FeedFetcher`) and over the sleep (`Sleeper`) so that tests use neither.
 
@@ -9,7 +9,7 @@ use super::FeedSnapshot;
 use crate::data::DataCtx;
 use crate::net::command_error::NetCommandError;
 use crate::net::fetch::{is_challenge, parse_retry_after, Fetched, OutboundRequest};
-use crate::net::host_gate::HostGate;
+use crate::net::host_gate::{HostGate, CHALLENGE_BACKOFF_MS, RETRY_AFTER_DEFAULT_MS};
 use crate::net::settings::{self, NetSettingsState};
 use crate::net::targets::{store, NetTarget, TargetKind};
 use crate::net::url_policy::UrlPolicyError;
@@ -24,8 +24,6 @@ pub const FEED_TOTAL_TIMEOUT: Duration = Duration::from_secs(15);
 pub const FEED_DEADLINE: Duration = Duration::from_secs(30);
 /// Smallest gap between two requests of one source when the user forces a refresh.
 pub const FORCE_MIN_INTERVAL_MS: i64 = 120_000;
-pub const CHALLENGE_BACKOFF_MS: u64 = 3_600_000;
-const RETRY_AFTER_DEFAULT_MS: u64 = 15 * 60_000;
 const BACKOFF_BASE_MS: i64 = 5 * 60_000;
 const BACKOFF_MAX_MS: i64 = 2 * 3_600_000;
 const VALIDATOR_MAX_LEN: usize = 256;
@@ -186,7 +184,11 @@ fn clean_validator(value: Option<String>) -> Option<String> {
 fn map_net_error(error: NetError) -> NetCommandError {
     match error {
         NetError::Unavailable => NetCommandError::ClientUnavailable,
-        NetError::Forbidden | NetError::Network => NetCommandError::Network,
+        NetError::Forbidden
+        | NetError::Network
+        | NetError::Refused
+        | NetError::Unreachable
+        | NetError::Tls => NetCommandError::Network,
         NetError::Timeout => NetCommandError::Timeout,
         NetError::Status(status) => NetCommandError::UpstreamStatus {
             status,

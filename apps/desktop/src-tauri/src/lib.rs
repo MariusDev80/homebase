@@ -5,6 +5,7 @@ mod data;
 mod db;
 mod feed;
 mod net;
+mod probe;
 mod schedule;
 mod spike;
 mod time;
@@ -34,6 +35,7 @@ fn invoke_handler<R: tauri::Runtime>(
         feed::feed_fetch,
         feed::feed_items,
         feed::feed_filter_set,
+        probe::probe_run,
         backup::commands::backup_list,
         backup::commands::backup_create,
         backup::commands::backup_open_folder,
@@ -130,6 +132,7 @@ fn invoke_handler<R: tauri::Runtime>(
         feed::feed_fetch,
         feed::feed_items,
         feed::feed_filter_set,
+        probe::probe_run,
         backup::commands::backup_list,
         backup::commands::backup_create,
         backup::commands::backup_open_folder,
@@ -233,6 +236,7 @@ pub fn run() {
         .manage(net::targets::consent::ConsentGate::default())
         .manage(net::settings::NetSettingsState::default())
         .manage(feed::FeedState::default())
+        .manage(probe::ProbeState::default())
         .plugin(tauri_plugin_notification::init())
         .plugin(
             tauri_plugin_opener::Builder::new()
@@ -425,6 +429,7 @@ mod tests {
             "feed::feed_fetch",
             "feed::feed_items",
             "feed::feed_filter_set",
+            "probe::probe_run",
             "time::commands::time_validate",
             "time::commands::time_expand",
             "schedule::commands::reminder_list",
@@ -514,6 +519,7 @@ mod tests {
             "feed_fetch",
             "feed_items",
             "feed_filter_set",
+            "probe_run",
             "backup_list",
             "backup_create",
             "backup_open_folder",

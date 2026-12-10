@@ -34,6 +34,7 @@ fn main() {
                 "feed_fetch",
                 "feed_items",
                 "feed_filter_set",
+                "probe_run",
                 "backup_list",
                 "backup_create",
                 "backup_open_folder",

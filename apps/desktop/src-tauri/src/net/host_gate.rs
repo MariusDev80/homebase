@@ -12,6 +12,9 @@ pub const HOST_MAX_WAIT: Duration = Duration::from_secs(150);
 const SPACING_MS: i64 = HOST_MIN_SPACING.as_millis() as i64;
 const MAX_WAIT_MS: i64 = HOST_MAX_WAIT.as_millis() as i64;
 const MAX_BLOCK_MS: i64 = 6 * 3_600_000;
+/// Block of a host after an anti-bot challenge (§8.1, §8.6) and default `Retry-After` (§8.1).
+pub(crate) const CHALLENGE_BACKOFF_MS: u64 = 3_600_000;
+pub(crate) const RETRY_AFTER_DEFAULT_MS: u64 = 15 * 60_000;
 
 struct HostState {
     next_slot_ms: i64,
