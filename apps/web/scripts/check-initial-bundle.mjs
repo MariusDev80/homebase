@@ -1,5 +1,5 @@
 // Fails when the initial chunks (index.html scripts + modulepreload + their static imports) contain
-// the command names of the lazy content repositories (todo, note, shortcut: data/content.tokens.ts). Those
+// the command names of the lazy content repositories (todo, note, shortcut: data/content.tokens.ts) and of the RSS feed API (feed_fetch). Those
 // repositories must only be reachable through dynamic imports (lazy widgets / calendar sources).
 // It also fails when `plugin:sql` appears in ANY file of the dist: the front has no SQL plugin access.
 // Usage: node scripts/check-initial-bundle.mjs [distDir]
@@ -9,8 +9,15 @@ import { fileURLToPath } from 'node:url';
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const dist = path.resolve(process.argv[2] ?? path.join(scriptDir, '..', 'dist', 'web', 'browser'));
-// Command names owned by the lazy repositories (data/tauri/tauri-{todo,note,shortcut,net-access}).
-const FORBIDDEN = ['todo_list_items', 'note_search', 'shortcut_reorder', 'net_target_list'];
+// Command names owned by the lazy repositories (data/tauri/tauri-{todo,note,shortcut,net-access})
+// and by the lazy feed API (core/feeds, used by the RSS widget only: `feed_fetch`).
+const FORBIDDEN = [
+  'todo_list_items',
+  'note_search',
+  'shortcut_reorder',
+  'net_target_list',
+  'feed_fetch',
+];
 // Must appear in no .js file of the dist at all (no relevance guard: absence is the goal).
 const FORBIDDEN_EVERYWHERE = ['plugin:sql'];
 

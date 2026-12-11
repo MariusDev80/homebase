@@ -1,0 +1,268 @@
+@if (panelOpen()) {
+  <div
+    role="group"
+    class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto"
+    data-testid="rss-panel"
+    (keydown.escape)="closePanel()"
+    [attr.aria-label]="'widgets.rss.settings' | transloco"
+  >
+    <div>
+      <button
+        type="button"
+        class="btn btn-invisible btn-compact"
+        data-testid="rss-back"
+        (click)="closePanel()"
+      >
+        <i class="pi pi-arrow-left" aria-hidden="true"></i>
+        {{ 'widgets.rss.back' | transloco }}
+      </button>
+    </div>
+  </div>
+} @else {
+  @let v = view();
+  @if (v === 'no-source') {
+    <div class="empty-state" data-testid="rss-empty">
+      <i class="pi pi-megaphone" aria-hidden="true"></i>
+      <p>{{ 'widgets.rss.empty' | transloco }}</p>
+      <button
+        type="button"
+        class="btn"
+        data-testid="rss-choose"
+        data-focus-key="choose"
+        (click)="openPanel('choose')"
+      >
+        {{ 'widgets.rss.chooseSources' | transloco }}
+      </button>
+    </div>
+  } @else {
+    <div class="flex items-center gap-1">
+      <span class="min-w-0 flex-1 truncate text-xs text-fg-muted">
+        <span role="status">
+          @if (refreshing()) {
+            <span data-testid="rss-refreshing">{{ 'widgets.rss.refreshing' | transloco }}</span>
+          } @else if (upToDate()) {
+            <span data-testid="rss-up-to-date">{{ 'widgets.rss.upToDate' | transloco }}</span>
+          }
+        </span>
+        @if (!refreshing() && !upToDate()) {
+          @let ageText = age();
+          @if (ageText !== null) {
+            <span data-testid="rss-age">{{
+              'widgets.rss.updated' | transloco: { age: ageText }
+            }}</span>
+          } @else {
+            <span data-testid="rss-age">{{ 'widgets.rss.notYetUpdated' | transloco }}</span>
+          }
+        }
+      </span>
+      @if (hasFilter()) {
+        <i
+          class="pi pi-filter text-fg-muted"
+          data-testid="rss-filter-icon"
+          aria-hidden="true"
+          [attr.title]="filterSummary()"
+        ></i>
+        <span class="sr-only" data-testid="rss-filter-active">{{
+          'widgets.rss.filterActive' | transloco
+        }}</span>
+      }
+      <button
+        type="button"
+        class="btn btn-invisible btn-icon btn-compact"
+        data-testid="rss-refresh"
+        [disabled]="refreshing()"
+        [attr.aria-label]="'widgets.rss.refresh' | transloco"
+        (click)="onRefresh()"
+      >
+        <i class="pi pi-refresh" [class.pi-spin]="refreshing()" aria-hidden="true"></i>
+      </button>
+      <button
+        type="button"
+        class="btn btn-invisible btn-icon btn-compact"
+        data-testid="rss-settings"
+        data-focus-key="settings"
+        [attr.aria-label]="'widgets.rss.settings' | transloco"
+        [attr.aria-expanded]="panelOpen()"
+        (click)="openPanel('settings')"
+      >
+        <i class="pi pi-cog" aria-hidden="true"></i>
+      </button>
+    </div>
+
+    @if (v === 'all-missing') {
+      <div class="empty-state" data-testid="rss-all-missing">
+        <i class="pi pi-megaphone" aria-hidden="true"></i>
+        <p>{{ 'widgets.rss.missingAll' | transloco }}</p>
+        <button type="button" class="btn" data-testid="rss-choose" (click)="openPanel('settings')">
+          {{ 'widgets.rss.chooseSources' | transloco }}
+        </button>
+      </div>
+    } @else if (v === 'loading') {
+      <p role="status" class="text-fg-muted" data-testid="rss-loading">
+        {{ 'widgets.rss.loading' | transloco }}
+      </p>
+    } @else if (v === 'error') {
+      <div class="empty-state" role="alert" data-testid="rss-error">
+        <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
+        @let single = presentIds().length === 1 ? errorLine() : null;
+        @if (single) {
+          <p data-testid="rss-error-message">{{ single.message }}</p>
+          @if (single.retryTime) {
+            <p class="text-xs text-fg-muted" data-testid="rss-retry-at">
+              {{ 'widgets.rss.retryAt' | transloco: { time: single.retryTime } }}
+            </p>
+          }
+          @if (single.blocked) {
+            <p class="text-xs text-fg-muted" data-testid="rss-blocked-hint">
+              {{ 'widgets.rss.blockedHint' | transloco }}
+            </p>
+          }
+          @if (single.checkSource) {
+            <a routerLink="/settings" fragment="network-access" data-testid="rss-check-source">{{
+              'widgets.rss.checkSource' | transloco
+            }}</a>
+          }
+        } @else {
+          <p data-testid="rss-error-message">{{ 'widgets.rss.errorsMany' | transloco }}</p>
+        }
+        <button
+          type="button"
+          class="btn"
+          data-testid="rss-retry"
+          [disabled]="refreshing()"
+          (click)="onRefresh()"
+        >
+          {{ 'widgets.rss.retry' | transloco }}
+        </button>
+      </div>
+    } @else {
+      @if (issueLines().length > 0 || missingCount() > 0) {
+        <div class="flash flash-attention flex-col text-xs" role="status" data-testid="rss-banner">
+          @for (line of issueLines(); track line.id) {
+            <p class="m-0" data-testid="rss-issue">
+              @if (showSource()) {
+                {{
+                  'widgets.rss.sourceError'
+                    | transloco: { source: line.source, message: line.message }
+                }}
+              } @else {
+                {{ line.message }}
+              }
+              @if (line.retryTime) {
+                {{ 'widgets.rss.retryAt' | transloco: { time: line.retryTime } }}
+              }
+              @if (line.blocked) {
+                {{ 'widgets.rss.blockedHint' | transloco }}
+              }
+              @if (line.checkSource) {
+                <a routerLink="/settings" fragment="network-access">{{
+                  'widgets.rss.checkSource' | transloco
+                }}</a>
+              }
+            </p>
+          }
+          @if (missingCount() > 0) {
+            <p class="m-0" data-testid="rss-missing">
+              @if (missingCount() === 1) {
+                {{ 'widgets.rss.missingOne' | transloco }}
+              } @else {
+                {{ 'widgets.rss.missingMany' | transloco: { count: missingCount() } }}
+              }
+              <button
+                type="button"
+                class="btn btn-invisible btn-compact"
+                (click)="openPanel('settings')"
+              >
+                {{ 'widgets.rss.chooseSources' | transloco }}
+              </button>
+            </p>
+          }
+        </div>
+      }
+      @if (rows().length === 0) {
+        <div class="empty-state" data-testid="rss-no-rows">
+          @if (hasFilter()) {
+            <p data-testid="rss-empty-filtered">{{ 'widgets.rss.emptyFiltered' | transloco }}</p>
+            <button
+              type="button"
+              class="btn"
+              data-testid="rss-edit-filter"
+              (click)="openPanel('settings')"
+            >
+              {{ 'widgets.rss.editFilter' | transloco }}
+            </button>
+          } @else {
+            <p data-testid="rss-empty-no-items">{{ 'widgets.rss.emptyNoItems' | transloco }}</p>
+          }
+        </div>
+      } @else {
+        <ul
+          class="m-0 min-h-0 flex-1 list-none overflow-y-auto p-0"
+          data-testid="rss-list"
+          [attr.aria-label]="'widgets.rss.articlesLabel' | transloco"
+        >
+          @for (row of rows(); track row.key) {
+            <li class="box-row" data-testid="rss-row">
+              @if (row.item.url; as url) {
+                <button
+                  type="button"
+                  class="btn btn-invisible h-auto w-full justify-start text-left"
+                  data-testid="rss-title-button"
+                  [attr.title]="hostOf(url)"
+                  (click)="openItem(url)"
+                >
+                  <span
+                    class="min-w-0"
+                    [class.truncate]="compact()"
+                    [class.line-clamp-2]="!compact()"
+                    >{{ row.item.title ?? ('widgets.rss.untitled' | transloco) }}</span
+                  >
+                  <span class="sr-only">{{ 'widgets.rss.opensBrowser' | transloco }}</span>
+                </button>
+              } @else {
+                <span
+                  class="block min-w-0 px-2"
+                  data-testid="rss-title-text"
+                  [class.truncate]="compact()"
+                  [class.line-clamp-2]="!compact()"
+                  >{{ row.item.title ?? ('widgets.rss.untitled' | transloco) }}</span
+                >
+              }
+              <p class="m-0 flex flex-wrap gap-x-1 px-2 text-xs text-fg-muted">
+                @if (!compact()) {
+                  @if (showSource()) {
+                    <span class="truncate" data-testid="rss-source">{{ row.sourceLabel }}</span>
+                    <span aria-hidden="true">·</span>
+                  }
+                  @if (row.item.author; as author) {
+                    <span data-testid="rss-author">{{
+                      'widgets.rss.byAuthor' | transloco: { author: author }
+                    }}</span>
+                    <span aria-hidden="true">·</span>
+                  }
+                }
+                <time
+                  data-testid="rss-time"
+                  [attr.datetime]="row.dateIso"
+                  [attr.title]="fullDate(row)"
+                  >{{ relativeDate(row) }}</time
+                >
+              </p>
+              @if (wide() && row.item.excerpt; as excerpt) {
+                <p class="m-0 line-clamp-2 px-2 text-xs text-fg-muted" data-testid="rss-excerpt">
+                  {{ excerpt }}
+                </p>
+              }
+            </li>
+          }
+        </ul>
+      }
+      @if (linkError()) {
+        <p role="alert" class="flash flash-danger" data-testid="rss-link-error">
+          <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
+          {{ 'widgets.rss.linkError' | transloco }}
+        </p>
+      }
+    }
+  }
+}
