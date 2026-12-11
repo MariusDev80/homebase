@@ -383,6 +383,15 @@ describe('fr.json', () => {
     expect((value as string).length).toBeGreaterThan(0);
   });
 
+  it.each(['label', 'option', 'oneMinute', 'hint', 'error'])(
+    'defines netAccess.probeInterval.%s',
+    (key) => {
+      const value = lookup(`netAccess.probeInterval.${key}`);
+      expect(typeof value).toBe('string');
+      expect((value as string).length).toBeGreaterThan(0);
+    },
+  );
+
   it.each(['edit', 'editLabel', 'save', 'cancel', 'dueLabel', 'clearDue'])(
     'no longer defines widgets.todo.%s',
     (key) => {

@@ -11,6 +11,8 @@ import {
   signal,
 } from '@angular/core';
 import { TranslocoPipe } from '@jsverse/transloco';
+import { PROBE_INTERVAL_MINUTES, ProbeIntervalSetting } from '../../core/probes';
+import type { ProbeIntervalMinutes } from '../../core/probes';
 import { TimeDisplay, TimeError } from '../../core/time';
 import { FEED_INTERVAL_MINUTES, NET_TARGET_LABEL_MAX, NetAccessError } from '../../data/net-access';
 import type { FeedIntervalMinutes, NetTarget, NetTargetKind } from '../../data/net-access';
@@ -59,6 +61,17 @@ const LAN_PROTOCOLS = [
   'tcp',
   'minecraft',
 ] as const satisfies readonly NetLanProtocol[];
+
+/** i18n key and parameters of each probe interval option (spec service-status §5.1). */
+const PROBE_INTERVAL_OPTIONS: readonly {
+  readonly minutes: ProbeIntervalMinutes;
+  readonly key: string;
+  readonly params: Readonly<Record<string, number>>;
+}[] = PROBE_INTERVAL_MINUTES.map((minutes) => ({
+  minutes,
+  key: minutes === 1 ? 'netAccess.probeInterval.oneMinute' : 'netAccess.probeInterval.option',
+  params: { minutes },
+}));
 
 /** i18n key and parameters of each refresh interval option (spec §15.6). */
 const INTERVAL_OPTIONS: readonly {
@@ -273,6 +286,48 @@ interface TargetRow {
                     {{ 'netAccess.retry' | transloco }}
                   </button>
                 }
+              </p>
+            }
+          </div>
+
+          <div class="flex w-full flex-col items-start gap-1 border-t border-muted pt-3">
+            <label class="flex flex-col items-start gap-1" for="net-probe-interval">
+              {{ 'netAccess.probeInterval.label' | transloco }}
+            </label>
+            <select
+              id="net-probe-interval"
+              class="field"
+              data-testid="net-probe-interval"
+              [disabled]="probeIntervalSaving()"
+              [attr.aria-invalid]="probeIntervalFailed()"
+              [attr.aria-describedby]="
+                probeIntervalFailed()
+                  ? 'net-probe-interval-hint net-probe-interval-error'
+                  : 'net-probe-interval-hint'
+              "
+              (change)="onProbeInterval($event)"
+            >
+              @for (option of probeIntervalOptions; track option.minutes) {
+                <option
+                  [value]="option.minutes"
+                  [selected]="probeIntervalSetting.minutes() === option.minutes"
+                >
+                  {{ option.key | transloco: option.params }}
+                </option>
+              }
+            </select>
+            <p id="net-probe-interval-hint" class="text-xs text-fg-muted">
+              {{ 'netAccess.probeInterval.hint' | transloco }}
+            </p>
+            @if (probeIntervalFailed()) {
+              <p
+                id="net-probe-interval-error"
+                role="alert"
+                class="flash flash-danger"
+                data-testid="net-probe-interval-error"
+              >
+                <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
+                {{ 'netAccess.probeInterval.error' | transloco }}
               </p>
             }
           </div>
@@ -531,6 +586,10 @@ export class NetAccessSettingsComponent implements OnInit {
   protected readonly interval = signal<FeedIntervalMinutes | null>(null);
   protected readonly intervalSaving = signal(false);
   protected readonly intervalError = signal<unknown>(null);
+  protected readonly probeIntervalSetting = inject(ProbeIntervalSetting);
+  protected readonly probeIntervalOptions = PROBE_INTERVAL_OPTIONS;
+  protected readonly probeIntervalSaving = signal(false);
+  protected readonly probeIntervalFailed = signal(false);
 
   protected readonly isUnavailable = computed(() => this.loadError()?.kind === 'unavailable');
   /** A feed stays a feed: no switch to the local-network form while editing one. */
@@ -573,6 +632,34 @@ export class NetAccessSettingsComponent implements OnInit {
       this.loading.set(false);
     }
     await this.loadInterval();
+    await this.probeIntervalSetting.load();
+  }
+
+  protected async onProbeInterval(event: Event): Promise<void> {
+    const select = event.target as HTMLSelectElement;
+    const minutes = Number(select.value);
+    const next = PROBE_INTERVAL_MINUTES.find((allowed) => allowed === minutes);
+    if (next === undefined || this.probeIntervalSaving()) {
+      select.value = String(this.probeIntervalSetting.minutes());
+      return;
+    }
+    this.probeIntervalFailed.set(false);
+    this.probeIntervalSaving.set(true);
+    try {
+      await this.probeIntervalSetting.set(next);
+    } catch {
+      this.probeIntervalFailed.set(true);
+    } finally {
+      select.value = String(this.probeIntervalSetting.minutes());
+      this.probeIntervalSaving.set(false);
+      // A disabled select loses the focus: give it back, unless the user moved on to another control.
+      this.afterRender(() => {
+        const control = this.element('net-probe-interval');
+        const active = this.host.nativeElement.ownerDocument.activeElement;
+        const ownerBody = this.host.nativeElement.ownerDocument.body;
+        return active === null || active === ownerBody || active === control ? control : null;
+      });
+    }
   }
 
   protected async loadInterval(): Promise<void> {

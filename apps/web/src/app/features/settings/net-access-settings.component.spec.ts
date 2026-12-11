@@ -9,14 +9,19 @@ import { NetAccessError } from '../../data/net-access';
 import { NET_ACCESS_REPOSITORY } from '../../data/net.tokens';
 import { NetAccessSettingsComponent } from './net-access-settings.component';
 
-async function setup(prepare?: (repo: FakeNetAccessRepository) => void) {
+async function setup(
+  prepare?: (repo: FakeNetAccessRepository) => void,
+  prepareSettings?: (settings: FakeSettingsRepository) => void,
+) {
   const repo = new FakeNetAccessRepository();
   prepare?.(repo);
+  const settings = new FakeSettingsRepository();
+  prepareSettings?.(settings);
   TestBed.configureTestingModule({
     providers: [
       provideAppI18n(),
       { provide: NET_ACCESS_REPOSITORY, useValue: repo },
-      { provide: SETTINGS_REPOSITORY, useValue: new FakeSettingsRepository() },
+      { provide: SETTINGS_REPOSITORY, useValue: settings },
       { provide: SYSTEM_TIME_ZONE_READER, useValue: () => 'Europe/Paris' },
     ],
   });
@@ -54,7 +59,7 @@ async function setup(prepare?: (repo: FakeNetAccessRepository) => void) {
     select.dispatchEvent(new Event('change'));
     await settle();
   };
-  return { repo, el, q, text, click, type, choose, settle };
+  return { repo, settings, el, q, text, click, type, choose, settle };
 }
 
 const NAS = {
@@ -673,6 +678,98 @@ describe('NetAccessSettingsComponent', () => {
       });
       expect(q('net-interval')).toBeNull();
       expect(repo.calls.map((c) => c.method)).toEqual(['list']);
+    });
+  });
+
+  describe('probe refresh interval', () => {
+    it('offers 1, 2, 5 and 15 minutes in order, with the spec labels', async () => {
+      const { q } = await setup();
+      const select = q<HTMLSelectElement>('net-probe-interval');
+      expect(
+        Array.from(select?.options ?? []).map((o) => [o.value, o.textContent?.trim()]),
+      ).toEqual([
+        ['1', 'Toutes les minutes'],
+        ['2', 'Toutes les 2 min'],
+        ['5', 'Toutes les 5 min'],
+        ['15', 'Toutes les 15 min'],
+      ]);
+    });
+
+    it('selects 2 by default and the stored value otherwise', async () => {
+      const first = await setup();
+      expect(first.q<HTMLSelectElement>('net-probe-interval')?.value).toBe('2');
+      TestBed.resetTestingModule();
+      const second = await setup(undefined, (s) => s.values.set('net.probe-interval-minutes', 5));
+      await new Promise((resolve) => setTimeout(resolve));
+      await second.settle();
+      expect(second.q<HTMLSelectElement>('net-probe-interval')?.value).toBe('5');
+    });
+
+    it('writes the chosen value under its settings key', async () => {
+      const { settings, q, choose } = await setup();
+      await choose('net-probe-interval', '15');
+      expect(settings.values.get('net.probe-interval-minutes')).toBe(15);
+      expect(q<HTMLSelectElement>('net-probe-interval')?.value).toBe('15');
+      expect(q('net-probe-interval-error')).toBeNull();
+    });
+
+    it('ignores a value outside the list', async () => {
+      const { settings, q, choose } = await setup();
+      await choose('net-probe-interval', '7');
+      expect(settings.values.has('net.probe-interval-minutes')).toBe(false);
+      expect(q<HTMLSelectElement>('net-probe-interval')?.value).toBe('2');
+    });
+
+    it('goes back to the previous value and shows an alert when saving fails', async () => {
+      const { settings, q, text, choose } = await setup();
+      settings.failSet = true;
+      await choose('net-probe-interval', '5');
+      expect(q<HTMLSelectElement>('net-probe-interval')?.value).toBe('2');
+      expect(text('net-probe-interval-error')).toBe('Enregistrement impossible.');
+      expect(q('net-probe-interval-error')?.getAttribute('role')).toBe('alert');
+      expect(q('net-probe-interval')?.getAttribute('aria-invalid')).toBe('true');
+      settings.failSet = false;
+      await choose('net-probe-interval', '5');
+      expect(q('net-probe-interval-error')).toBeNull();
+      expect(q<HTMLSelectElement>('net-probe-interval')?.value).toBe('5');
+    });
+
+    it('has a label and is described by its hint', async () => {
+      const { el, q } = await setup();
+      expect(el.querySelector('label[for="net-probe-interval"]')?.textContent).toContain(
+        'Actualisation des sondes',
+      );
+      expect(q('net-probe-interval')?.getAttribute('aria-describedby')).toContain(
+        'net-probe-interval-hint',
+      );
+      expect(el.querySelector('#net-probe-interval-hint')?.textContent).toContain(
+        "plus d'une fois toutes les 30 secondes",
+      );
+    });
+
+    it('gives the focus back to the select when saving made it lose it', async () => {
+      const { settings, el, q, settle } = await setup();
+      document.body.appendChild(el);
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const original = settings.set.bind(settings);
+      settings.set = async (key, value) => {
+        await gate;
+        return original(key, value);
+      };
+      const select = q<HTMLSelectElement>('net-probe-interval')!;
+      select.focus();
+      select.value = '5';
+      select.dispatchEvent(new Event('change'));
+      select.blur();
+      await settle();
+      expect(select.disabled).toBe(true);
+      release();
+      await new Promise((resolve) => setTimeout(resolve));
+      await settle();
+      expect(select.disabled).toBe(false);
+      expect(document.activeElement).toBe(select);
+      el.remove();
     });
   });
 });

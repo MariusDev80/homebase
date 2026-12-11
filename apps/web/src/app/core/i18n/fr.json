@@ -1032,6 +1032,13 @@
       "twoHours": "Toutes les 2 heures",
       "hint": "Homebase espace toujours d'au moins une minute deux demandes au même site et respecte les demandes d'attente des sites."
     },
+    "probeInterval": {
+      "label": "Actualisation des sondes",
+      "option": "Toutes les {{ minutes }} min",
+      "oneMinute": "Toutes les minutes",
+      "hint": "Rythme du widget Statut des services, fenêtre ouverte. Homebase ne sonde jamais une même cible plus d'une fois toutes les 30 secondes, ni un même site Internet plus d'une fois par minute.",
+      "error": "Enregistrement impossible."
+    },
     "errors": {
       "forbiddenUrl": {
         "invalid": "Adresse invalide.",
