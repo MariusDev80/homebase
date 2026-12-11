@@ -209,9 +209,34 @@
       "missingMany": "{{ count }} sources de ce widget ont été retirées des accès réseau.",
       "missingAll": "Les flux de ce widget ont été retirés des accès réseau.",
       "linkError": "Impossible d'ouvrir le lien.",
+      "sourcesLegend": "Flux affichés",
+      "sourcesHint": "10 flux au plus, fusionnés du plus récent au plus ancien.",
+      "maxSources": "10 flux au plus : décochez-en un pour en choisir un autre.",
+      "noFeeds": "Aucun flux autorisé pour l'instant.",
+      "manageSources": "Ajouter ou modifier des flux dans Réglages › Accès réseau",
+      "removedSource": "Source retirée",
+      "saving": "Enregistrement…",
+      "saved": "Enregistré",
+      "saveError": "Impossible d'enregistrer le choix des flux.",
       "filter": {
+        "none": "Aucun filtre",
         "summaryAuthors": "Auteurs : {{ list }}",
-        "summaryTitle": "Titre contenant : {{ list }}"
+        "summaryTitle": "Titre contenant : {{ list }}",
+        "edit": "Modifier le filtre de {{ source }}",
+        "authors": "Auteurs autorisés",
+        "titleContains": "Le titre contient",
+        "hint": "Un par ligne, 10 au plus, 100 caractères chacun. Vide : tout afficher.",
+        "example": "Hypixel Team",
+        "shared": "Ce filtre s'applique à ce flux dans tous les widgets.",
+        "history": "Les articles déjà écartés ne reviennent que s'ils figurent encore dans le flux.",
+        "save": "Enregistrer le filtre",
+        "cancel": "Annuler",
+        "loadError": "Impossible de lire le filtre actuel.",
+        "errors": {
+          "tooMany": "10 lignes au plus.",
+          "tooLong": "100 caractères au plus par ligne.",
+          "invalidChar": "Caractère invisible ou de contrôle refusé."
+        }
       }
     },
     "search": {
@@ -952,6 +977,7 @@
     "title": "Accès réseau",
     "description": "Sites et appareils que Homebase est autorisé à contacter.",
     "empty": "Aucun accès autorisé.",
+    "feedUrlHint": "Les articles gardés et le filtre sont conservés. Pour repartir de zéro, retirez ce flux puis ajoutez-en un nouveau.",
     "add": "Ajouter un accès",
     "edit": "Modifier",
     "editTitle": "Modifier l'accès",

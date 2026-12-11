@@ -1,23 +1,10 @@
 @if (panelOpen()) {
-  <div
-    role="group"
-    class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto"
-    data-testid="rss-panel"
-    (keydown.escape)="closePanel()"
-    [attr.aria-label]="'widgets.rss.settings' | transloco"
-  >
-    <div>
-      <button
-        type="button"
-        class="btn btn-invisible btn-compact"
-        data-testid="rss-back"
-        (click)="closePanel()"
-      >
-        <i class="pi pi-arrow-left" aria-hidden="true"></i>
-        {{ 'widgets.rss.back' | transloco }}
-      </button>
-    </div>
-  </div>
+  <app-rss-panel
+    [targets]="targets()"
+    [snapshots]="snapshotMap()"
+    (closed)="closePanel()"
+    (filterSaved)="onFilterSaved($event)"
+  />
 } @else {
   @let v = view();
   @if (v === 'no-source') {

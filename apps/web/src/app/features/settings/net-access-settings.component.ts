@@ -394,6 +394,11 @@ interface TargetRow {
                       }
                     "
                   />
+                  @if (editing()?.kind === 'feed' && current.kind === 'feed') {
+                    <p class="text-xs text-fg-muted" data-testid="net-feed-url-hint">
+                      {{ 'netAccess.feedUrlHint' | transloco }}
+                    </p>
+                  }
                 }
               } @else {
                 <ng-container

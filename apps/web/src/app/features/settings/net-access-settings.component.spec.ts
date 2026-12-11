@@ -676,3 +676,23 @@ describe('NetAccessSettingsComponent', () => {
     });
   });
 });
+
+describe('NetAccessSettingsComponent feed URL hint', () => {
+  const FEED = { kind: 'feed', label: 'SkyBlock', url: 'https://hypixel.net/x.rss' } as const;
+
+  it('shows the hint when editing a feed', async () => {
+    const { q, text, click } = await setup((r) => r.seed(FEED));
+    expect(q('net-feed-url-hint')).toBeNull();
+    await click('net-target-edit');
+    expect(text('net-feed-url-hint')).toContain('Pour repartir de zéro');
+  });
+
+  it('is absent when editing a probe and when adding', async () => {
+    const { q, click } = await setup((r) => r.seed(NAS));
+    await click('net-target-edit');
+    expect(q('net-feed-url-hint')).toBeNull();
+    await click('net-cancel');
+    await click('net-add');
+    expect(q('net-feed-url-hint')).toBeNull();
+  });
+});

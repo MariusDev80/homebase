@@ -1,0 +1,176 @@
+<div
+  role="group"
+  class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto"
+  data-testid="rss-panel"
+  [attr.aria-label]="'widgets.rss.settings' | transloco"
+  (keydown.escape)="onEscape()"
+>
+  <div>
+    <button
+      type="button"
+      class="btn btn-invisible btn-compact"
+      data-testid="rss-back"
+      (click)="closed.emit()"
+    >
+      <i class="pi pi-arrow-left" aria-hidden="true"></i>
+      {{ 'widgets.rss.back' | transloco }}
+    </button>
+  </div>
+
+  <fieldset class="m-0 flex flex-col gap-1 border-0 p-0">
+    <legend class="p-0 font-semibold">{{ 'widgets.rss.sourcesLegend' | transloco }}</legend>
+    <p class="m-0 text-xs text-fg-muted">{{ 'widgets.rss.sourcesHint' | transloco }}</p>
+    @if (rows().length === 0) {
+      <p class="m-0 text-fg-muted" data-testid="rss-no-feeds">
+        {{ 'widgets.rss.noFeeds' | transloco }}
+      </p>
+    }
+    @for (row of rows(); track row.id) {
+      <label class="flex items-start gap-2 py-1 text-sm">
+        <input
+          type="checkbox"
+          class="mt-1"
+          data-testid="rss-source-checkbox"
+          [attr.data-target-id]="row.id"
+          [checked]="row.checked"
+          [disabled]="row.disabled"
+          (change)="onToggle(row.id, $event)"
+        />
+        <span class="min-w-0">
+          <span>{{ row.label }}</span>
+          @if (row.host) {
+            <span class="block break-all font-mono text-xs text-fg-muted">{{ row.host }}</span>
+          }
+        </span>
+      </label>
+    }
+    @if (maxReached()) {
+      <p class="m-0 text-xs text-fg-muted" data-testid="rss-max-sources">
+        {{ 'widgets.rss.maxSources' | transloco }}
+      </p>
+    }
+  </fieldset>
+
+  <p role="status" class="m-0 text-xs text-fg-muted empty:hidden" data-testid="rss-save-status">
+    @if (saveStatus() === 'saving') {
+      {{ 'widgets.rss.saving' | transloco }}
+    } @else if (saveStatus() === 'saved') {
+      {{ 'widgets.rss.saved' | transloco }}
+    }
+  </p>
+  @if (saveError()) {
+    <p role="alert" class="flash flash-danger" data-testid="rss-save-error">
+      <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
+      {{ 'widgets.rss.saveError' | transloco }}
+    </p>
+  }
+
+  @for (target of filterTargets(); track target.id) {
+    <div class="flex flex-col gap-1" data-testid="rss-filter-source">
+      <p class="m-0 font-semibold">{{ target.label }}</p>
+      @for (line of summary(target.id); track line) {
+        <p class="m-0 text-xs text-fg-muted" data-testid="rss-filter-summary">{{ line }}</p>
+      }
+      @if (editorId() !== target.id) {
+        <div>
+          <button
+            type="button"
+            class="btn btn-compact"
+            data-testid="rss-filter-edit"
+            [attr.data-edit-for]="target.id"
+            [disabled]="editorId() !== null"
+            (click)="openEditor(target.id)"
+          >
+            {{ 'widgets.rss.filter.edit' | transloco: { source: target.label } }}
+          </button>
+        </div>
+        @if (loadErrorId() === target.id) {
+          <p role="alert" class="flash flash-danger" data-testid="rss-filter-load-error">
+            <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
+            {{ 'widgets.rss.filter.loadError' | transloco }}
+          </p>
+        }
+      } @else {
+        <form
+          class="flex flex-col gap-2"
+          data-testid="rss-filter-editor"
+          (submit)="$event.preventDefault(); saveFilter()"
+          (keydown.escape)="onEditorEscape($event)"
+        >
+          <label class="flex flex-col items-start gap-1 text-sm" [for]="authorsId">
+            {{ 'widgets.rss.filter.authors' | transloco }}
+            <textarea
+              class="field w-full"
+              rows="3"
+              data-testid="rss-filter-authors"
+              [id]="authorsId"
+              [placeholder]="'widgets.rss.filter.example' | transloco"
+              [attr.aria-describedby]="hintId"
+              [attr.aria-invalid]="authorsError() !== null"
+              [value]="authorsText()"
+              (input)="onAuthors($event)"
+            ></textarea>
+          </label>
+          @if (authorsError(); as error) {
+            <p class="m-0 text-xs text-danger" data-testid="rss-filter-authors-error">
+              {{ errorKey(error) | transloco }}
+            </p>
+          }
+          <label class="flex flex-col items-start gap-1 text-sm" [for]="titleId">
+            {{ 'widgets.rss.filter.titleContains' | transloco }}
+            <textarea
+              class="field w-full"
+              rows="3"
+              data-testid="rss-filter-title"
+              [id]="titleId"
+              [attr.aria-describedby]="hintId"
+              [attr.aria-invalid]="titleError() !== null"
+              [value]="titleText()"
+              (input)="onTitle($event)"
+            ></textarea>
+          </label>
+          @if (titleError(); as error) {
+            <p class="m-0 text-xs text-danger" data-testid="rss-filter-title-error">
+              {{ errorKey(error) | transloco }}
+            </p>
+          }
+          <p class="m-0 text-xs text-fg-muted" [id]="hintId">
+            {{ 'widgets.rss.filter.hint' | transloco }}
+          </p>
+          <p class="m-0 text-xs text-fg-muted" data-testid="rss-filter-shared">
+            {{ 'widgets.rss.filter.shared' | transloco }}
+          </p>
+          <p class="m-0 text-xs text-fg-muted">{{ 'widgets.rss.filter.history' | transloco }}</p>
+          @if (filterFailure(); as key) {
+            <p role="alert" class="flash flash-danger" data-testid="rss-filter-error">
+              <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
+              {{ key | transloco }}
+            </p>
+          }
+          <div class="flex items-center gap-2">
+            <button
+              type="submit"
+              class="btn btn-primary"
+              data-testid="rss-filter-save"
+              [disabled]="filterSaving()"
+            >
+              {{ 'widgets.rss.filter.save' | transloco }}
+            </button>
+            <button
+              type="button"
+              class="btn"
+              data-testid="rss-filter-cancel"
+              (click)="closeEditor()"
+            >
+              {{ 'widgets.rss.filter.cancel' | transloco }}
+            </button>
+          </div>
+        </form>
+      }
+    </div>
+  }
+
+  <a routerLink="/settings" fragment="network-access" data-testid="rss-manage-sources">{{
+    'widgets.rss.manageSources' | transloco
+  }}</a>
+</div>

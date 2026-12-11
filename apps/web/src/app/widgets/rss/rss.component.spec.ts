@@ -449,4 +449,41 @@ describe('RssComponent', () => {
     expect(t.q('rss-panel')).toBeNull();
     expect(document.activeElement).toBe(t.q('rss-settings'));
   });
+
+  it('18. the panel lists the feed targets only (probes excluded)', async () => {
+    const t = await render({
+      prepare: (api, repo) => {
+        repo.seed({ kind: 'http_probe', label: 'NAS', host: '192.168.0.253' });
+        api.respondItems(snap(A, []));
+        api.respondFetch(snap(A, [art(1)]));
+      },
+    });
+    await t.click(t.q('rss-settings'));
+    expect(t.all('rss-source-checkbox')).toHaveLength(1);
+    expect(t.el.textContent).not.toContain('NAS');
+  });
+
+  it('19. reads the history of the source again after a filter is saved', async () => {
+    const t = await render({
+      prepare: (api) => {
+        api.respondItems(snap(A, []));
+        api.respondFetch(snap(A, [art(1)]));
+        api.respondFilter({ authors: ['Hypixel Team'], titleContains: [] });
+        api.respondItems(snap(A, [art(1, { title: 'Filtered' })], { fromCache: true }));
+      },
+    });
+    await t.click(t.q('rss-settings'));
+    expect(t.api.itemsCalls).toHaveLength(1);
+    await t.click(t.q('rss-filter-edit'));
+    const field = t.q<HTMLTextAreaElement>('rss-filter-authors');
+    if (!field) throw new Error('editor not open');
+    field.value = 'Hypixel Team';
+    field.dispatchEvent(new Event('input'));
+    await t.settle();
+    await t.click(t.q('rss-filter-save'));
+    expect(t.api.itemsCalls).toHaveLength(2);
+    await t.click(t.q('rss-back'));
+    await t.settle();
+    expect(titles(t)).toEqual(['Filtered']);
+  });
 });

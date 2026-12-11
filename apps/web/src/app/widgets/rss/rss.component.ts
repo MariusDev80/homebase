@@ -28,6 +28,7 @@ import { sourceIssue } from './rss-messages';
 import type { SourceIssue } from './rss-messages';
 import { nextDelayMs } from './rss-schedule';
 import type { FetchOutcome } from './rss-schedule';
+import { RssPanelComponent } from './rss-panel.component';
 import type { RssConfig } from './rss.config';
 
 const DEFAULT_INTERVAL_MINUTES = 30;
@@ -61,7 +62,7 @@ const sameIds = (a: readonly string[], b: readonly string[]): boolean =>
 
 @Component({
   selector: 'app-rss-widget',
-  imports: [TranslocoPipe, RouterLink],
+  imports: [TranslocoPipe, RouterLink, RssPanelComponent],
   templateUrl: './rss.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
@@ -170,6 +171,18 @@ export class RssComponent {
       }
     }
     return snapshots;
+  });
+
+  /** Last known snapshot per source (current filter), for the panel. */
+  protected readonly snapshotMap = computed<ReadonlyMap<string, FeedSnapshot>>(() => {
+    const map = new Map<string, FeedSnapshot>();
+    for (const [id, state] of this.sources()) {
+      const snapshot = state.kind === 'ok' || state.kind === 'loading' ? state.snapshot : null;
+      if (snapshot !== null) {
+        map.set(id, snapshot);
+      }
+    }
+    return map;
   });
 
   protected readonly oldestFetchedAt = computed<InstantIso | null>(() => {
@@ -291,6 +304,37 @@ export class RssComponent {
     const answered = results.filter((result) => result !== 'skipped');
     if (answered.length > 0 && answered.every((result) => result === 'cached')) {
       this.upToDate.set(true);
+    }
+  }
+
+  /** The service dropped its cache when the filter changed: read the filtered history again. */
+  protected async onFilterSaved(id: string): Promise<void> {
+    const sequence = this.sequence;
+    let history: FeedSnapshot;
+    try {
+      history = await this.feeds.items(this.ctx, id);
+    } catch {
+      return;
+    }
+    if (this.isStale(sequence)) {
+      return;
+    }
+    const previous = this.sources().get(id);
+    if (previous === undefined || previous.kind === 'missing') {
+      return;
+    }
+    const known = previous.kind === 'error' ? null : previous.snapshot;
+    // History carries no fetch instant when nothing was fetched since the start: keep the known one.
+    const snapshot: FeedSnapshot = {
+      ...history,
+      fetchedAt: history.fetchedAt ?? known?.fetchedAt ?? null,
+    };
+    if (previous.kind === 'ok') {
+      this.setState(id, { kind: 'ok', snapshot, issue: previous.issue });
+    } else if (previous.kind === 'loading') {
+      this.setState(id, loadingState(snapshot));
+    } else if (snapshot.items.length > 0) {
+      this.setState(id, { kind: 'ok', snapshot, issue: previous.issue });
     }
   }
 
