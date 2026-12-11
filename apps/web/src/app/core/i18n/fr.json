@@ -271,6 +271,74 @@
       "webError": "Impossible de lancer la recherche web.",
       "engineError": "Impossible d'enregistrer le moteur de recherche."
     },
+    "serviceStatus": {
+      "title": "Statut des services",
+      "description": "Surveille vos services, votre NAS et des serveurs Minecraft.",
+      "listLabel": "Services surveillés",
+      "empty": "Aucun service suivi.",
+      "choose": "Choisir les services",
+      "refresh": "Actualiser",
+      "settings": "Réglages du widget",
+      "loading": "Chargement…",
+      "loadError": "Impossible de lire la liste des accès.",
+      "retry": "Réessayer",
+      "level": {
+        "online": "En ligne",
+        "degraded": "Dégradé",
+        "offline": "Hors ligne",
+        "unknown": "Inconnu",
+        "checking": "Vérification…",
+        "missing": "Accès retiré"
+      },
+      "detail": {
+        "http": "HTTP {{ status }}",
+        "httpProtected": "HTTP {{ status }} (accès protégé)",
+        "httpLimited": "HTTP {{ status }} (le site demande de ralentir)",
+        "reachable": "Port ouvert",
+        "mcPlayers": "{{ online }} / {{ max }} joueurs",
+        "mcPlayersOnline": "{{ online }} joueurs",
+        "mcVersion": "Version {{ version }}"
+      },
+      "latency": {
+        "subMs": "< 1 ms",
+        "ms": "{{ value }} ms",
+        "s": "{{ value }} s"
+      },
+      "latencySr": "Latence : {{ value }}",
+      "age": {
+        "justNow": "Vérifié à l'instant",
+        "minutes": "Vérifié il y a {{ minutes }} min",
+        "hours": "Vérifié il y a {{ hours }} h",
+        "date": "Vérifié le {{ date }}"
+      },
+      "stale": "Donnée ancienne",
+      "missing": {
+        "label": "Service inconnu",
+        "notFound": "Cet accès a été retiré dans Réglages.",
+        "wrongKind": "Cet accès n'est pas une sonde.",
+        "remove": "Retirer du widget",
+        "removeLabel": "Retirer {{ label }} du widget"
+      },
+      "announce": {
+        "change": "{{ label }} : {{ level }}.",
+        "more": "Et {{ count }} autres changements."
+      },
+      "panel": {
+        "back": "Retour",
+        "title": "Services suivis",
+        "available": "Sondes autorisées",
+        "order": "Ordre d'affichage",
+        "none": "Aucune sonde autorisée pour l'instant.",
+        "manage": "Gérer les accès réseau",
+        "hint": "Les services se déclarent dans Réglages › Accès réseau : Windows vous demande de confirmer chaque accès.",
+        "moveUp": "Monter {{ label }}",
+        "moveDown": "Descendre {{ label }}",
+        "limit": "{{ max }} services au plus par widget.",
+        "saving": "Enregistrement…",
+        "saved": "Enregistré",
+        "saveError": "Enregistrement impossible."
+      }
+    },
     "weather": {
       "title": "Météo",
       "description": "Conditions actuelles et prévisions (Open-Meteo)",
