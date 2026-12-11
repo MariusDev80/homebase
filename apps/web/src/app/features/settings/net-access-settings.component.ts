@@ -17,6 +17,7 @@ import type { FeedIntervalMinutes, NetTarget, NetTargetKind } from '../../data/n
 import { NET_ACCESS_REPOSITORY } from '../../data/net.tokens';
 import {
   DEFAULT_LAN_PORT,
+  DEFAULT_MINECRAFT_PORT,
   buildInput,
   emptyForm,
   formFieldFor,
@@ -45,9 +46,19 @@ const KIND_KEYS: Readonly<Record<NetTargetKind, string>> = {
   minecraft_probe: 'netAccess.kind.minecraftProbe',
 };
 
-/** Kinds offered by the form (the Minecraft option comes with lot OH5). */
-const FORM_KINDS = ['feed', 'http_probe', 'tcp_probe'] as const satisfies readonly NetFormKind[];
-const LAN_PROTOCOLS = ['http', 'https', 'tcp'] as const satisfies readonly NetLanProtocol[];
+/** Kinds offered by the form. */
+const FORM_KINDS = [
+  'feed',
+  'http_probe',
+  'tcp_probe',
+  'minecraft_probe',
+] as const satisfies readonly NetFormKind[];
+const LAN_PROTOCOLS = [
+  'http',
+  'https',
+  'tcp',
+  'minecraft',
+] as const satisfies readonly NetLanProtocol[];
 
 /** i18n key and parameters of each refresh interval option (spec §15.6). */
 const INTERVAL_OPTIONS: readonly {
@@ -349,7 +360,7 @@ interface TargetRow {
                     }
                   </select>
                 </label>
-                @if (current.kind === 'tcp_probe') {
+                @if (current.kind === 'tcp_probe' || current.kind === 'minecraft_probe') {
                   <ng-container
                     *ngTemplateOutlet="
                       textField;
@@ -412,7 +423,7 @@ interface TargetRow {
                     }
                   </select>
                 </label>
-                @if (current.protocol !== 'tcp') {
+                @if (current.protocol === 'http' || current.protocol === 'https') {
                   <ng-container
                     *ngTemplateOutlet="
                       textField;
@@ -652,11 +663,24 @@ export class NetAccessSettingsComponent implements OnInit {
       const kind = this.kindDisabled(f.kind)
         ? (FORM_KINDS.find((k) => !this.kindDisabled(k)) ?? f.kind)
         : f.kind;
+      // The Minecraft choice follows the mode change (kind <-> protocol).
+      const protocol: NetLanProtocol =
+        mode === 'lan' && kind === 'minecraft_probe' ? 'minecraft' : f.protocol;
+      const nextKind: NetFormKind =
+        mode === 'internet' && f.protocol === 'minecraft' && !this.kindDisabled('minecraft_probe')
+          ? 'minecraft_probe'
+          : kind;
       return {
         ...f,
         mode,
-        kind,
-        port: mode === 'lan' && f.port === '' ? DEFAULT_LAN_PORT : f.port,
+        kind: nextKind,
+        protocol,
+        port:
+          mode === 'lan' && f.port === ''
+            ? protocol === 'minecraft'
+              ? DEFAULT_MINECRAFT_PORT
+              : DEFAULT_LAN_PORT
+            : f.port,
       };
     });
   }
@@ -674,7 +698,15 @@ export class NetAccessSettingsComponent implements OnInit {
 
   protected onKind(event: Event): void {
     const kind = (event.target as HTMLSelectElement).value as NetFormKind;
-    this.form.update((f) => (f === null ? f : { ...f, kind }));
+    this.form.update((f) =>
+      f === null
+        ? f
+        : {
+            ...f,
+            kind,
+            port: kind === 'minecraft_probe' && f.port === '' ? DEFAULT_MINECRAFT_PORT : f.port,
+          },
+    );
   }
 
   protected onProtocol(event: Event): void {
@@ -683,11 +715,13 @@ export class NetAccessSettingsComponent implements OnInit {
       if (f === null) return f;
       // Follows the usual default port, but never overwrites a port the user changed.
       const port =
-        protocol === 'https' && f.port === '80'
-          ? '443'
-          : protocol === 'http' && f.port === '443'
-            ? '80'
-            : f.port;
+        protocol === 'minecraft' && (f.port === '80' || f.port === '443' || f.port === '')
+          ? DEFAULT_MINECRAFT_PORT
+          : protocol === 'https' && (f.port === '80' || f.port === DEFAULT_MINECRAFT_PORT)
+            ? '443'
+            : protocol === 'http' && (f.port === '443' || f.port === DEFAULT_MINECRAFT_PORT)
+              ? '80'
+              : f.port;
       return { ...f, protocol, port };
     });
   }

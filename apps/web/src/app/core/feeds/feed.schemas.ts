@@ -20,7 +20,7 @@ const ITEM_ID = /^[0-9a-f]{32}$/;
  * characters, bidirectional formatting, zero-width and invisible formatting characters, tag
  * characters.
  */
-const REMOVED =
+export const REMOVED_TEXT_CHARS =
   /[\p{Cc}\u202A-\u202E\u2066-\u2069\u200B-\u200F\u2028\u2029\uFEFF\u061C\u00AD\u2060-\u2064\uFFF9-\uFFFB\u{E0000}-\u{E007F}]/u;
 
 /** 1 to `max` code points (Rust counts characters, not UTF-16 units), no removed character. */
@@ -29,7 +29,7 @@ const text = (max: number) =>
     v.string(),
     v.check((value) => {
       const length = [...value].length;
-      return length >= 1 && length <= max && value.trim() !== '' && !REMOVED.test(value);
+      return length >= 1 && length <= max && value.trim() !== '' && !REMOVED_TEXT_CHARS.test(value);
     }),
   );
 

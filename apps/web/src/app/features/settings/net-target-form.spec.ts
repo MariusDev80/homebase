@@ -34,6 +34,131 @@ function target(over: Partial<NetTarget>): NetTarget {
   };
 }
 
+describe('Minecraft target', () => {
+  it('builds a public input from host and port, with no URL or path', () => {
+    expect(
+      buildInput({
+        ...emptyForm(),
+        kind: 'minecraft_probe',
+        host: ' mc.example.com ',
+        port: '25565',
+      }),
+    ).toEqual({
+      ok: true,
+      input: { kind: 'minecraft_probe', host: 'mc.example.com', port: 25565 },
+    });
+    expect(buildInput({ ...emptyForm(), kind: 'minecraft_probe', port: '25565' })).toEqual({
+      ok: false,
+      field: 'host',
+    });
+    expect(
+      buildInput({ ...emptyForm(), kind: 'minecraft_probe', host: 'mc.example.com', port: '0' }),
+    ).toEqual({ ok: false, field: 'port' });
+  });
+
+  it('builds a LAN input from an IP literal and port, ignoring the path', () => {
+    expect(
+      buildInput(
+        lanForm({
+          ip: '192.168.0.50',
+          protocol: 'minecraft',
+          port: '25565',
+          path: '/x',
+          label: 'MC',
+        }),
+      ),
+    ).toEqual({
+      ok: true,
+      input: { kind: 'minecraft_probe', host: '192.168.0.50', port: 25565, label: 'MC' },
+    });
+    expect(buildInput(lanForm({ ip: '', protocol: 'minecraft', port: '25565' }))).toEqual({
+      ok: false,
+      field: 'ip',
+    });
+  });
+
+  it('round-trips a public and a LAN target through formFromTarget and buildInput', () => {
+    const publicTarget = target({
+      kind: 'minecraft_probe',
+      host: 'mc.example.com',
+      port: 25566,
+    });
+    expect(formFromTarget(publicTarget)).toMatchObject({
+      mode: 'internet',
+      kind: 'minecraft_probe',
+      host: 'mc.example.com',
+      port: '25566',
+    });
+    expect(buildInput(formFromTarget(publicTarget))).toEqual({
+      ok: true,
+      input: { kind: 'minecraft_probe', host: 'mc.example.com', port: 25566, label: 'Label' },
+    });
+    const lanTarget = target({
+      kind: 'minecraft_probe',
+      scope: 'lan',
+      host: '192.168.0.50',
+      port: 25565,
+    });
+    expect(formFromTarget(lanTarget)).toMatchObject({
+      mode: 'lan',
+      protocol: 'minecraft',
+      kind: 'minecraft_probe',
+      ip: '192.168.0.50',
+      port: '25565',
+    });
+    expect(buildInput(formFromTarget(lanTarget))).toEqual({
+      ok: true,
+      input: { kind: 'minecraft_probe', host: '192.168.0.50', port: 25565, label: 'Label' },
+    });
+  });
+
+  it('shows host:port without path, and the Minecraft protocol on the LAN', () => {
+    expect(
+      targetAddress(target({ kind: 'minecraft_probe', host: 'mc.example.com', port: 25565 })),
+    ).toEqual({ text: 'mc.example.com:25565', protocol: null });
+    expect(
+      targetAddress(
+        target({ kind: 'minecraft_probe', scope: 'lan', host: '192.168.0.50', port: 25565 }),
+      ),
+    ).toEqual({ text: '192.168.0.50:25565', protocol: 'minecraft' });
+  });
+
+  it('follows the Rust default label (domain, or ip:port on the LAN)', () => {
+    expect(defaultLabelFor({ kind: 'minecraft_probe', host: 'MC.Example.com', port: 25565 })).toBe(
+      'mc.example.com',
+    );
+    expect(defaultLabelFor({ kind: 'minecraft_probe', host: '192.168.0.50', port: 25565 })).toBe(
+      '192.168.0.50:25565',
+    );
+    const lanTarget = target({
+      kind: 'minecraft_probe',
+      scope: 'lan',
+      host: '192.168.0.50',
+      port: 25565,
+      label: '192.168.0.50:25565',
+    });
+    expect(
+      withRefreshedDefaultLabel(lanTarget, {
+        kind: 'minecraft_probe',
+        host: '192.168.0.51',
+        port: 25565,
+        label: '192.168.0.50:25565',
+      }),
+    ).toEqual({
+      kind: 'minecraft_probe',
+      host: '192.168.0.51',
+      port: 25565,
+      label: '192.168.0.51:25565',
+    });
+  });
+
+  it('identifies by kind, host and port', () => {
+    expect(identityOf({ kind: 'minecraft_probe', host: 'a.example', port: 25565 })).toBe(
+      'minecraft_probe|a.example|25565',
+    );
+  });
+});
+
 describe('buildInput', () => {
   it('builds a LAN HTTP probe URL with the port', () => {
     expect(buildInput(lanForm({ ip: '192.168.0.253', port: '80' }))).toEqual({

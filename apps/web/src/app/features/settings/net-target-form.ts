@@ -10,7 +10,7 @@ import {
 
 export type NetFormMode = 'internet' | 'lan';
 export type NetFormKind = 'feed' | 'http_probe' | 'tcp_probe' | 'minecraft_probe';
-export type NetLanProtocol = 'http' | 'https' | 'tcp';
+export type NetLanProtocol = 'http' | 'https' | 'tcp' | 'minecraft';
 export type NetFormField = 'url' | 'host' | 'ip' | 'port' | 'path' | 'label';
 
 /** Raw values of the form: every field is the text typed by the user. */
@@ -30,6 +30,7 @@ export interface NetTargetForm {
 
 export const DEFAULT_PATH = '/';
 export const DEFAULT_LAN_PORT = '80';
+export const DEFAULT_MINECRAFT_PORT = '25565';
 
 export function emptyForm(mode: NetFormMode = 'internet'): NetTargetForm {
   return {
@@ -90,8 +91,9 @@ export function buildInput(form: NetTargetForm, options: BuildOptions = {}): Bui
     if (ip === '' || NOT_AN_IP.test(ip)) return { ok: false, field: 'ip' };
     const port = parsePort(form.port);
     if (port === null) return { ok: false, field: 'port' };
-    if (form.protocol === 'tcp') {
-      return { ok: true, input: withLabel({ kind: 'tcp_probe', host: ip, port }, form.label) };
+    if (form.protocol === 'tcp' || form.protocol === 'minecraft') {
+      const kind = form.protocol === 'tcp' ? 'tcp_probe' : 'minecraft_probe';
+      return { ok: true, input: withLabel({ kind, host: ip, port }, form.label) };
     }
     const url = `${form.protocol}://${hostForUrl(ip)}:${port}${normalizePath(form.path)}`;
     return { ok: true, input: withLabel({ kind: 'http_probe', url }, form.label) };
@@ -120,8 +122,15 @@ export function formFromTarget(target: NetTarget): NetTargetForm {
   const base = { ...emptyForm(), label: target.label };
   if (target.kind === 'tcp_probe' || target.kind === 'minecraft_probe') {
     const port = String(target.port ?? '');
-    return target.scope === 'lan' && target.kind === 'tcp_probe'
-      ? { ...base, mode: 'lan', kind: target.kind, protocol: 'tcp', ip: target.host, port }
+    return target.scope === 'lan'
+      ? {
+          ...base,
+          mode: 'lan',
+          kind: target.kind,
+          protocol: target.kind === 'tcp_probe' ? 'tcp' : 'minecraft',
+          ip: target.host,
+          port,
+        }
       : { ...base, mode: 'internet', kind: target.kind, host: target.host, port };
   }
   const url = target.url ?? '';
@@ -158,7 +167,10 @@ export interface TargetAddress {
 export function targetAddress(target: NetTarget): TargetAddress {
   const form = formFromTarget(target);
   if (form.mode === 'lan') {
-    const path = form.protocol === 'tcp' || form.path === DEFAULT_PATH ? '' : form.path;
+    const path =
+      form.protocol === 'tcp' || form.protocol === 'minecraft' || form.path === DEFAULT_PATH
+        ? ''
+        : form.path;
     return { text: `${hostForUrl(form.ip)}:${form.port}${path}`, protocol: form.protocol };
   }
   if (target.kind === 'tcp_probe' || target.kind === 'minecraft_probe') {

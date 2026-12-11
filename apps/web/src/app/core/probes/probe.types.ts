@@ -2,7 +2,7 @@ import type { InstantIso } from '../../data';
 
 /**
  * Why a target is not reachable (spec http-client §11.3). `invalid_response` only comes from the
- * Minecraft probe (lot OH5).
+ * Minecraft probe.
  */
 export const PROBE_FAILURES = [
   'refused',
@@ -18,6 +18,15 @@ export const PROBE_FAILURES = [
 
 export type ProbeFailure = (typeof PROBE_FAILURES)[number];
 
+/** Status of a Minecraft server (§7.5, §11.3): nothing else is ever exposed (N18). */
+export interface McStatus {
+  /** Up to 4 lines of 1 to 120 characters. */
+  readonly motdLines: readonly string[];
+  readonly versionName: string | null;
+  readonly playersOnline: number | null;
+  readonly playersMax: number | null;
+}
+
 /** What the probe command returns (§11.3). An unreachable target is a result, not a rejection. */
 export interface ProbeResult {
   readonly targetId: string;
@@ -31,6 +40,6 @@ export interface ProbeResult {
   readonly httpStatus: number | null;
   /** `null` when reachable. */
   readonly failure: ProbeFailure | null;
-  /** Always `null` until lot OH5 (Minecraft status). */
-  readonly minecraft: null;
+  /** Minecraft probe only, when reachable; `null` otherwise. Plain text, bounded. */
+  readonly minecraft: McStatus | null;
 }

@@ -54,6 +54,37 @@ describe('TauriNetAccessRepository', () => {
     });
   });
 
+  it('sends a Minecraft probe input as host and port, and reads a Minecraft DTO', async () => {
+    vi.mocked(invoke).mockResolvedValue({
+      ...DTO,
+      kind: 'minecraft_probe',
+      url: null,
+      host: 'mc.example.com',
+      port: 25565,
+    });
+    const result = await repo.request({
+      kind: 'minecraft_probe',
+      host: 'mc.example.com',
+      port: 25565,
+      label: 'Survie',
+    });
+    expect(result).toMatchObject({ kind: 'minecraft_probe', port: 25565, url: null });
+    expect(invoke).toHaveBeenLastCalledWith('net_target_request', {
+      id: 'generated-id',
+      input: { kind: 'minecraft_probe', host: 'mc.example.com', port: 25565, label: 'Survie' },
+    });
+    await repo.update('a1', { kind: 'minecraft_probe', host: 'mc.example.com', port: 25566 });
+    expect(invoke).toHaveBeenLastCalledWith('net_target_update', {
+      id: 'a1',
+      input: { kind: 'minecraft_probe', host: 'mc.example.com', port: 25566 },
+    });
+  });
+
+  it('rejects a DTO of an unknown kind with corrupt_data', async () => {
+    vi.mocked(invoke).mockResolvedValue([{ ...DTO, kind: 'minecraft' }]);
+    await expect(repo.list()).rejects.toMatchObject({ kind: 'corrupt_data' });
+  });
+
   it('update, rename and remove use their commands and arguments', async () => {
     await repo.update('a1', { kind: 'feed', url: 'https://example.com/rss' });
     expect(invoke).toHaveBeenLastCalledWith('net_target_update', {

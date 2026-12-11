@@ -4,4 +4,4 @@ export { ProbeError, probeErrorKey, probeFailureKey, toProbeError } from './prob
 export type { ProbeErrorKind } from './probe-error';
 export { PROBE_CACHE_MAX_ENTRIES, ProbeService } from './probe.service';
 export { PROBE_FAILURES } from './probe.types';
-export type { ProbeFailure, ProbeResult } from './probe.types';
+export type { McStatus, ProbeFailure, ProbeResult } from './probe.types';

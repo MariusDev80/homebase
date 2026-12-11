@@ -220,6 +220,95 @@ describe('NetAccessSettingsComponent', () => {
     expect(q('net-form')).toBeNull();
   });
 
+  it('offers the Minecraft option and prefills port 25565 (internet)', async () => {
+    const { repo, q, click, type, choose } = await setup();
+    await click('net-add');
+    const options = Array.from(q<HTMLSelectElement>('net-kind')?.options ?? []);
+    expect(options.map((o) => o.value)).toContain('minecraft_probe');
+    expect(options.find((o) => o.value === 'minecraft_probe')?.textContent?.trim()).toBe(
+      'Serveur Minecraft',
+    );
+    await choose('net-kind', 'minecraft_probe');
+    expect(q('net-url')).toBeNull();
+    expect(q<HTMLInputElement>('net-port')?.value).toBe('25565');
+    await type('net-host', 'mc.example.com');
+    await click('net-save');
+    expect(repo.calls.find((c) => c.method === 'request')?.args).toEqual([
+      { kind: 'minecraft_probe', host: 'mc.example.com', port: 25565 },
+    ]);
+  });
+
+  it('adds a LAN Minecraft server from an IP and the Minecraft protocol', async () => {
+    const { repo, q, click, type, choose } = await setup();
+    await click('net-add');
+    await click('net-mode-lan');
+    await choose('net-protocol', 'minecraft');
+    expect(q<HTMLInputElement>('net-port')?.value).toBe('25565');
+    expect(q('net-path')).toBeNull();
+    await type('net-ip', '192.168.0.50');
+    await click('net-save');
+    expect(repo.calls.find((c) => c.method === 'request')?.args).toEqual([
+      { kind: 'minecraft_probe', host: '192.168.0.50', port: 25565 },
+    ]);
+  });
+
+  it('lets a probe become a Minecraft probe, and edits one back', async () => {
+    const { repo, q, click, type, choose } = await setup((r) =>
+      r.seed({ kind: 'tcp_probe', label: 'SSH', host: 'ssh.example.com', port: 22 }),
+    );
+    await click('net-target-edit');
+    const option = Array.from(q<HTMLSelectElement>('net-kind')?.options ?? []).find(
+      (o) => o.value === 'minecraft_probe',
+    );
+    expect(option?.disabled).toBe(false);
+    await choose('net-kind', 'minecraft_probe');
+    await type('net-port', '25565');
+    await click('net-save');
+    expect(repo.calls.find((c) => c.method === 'update')?.args[1]).toMatchObject({
+      kind: 'minecraft_probe',
+      host: 'ssh.example.com',
+      port: 25565,
+    });
+  });
+
+  it('opens a stored Minecraft target on host and port, not on a URL (M8)', async () => {
+    const { q, click, text, el } = await setup((r) => {
+      r.seed({ kind: 'minecraft_probe', label: 'Survie', host: 'mc.example.com', port: 25565 });
+      r.seed({
+        kind: 'minecraft_probe',
+        scope: 'lan',
+        label: 'Maison',
+        host: '192.168.0.50',
+        port: 25565,
+      });
+    });
+    const rows = el.querySelectorAll('[data-testid="net-target-row"]');
+    expect(rows[0].textContent).toContain('Serveur Minecraft');
+    expect(rows[1].textContent).toContain('Minecraft');
+    await click('net-target-edit');
+    expect(q('net-url')).toBeNull();
+    expect(q<HTMLSelectElement>('net-kind')?.value).toBe('minecraft_probe');
+    expect(q<HTMLInputElement>('net-host')?.value).toBe('mc.example.com');
+    expect(q<HTMLInputElement>('net-port')?.value).toBe('25565');
+    expect(text('net-form')).toContain('Serveur Minecraft');
+  });
+
+  it('opens a LAN Minecraft target in LAN mode with the Minecraft protocol', async () => {
+    const { q, click } = await setup((r) =>
+      r.seed({
+        kind: 'minecraft_probe',
+        scope: 'lan',
+        label: 'Maison',
+        host: '192.168.0.50',
+        port: 25565,
+      }),
+    );
+    await click('net-target-edit');
+    expect(q<HTMLSelectElement>('net-protocol')?.value).toBe('minecraft');
+    expect(q<HTMLInputElement>('net-ip')?.value).toBe('192.168.0.50');
+    expect(q('net-url')).toBeNull();
+  });
+
   it('does not let a feed become a probe', async () => {
     const { q, click } = await setup((r) =>
       r.seed({ kind: 'feed', label: 'F', url: 'https://a.example/rss' }),
