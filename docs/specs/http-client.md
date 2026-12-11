@@ -527,6 +527,11 @@ reqwest::Client::builder()
 
 **Débit** : comme les autres sondes (30 s par cible, sémaphore des sondes, `HostGate` 60 s pour une cible publique, clé `tcp_host_key`) : `mc.hypixel.net` reçoit au plus une demande d'état par minute, comme une liste de serveurs ouverte.
 
+*Précisions du 2026-12-11 (revue OH5a)* :
+- L'échange (`exchange_status` ; `ping()` ne sert plus que d'aide de test) renvoie `(McStatus, Option<u64>)` : l'état et la latence du pong. Sans pong valide, `latencyMs` vaut la latence de connexion.
+- Le budget de 5 s des étapes 1 à 3 commence **avant** la résolution DNS : résolution, connexion, handshake et état sont bornés par une seule échéance (`timeout_at`). Le pong a ses 2 s à part. La borne globale de `probe_run` pour Minecraft vaut donc exactement 5 s + 2 s.
+- Une connexion réinitialisée avant ou pendant l'envoi du handshake donne `failure: "network"`, une valeur valide de §11.3.
+
 **Pas faisable proprement, donc exclu** : SRV sans nouvelle dépendance DNS (N17) ; serveurs antérieurs à 1.7 (ping hérité ; ils échouent en `invalid_response`) ; Bedrock (UDP/RakNet) ; icône (possible techniquement, écartée par N18).
 
 ---
@@ -1215,11 +1220,11 @@ Tests Rust (aucun réseau ; `tokio::io::duplex`, serveur factice qui écrit des 
 - Bornes : longueur annoncée 98 306 → `invalid_response` **sans** lecture de 98 306 octets (le faux serveur n'en envoie que 3 et le test vérifie qu'aucune allocation de cette taille n'a lieu : tampon alloué après contrôle) ; longueur de chaîne > paquet → `invalid_response` ; id `0x01` à la place de `0x00` → `invalid_response` ; UTF-8 invalide → `invalid_response` ; octets en trop → `invalid_response` ; serveur muet → `timeout` au bout de 5 s (horloge de tokio en pause, `tokio::time::pause`).
 - JSON : racine tableau → `invalid_response` ; 200 niveaux → `invalid_response` ; `description` de 2 000 `extra` imbriqués → arrêt à 16, aucun débordement de pile ; 5 000 éléments `extra` à plat → arrêt à 1 000 nœuds ; `§` final, `§k`, bidi, `<script>` → texte brut ; 50 lignes → 4 ; `players.online` -5, 1e12, `"many"` → `null` ; `favicon` et `players.sample` présents → absents de la sortie (test sur le JSON sérialisé : ni `favicon`, ni `data:image`, ni nom du `sample`).
 - Exemples de §7.5 (aplatissement) exacts.
-- `probe_run` sur `minecraft_probe` public : passe par `HostGate` (deux appels à 30 s d'écart sur le même hôte → le second `fromCache` ou `throttled`) ; LAN : connexion à l'IP littérale seulement.
+- `probe_run` sur `minecraft_probe` public : passe par `HostGate`. Deux cibles du même hôte (ports différents) : la seconde attend son créneau, 60 s après la première demande, ou rejoue son cache si le régulateur refuse. Une même cible rappelée dans les 30 s répond depuis son cache. LAN : connexion à l'IP littérale seulement.
 
 Critères :
 - **CA-OH5-1** Tests verts, sans réseau sortant.
-- **CA-OH5-2** Aucune nouvelle crate (`git diff Cargo.toml` : seule la ligne `tokio` change) ; `no_dangerous_tls_or_proxy` (aucune crate DNS) vert.
+- **CA-OH5-2** Aucune nouvelle crate : `git diff Cargo.toml` ne change que la ligne `tokio` de `[dependencies]` (`io-util`), plus une ligne `tokio` de `[dev-dependencies]` (`rt`, `test-util`, pour l'horloge en pause des tests). Le resolver 2 ne fait pas entrer `test-util` dans le binaire : `cargo tree -e normal -i tokio` ne le montre pas. `Cargo.lock` reste inchangé ; `no_dangerous_tls_or_proxy` (aucune crate DNS) vert.
 - **CA-OH5-3** Aucune nouvelle commande ni permission (`default.json` inchangé) ; `raw_tcp_only_in_probes` vert (la sonde Minecraft passe par `probe::tcp::connect_with_timeout`).
 - **CA-OH5-4** `cargo audit` sans nouvel avis (S14).
 - **CA-OH5-5** Le `ProbeResult` d'une sonde Minecraft ne contient aucune image, aucun nom de joueur, aucun champ hors §11.3 (test de sérialisation) ; le front l'affiche par interpolation seulement.

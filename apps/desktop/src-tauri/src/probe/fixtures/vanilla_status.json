@@ -1,0 +1,15 @@
+{
+  "version": { "name": "1.21.4", "protocol": 769 },
+  "enforcesSecureChat": true,
+  "previewsChat": false,
+  "players": {
+    "max": 20,
+    "online": 2,
+    "sample": [
+      { "name": "Notch_Sample", "id": "069a79f4-44e9-4726-a5be-fca90e38aaf5" },
+      { "name": "Dinnerbone_Sample", "id": "61699b2e-d327-4a01-9f1e-0ea8c3f06bc6" }
+    ]
+  },
+  "description": { "text": "A Minecraft Server" },
+  "favicon": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAA=="
+}

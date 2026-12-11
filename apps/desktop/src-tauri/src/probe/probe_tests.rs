@@ -3,6 +3,8 @@
 //! moves it. No network at all.
 
 use super::http::HttpReply;
+use super::minecraft::{McProbe, MC_PONG_TIMEOUT};
+use super::minecraft_status::parse_status;
 use super::{run, Env, ProbeFailure, ProbeResult, ProbeState, Prober, Sleeper};
 use crate::backup::test_support::run as block_on;
 use crate::data::tests::support::{uid, Fixture, T0};
@@ -10,6 +12,7 @@ use crate::net::command_error::NetCommandError;
 use crate::net::host_gate::HostGate;
 use crate::net::url_policy::{TargetScope, TcpHost};
 use crate::net::NetError;
+use crate::time::clock::Clock;
 use crate::time::clock::FixedClock;
 use jiff::SignedDuration;
 use reqwest::Url;
@@ -32,6 +35,9 @@ type Hook = Mutex<Option<Arc<dyn Fn() + Send + Sync>>>;
 struct Scripted {
     http: Mutex<VecDeque<Result<HttpReply, NetError>>>,
     tcp: Mutex<VecDeque<Result<u64, ProbeFailure>>>,
+    mc: Mutex<VecDeque<Result<McProbe, ProbeFailure>>>,
+    /// `total` received by each Minecraft probe.
+    mc_totals: Mutex<Vec<Duration>>,
     calls: Mutex<Vec<String>>,
     /// Runs when a probe starts (something changes during the probe).
     hook: Hook,
@@ -111,6 +117,29 @@ impl Prober for Scripted {
         self.enter(format!("tcp {} {host}:{port}", scope.as_str()))
             .await;
         self.tcp.lock().unwrap().pop_front().unwrap_or(Ok(7))
+    }
+
+    async fn minecraft(
+        &self,
+        host: &TcpHost,
+        port: u16,
+        scope: TargetScope,
+        _clock: &dyn Clock,
+        total: Duration,
+    ) -> Result<McProbe, ProbeFailure> {
+        let host = match host {
+            TcpHost::Ip(ip) => ip.to_string(),
+            TcpHost::Name(name) => name.clone(),
+        };
+        self.mc_totals.lock().unwrap().push(total);
+        self.enter(format!("minecraft {} {host}:{port}", scope.as_str()))
+            .await;
+        self.mc.lock().unwrap().pop_front().unwrap_or_else(|| {
+            Ok(McProbe {
+                latency_ms: 31,
+                status: parse_status(include_str!("fixtures/vanilla_status.json")).unwrap(),
+            })
+        })
     }
 }
 
@@ -272,19 +301,126 @@ fn a_feed_is_a_wrong_kind_and_an_unknown_target_is_not_found() {
 }
 
 #[test]
-fn a_minecraft_target_is_not_probed_before_lot_oh5() {
+fn a_minecraft_target_is_probed_and_gives_its_status() {
     let rig = Rig::with_targets();
+    insert_minecraft(&rig, 6, "public", "play.example.com");
+    let result = rig.probe(6).unwrap();
+    assert!(result.reachable);
+    assert_eq!((result.latency_ms, result.http_status), (Some(31), None));
+    assert_eq!(result.failure, None);
+    let status = result.minecraft.expect("status");
+    assert_eq!(status.motd_lines, ["A Minecraft Server"]);
+    assert_eq!(status.version_name.as_deref(), Some("1.21.4"));
+    assert_eq!(
+        rig.net.calls.lock().unwrap()[0],
+        "minecraft public play.example.com:25565"
+    );
+}
+
+#[test]
+fn a_minecraft_failure_is_a_result_and_carries_no_status() {
+    for failure in [
+        ProbeFailure::InvalidResponse,
+        ProbeFailure::Timeout,
+        ProbeFailure::Refused,
+    ] {
+        let rig = Rig::with_targets();
+        insert_minecraft(&rig, 7, "lan", "192.168.0.253");
+        rig.net.mc.lock().unwrap().push_back(Err(failure));
+        let result = rig.probe(7).unwrap();
+        assert!(!result.reachable);
+        assert_eq!(result.failure, Some(failure));
+        assert_eq!((result.latency_ms, result.minecraft), (None, None));
+    }
+    let rig = Rig::with_targets();
+    insert_minecraft(&rig, 7, "lan", "192.168.0.253");
+    rig.net
+        .mc
+        .lock()
+        .unwrap()
+        .push_back(Err(ProbeFailure::InvalidResponse));
+    let json = serde_json::to_string(&rig.probe(7).unwrap()).unwrap();
+    assert!(
+        json.contains("\"failure\":\"invalid_response\"") && json.contains("\"minecraft\":null")
+    );
+}
+
+#[test]
+fn a_lan_minecraft_target_only_reaches_its_literal_address_without_the_regulator() {
+    let rig = Rig::with_targets();
+    insert_minecraft(&rig, 7, "lan", "192.168.0.253");
+    for _ in 0..3 {
+        assert!(rig.probe(7).unwrap().reachable);
+        rig.advance(31);
+    }
+    assert!(rig.slept().is_empty());
+    let calls = rig.net.calls.lock().unwrap();
+    assert_eq!(calls.len(), 3);
+    assert!(calls
+        .iter()
+        .all(|c| c == "minecraft lan 192.168.0.253:25565"));
+}
+
+#[test]
+fn a_public_minecraft_host_goes_through_the_regulator_and_the_cache() {
+    // L60: one status request per minute at most to a host, 30 s of cache for a target.
+    let rig = Rig::with_targets();
+    insert_minecraft(&rig, 6, "public", "play.example.com");
     insert(
         &rig.fx,
-        6,
+        8,
         "minecraft_probe",
         "public",
         None,
         "play.example.com",
+        Some(25566),
+    );
+    rig.probe(6).unwrap();
+    rig.advance(29);
+    assert!(rig.probe(6).unwrap().from_cache);
+    assert_eq!(rig.net.count(), 1);
+    let other = rig.probe(8).unwrap();
+    assert!(!other.from_cache);
+    assert_eq!(rig.slept(), [Duration::from_secs(31)]);
+    // The regulator refuses a free slot: the last result is replayed.
+    rig.advance(31);
+    let now = rig.fx.ctx.clock.now();
+    for _ in 0..3 {
+        rig.gate.reserve("play.example.com", now).unwrap();
+    }
+    assert!(rig.probe(6).unwrap().from_cache);
+}
+
+#[test]
+fn a_minecraft_result_serializes_to_the_frozen_contract_without_image_or_player() {
+    let rig = Rig::with_targets();
+    insert_minecraft(&rig, 7, "lan", "192.168.0.253");
+    let json = serde_json::to_string(&rig.probe(7).unwrap()).unwrap();
+    assert_eq!(
+        json,
+        format!(
+            "{{\"targetId\":\"{}\",\"checkedAt\":\"{T0}\",\"fromCache\":false,\"reachable\":true,\
+             \"latencyMs\":31,\"httpStatus\":null,\"failure\":null,\"minecraft\":{{\
+             \"motdLines\":[\"A Minecraft Server\"],\"versionName\":\"1.21.4\",\
+             \"playersOnline\":2,\"playersMax\":20}}}}",
+            uid(7)
+        )
+    );
+    for forbidden in ["favicon", "data:image", "base64", "Notch_Sample", "sample"] {
+        assert!(!json.contains(forbidden), "{forbidden}");
+    }
+}
+
+fn insert_minecraft(rig: &Rig, n: u32, scope: &str, host: &str) {
+    insert(
+        &rig.fx,
+        n,
+        "minecraft_probe",
+        scope,
+        None,
+        host,
         Some(25565),
     );
-    assert_eq!(rig.probe(6), Err(NetCommandError::WrongKind));
-    assert_eq!(rig.net.count(), 0);
 }
 
 // ---- Results ----
@@ -736,6 +872,17 @@ impl Prober for Stuck {
     async fn tcp(&self, _: &TcpHost, _: u16, _: TargetScope) -> Result<u64, ProbeFailure> {
         std::future::pending().await
     }
+
+    async fn minecraft(
+        &self,
+        _: &TcpHost,
+        _: u16,
+        _: TargetScope,
+        _: &dyn Clock,
+        _: Duration,
+    ) -> Result<McProbe, ProbeFailure> {
+        std::future::pending().await
+    }
 }
 
 #[test]
@@ -757,5 +904,46 @@ fn a_probe_that_never_ends_is_a_timeout_result() {
         assert_eq!((result.latency_ms, result.http_status), (None, None));
     }
     // The permit came back.
+    assert_eq!(rig.permits.available_permits(), 4);
+}
+
+#[test]
+fn run_gives_its_total_timeout_to_the_minecraft_probe() {
+    let rig = Rig::with_targets();
+    insert_minecraft(&rig, 7, "lan", "192.168.0.253");
+    rig.probe(7).unwrap();
+    assert_eq!(*rig.net.mc_totals.lock().unwrap(), [Duration::from_secs(5)]);
+}
+
+#[test]
+fn a_minecraft_probe_that_never_ends_times_out_after_the_total_plus_the_pong_delay() {
+    let rig = Rig::with_targets();
+    insert_minecraft(&rig, 7, "lan", "192.168.0.253");
+    let env = Env {
+        ctx: &rig.fx.ctx,
+        prober: &Stuck,
+        sleeper: &rig.sleeper,
+        gate: &rig.gate,
+        permits: &rig.permits,
+        probes: &rig.probes,
+        total_timeout: Duration::from_secs(5),
+    };
+    // The tokio clock is paused: the 7 seconds cost nothing.
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .start_paused(true)
+        .build()
+        .unwrap();
+    let (result, elapsed) = runtime.block_on(async {
+        let started = tokio::time::Instant::now();
+        let result = run(&env, &uid(7)).await;
+        (
+            result.expect("a result, not a rejection"),
+            started.elapsed(),
+        )
+    });
+    assert_eq!(result.failure, Some(ProbeFailure::Timeout));
+    assert!(!result.reachable && result.minecraft.is_none());
+    assert_eq!(elapsed, Duration::from_secs(5) + MC_PONG_TIMEOUT);
     assert_eq!(rig.permits.available_permits(), 4);
 }

@@ -72,7 +72,7 @@ pub fn scope_from_db(value: &str) -> Option<TargetScope> {
 }
 
 /// Input of `net_target_request` and `net_target_update` (§11.2). Unknown keys are refused
-/// (`scope` comes from Rust only). `minecraft_probe` is parsed but refused until lot OH5.
+/// (`scope` comes from Rust only).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum NetTargetInput {
@@ -92,7 +92,6 @@ pub enum NetTargetInput {
         #[serde(default)]
         label: Option<String>,
     },
-    #[allow(dead_code)] // parsed so that it is refused with `invalid_input` until lot OH5
     MinecraftProbe {
         host: String,
         port: u16,
@@ -262,8 +261,9 @@ pub fn validate_input(input: &NetTargetInput) -> Result<PendingTarget, NetComman
         NetTargetInput::TcpProbe { host, port, label } => {
             host_port_target(TargetKind::TcpProbe, host, *port, label)
         }
-        // Refused until lot OH5 (§11.2).
-        NetTargetInput::MinecraftProbe { .. } => Err(NetCommandError::invalid("input")),
+        NetTargetInput::MinecraftProbe { host, port, label } => {
+            host_port_target(TargetKind::MinecraftProbe, host, *port, label)
+        }
     }
 }
 

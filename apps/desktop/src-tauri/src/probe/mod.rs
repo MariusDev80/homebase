@@ -6,6 +6,8 @@
 //! last check that the target did not change meanwhile.
 
 pub(crate) mod http;
+mod minecraft;
+mod minecraft_status;
 mod tcp;
 
 #[cfg(test)]
@@ -17,10 +19,14 @@ use crate::net::command_error::NetCommandError;
 use crate::net::host_gate::{HostGate, CHALLENGE_BACKOFF_MS, RETRY_AFTER_DEFAULT_MS};
 use crate::net::targets::{store, NetTarget, TargetKind};
 use crate::net::url_policy::{
-    check_tcp_target, host_key, probe_url_scope, tcp_host_key, TargetScope, TcpHost,
+    check_minecraft_target, check_tcp_target, host_key, probe_url_scope, tcp_host_key, TargetScope,
+    TcpHost,
 };
 use crate::net::{NetClient, NetError, PROBE_TOTAL_TIMEOUT};
+use crate::time::clock::Clock;
 use http::HttpReply;
+use minecraft::{McProbe, MC_PONG_TIMEOUT};
+pub use minecraft_status::McStatus;
 use reqwest::Url;
 use serde::Serialize;
 use std::collections::HashMap;
@@ -33,7 +39,7 @@ pub const PROBE_MIN_INTERVAL_MS: i64 = 30_000;
 /// `throttled` answer when the target changed while the call was waiting or probing.
 const SUPERSEDED_RETRY_MS: u64 = 1_000;
 
-/// Why a target is not reachable (§11.3). `invalid_response` joins in lot OH5 (Minecraft).
+/// Why a target is not reachable (§11.3). `invalid_response`: Minecraft only.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProbeFailure {
@@ -45,12 +51,8 @@ pub enum ProbeFailure {
     ForbiddenAddress,
     Blocked,
     Network,
+    InvalidResponse,
 }
-
-/// Placeholder of the Minecraft status (lot OH5): nothing can be built yet, so the field of
-/// `ProbeResult` is always `null` for now.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub enum MinecraftStatus {}
 
 /// What the front gets for a target (§11.3).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -63,7 +65,7 @@ pub struct ProbeResult {
     pub latency_ms: Option<u64>,
     pub http_status: Option<u16>,
     pub failure: Option<ProbeFailure>,
-    pub minecraft: Option<MinecraftStatus>,
+    pub minecraft: Option<McStatus>,
 }
 
 // ---- Seams ----
@@ -85,6 +87,16 @@ pub(crate) trait Prober: Sync {
         port: u16,
         scope: TargetScope,
     ) -> impl std::future::Future<Output = Result<u64, ProbeFailure>> + Send;
+
+    /// Status of a Minecraft server; `total` bounds connection, handshake and status.
+    fn minecraft(
+        &self,
+        host: &TcpHost,
+        port: u16,
+        scope: TargetScope,
+        clock: &dyn Clock,
+        total: Duration,
+    ) -> impl std::future::Future<Output = Result<McProbe, ProbeFailure>> + Send;
 }
 
 pub(crate) struct NetProber<'a>(pub &'a NetClient);
@@ -106,6 +118,17 @@ impl Prober for NetProber<'_> {
         scope: TargetScope,
     ) -> Result<u64, ProbeFailure> {
         tcp::probe(host, port, scope, tcp::connect_with_timeout).await
+    }
+
+    async fn minecraft(
+        &self,
+        host: &TcpHost,
+        port: u16,
+        scope: TargetScope,
+        clock: &dyn Clock,
+        total: Duration,
+    ) -> Result<McProbe, ProbeFailure> {
+        minecraft::probe(host, port, scope, clock, total).await
     }
 }
 
@@ -175,6 +198,7 @@ pub(crate) struct Env<'a, P, S> {
 enum Aim {
     Http { url: Url, stored: String },
     Tcp { host: TcpHost, port: u16 },
+    Minecraft { host: TcpHost, port: u16 },
 }
 
 struct Spec {
@@ -189,20 +213,30 @@ impl Spec {
     fn host_key(&self) -> String {
         match &self.aim {
             Aim::Http { url, .. } => host_key(url),
-            Aim::Tcp { host, .. } => tcp_host_key(host),
+            Aim::Tcp { host, .. } | Aim::Minecraft { host, .. } => tcp_host_key(host),
         }
     }
 }
 
-/// The probe target, or `not_found` (absent or invalid) / `wrong_kind` (a feed; a Minecraft probe
-/// until lot OH5). The address is revalidated here, with the policy of its scope.
+/// The probe target, or `not_found` (absent or invalid) / `wrong_kind` (a feed). The address is
+/// revalidated here, with the policy of its scope.
 async fn probe_target(ctx: &DataCtx, id: &str) -> Result<Spec, NetCommandError> {
     let target: NetTarget = store::find(ctx, id)
         .await?
         .ok_or(NetCommandError::NotFound)?;
     let scope = target.scope;
     let (aim, address) = match target.kind {
-        TargetKind::Feed | TargetKind::MinecraftProbe => return Err(NetCommandError::WrongKind),
+        TargetKind::Feed => return Err(NetCommandError::WrongKind),
+        TargetKind::MinecraftProbe => {
+            let port = target.port.ok_or(NetCommandError::NotFound)?;
+            let (host, checked_scope) = check_minecraft_target(&target.host, port)
+                .map_err(|_| NetCommandError::NotFound)?;
+            if checked_scope != scope {
+                return Err(NetCommandError::NotFound);
+            }
+            let address = format!("{}:{port}", tcp_host_key(&host));
+            (Aim::Minecraft { host, port }, address)
+        }
         TargetKind::HttpProbe => {
             let stored = target.url.ok_or(NetCommandError::NotFound)?;
             let url = Url::parse(&stored).map_err(|_| NetCommandError::NotFound)?;
@@ -264,6 +298,7 @@ struct Executed {
     failure: Option<ProbeFailure>,
     /// Block the whole host for this long (public targets: challenge, 429, 503).
     block_host_ms: Option<u64>,
+    minecraft: Option<McStatus>,
 }
 
 impl Executed {
@@ -273,6 +308,7 @@ impl Executed {
             http_status: None,
             failure: Some(failure),
             block_host_ms: None,
+            minecraft: None,
         }
     }
 }
@@ -292,7 +328,12 @@ fn http_failure(error: NetError) -> Result<ProbeFailure, NetCommandError> {
     })
 }
 
-async fn execute<P: Prober>(prober: &P, spec: &Spec) -> Result<Executed, NetCommandError> {
+async fn execute<P: Prober>(
+    prober: &P,
+    spec: &Spec,
+    clock: &dyn Clock,
+    total: Duration,
+) -> Result<Executed, NetCommandError> {
     let public = spec.scope == TargetScope::Public;
     match &spec.aim {
         Aim::Http { url, stored } => match prober.http(spec.scope, stored, url).await {
@@ -304,6 +345,7 @@ async fn execute<P: Prober>(prober: &P, spec: &Spec) -> Result<Executed, NetComm
                 latency_ms: Some(reply.latency_ms),
                 http_status: Some(reply.status),
                 failure: None,
+                minecraft: None,
                 block_host_ms: (public && matches!(reply.status, 429 | 503))
                     .then(|| reply.retry_after_ms.unwrap_or(RETRY_AFTER_DEFAULT_MS)),
             }),
@@ -314,10 +356,26 @@ async fn execute<P: Prober>(prober: &P, spec: &Spec) -> Result<Executed, NetComm
                 latency_ms: Some(latency),
                 http_status: None,
                 failure: None,
+                minecraft: None,
                 block_host_ms: None,
             },
             Err(failure) => Executed::failed(failure),
         }),
+        Aim::Minecraft { host, port } => {
+            let outcome = prober
+                .minecraft(host, *port, spec.scope, clock, total)
+                .await;
+            Ok(match outcome {
+                Ok(probed) => Executed {
+                    latency_ms: Some(probed.latency_ms),
+                    http_status: None,
+                    failure: None,
+                    minecraft: Some(probed.status),
+                    block_host_ms: None,
+                },
+                Err(failure) => Executed::failed(failure),
+            })
+        }
     }
 }
 
@@ -398,9 +456,16 @@ pub(crate) async fn run<P: Prober, S: Sleeper>(
         .acquire_owned()
         .await
         .map_err(|_| NetCommandError::ClientUnavailable)?;
-    let executed = tokio::time::timeout(env.total_timeout, execute(env.prober, &spec))
-        .await
-        .unwrap_or_else(|_| Ok(Executed::failed(ProbeFailure::Timeout)))?;
+    // The pong of a Minecraft probe comes after the bounded steps (it has its own delay).
+    let bound = match spec.aim {
+        Aim::Minecraft { .. } => env.total_timeout + MC_PONG_TIMEOUT,
+        _ => env.total_timeout,
+    };
+    let clock: &dyn Clock = &*ctx.clock;
+    let executed =
+        tokio::time::timeout(bound, execute(env.prober, &spec, clock, env.total_timeout))
+            .await
+            .unwrap_or_else(|_| Ok(Executed::failed(ProbeFailure::Timeout)))?;
     drop(permit);
 
     let finished = ctx.clock.now();
@@ -420,7 +485,7 @@ pub(crate) async fn run<P: Prober, S: Sleeper>(
         latency_ms: executed.latency_ms,
         http_status: executed.http_status,
         failure: executed.failure,
-        minecraft: None,
+        minecraft: executed.minecraft,
     };
     cache.last = Some((finished.as_millisecond(), result.clone()));
     Ok(result)

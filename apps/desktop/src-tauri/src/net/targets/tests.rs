@@ -305,7 +305,7 @@ fn update_text_shows_before_and_after() {
 }
 
 #[test]
-fn minecraft_text_is_ready_for_lot_oh5() {
+fn minecraft_text_is_the_one_of_the_spec() {
     let mut target = pending(tcp("mc.hypixel.net", 25565));
     target.kind = TargetKind::MinecraftProbe;
     let (_, body) = consent_text(&target);
@@ -344,15 +344,33 @@ fn input_refuses_unknown_keys_and_kinds() {
 }
 
 #[test]
-fn minecraft_probe_is_refused_before_lot_oh5_without_dialog() {
+fn minecraft_probe_is_accepted_with_its_scope_and_bad_ports_are_refused() {
     let rig = Rig::new(true);
-    let mc = input(json!({ "kind": "minecraft_probe", "host": "mc.hypixel.net", "port": 25565 }));
+    let mc = |host: &str, port: u16| {
+        input(json!({ "kind": "minecraft_probe", "host": host, "port": port }))
+    };
+    let public = rig.request(&uid(1), &mc("MC.Hypixel.net", 25565)).unwrap();
+    assert_eq!(public.kind, TargetKind::MinecraftProbe);
+    assert_eq!(public.scope, TargetScope::Public);
     assert_eq!(
-        rig.request(&uid(1), &mc),
-        Err(NetCommandError::invalid("input"))
+        (public.host.as_str(), public.port),
+        ("mc.hypixel.net", Some(25565))
     );
-    assert_eq!(rig.calls(), 0);
-    assert_eq!(rig.count(), 0);
+    assert_eq!(public.url, None);
+    let lan = rig.request(&uid(2), &mc("192.168.0.253", 25565)).unwrap();
+    assert_eq!(lan.scope, TargetScope::Lan);
+    assert_eq!(rig.calls(), 2);
+    // Ports of printers and the like are refused without a dialog (L59), the TCP probe is not.
+    assert_eq!(
+        rig.request(&uid(3), &mc("192.168.0.253", 9100)),
+        Err(forbidden(ForbiddenUrlReason::Port))
+    );
+    assert_eq!(
+        rig.request(&uid(3), &mc("127.0.0.1", 25565)),
+        Err(NetCommandError::ForbiddenAddress)
+    );
+    assert_eq!(rig.calls(), 2);
+    assert!(rig.request(&uid(4), &tcp("192.168.0.253", 9100)).is_ok());
 }
 
 #[test]

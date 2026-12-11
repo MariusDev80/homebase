@@ -8,7 +8,8 @@ use crate::net::url_policy::{TargetScope, TcpHost};
 use crate::net::{address, PROBE_CONNECT_TIMEOUT};
 use std::future::Future;
 use std::net::SocketAddr;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use tokio::time::Instant;
 
 /// At most two addresses are tried (first, then the next one after a failure).
 pub const MAX_ADDRESSES_TRIED: usize = 2;
@@ -71,7 +72,7 @@ pub async fn connect_with_timeout(
 
 /// The addresses to try, all verified: LAN = the consented IP literal (still of class `Lan`),
 /// public = literal checked as public or names resolved by the guarded resolver (§6.3).
-async fn addresses(
+pub(super) async fn addresses(
     host: &TcpHost,
     port: u16,
     scope: TargetScope,
@@ -94,8 +95,33 @@ async fn addresses(
     })
 }
 
-/// Tries at most `MAX_ADDRESSES_TRIED` addresses; the latency is the one of the connection that
-/// succeeded, the failure the one of the last attempt.
+/// Tries at most `MAX_ADDRESSES_TRIED` addresses; gives the connection that succeeded and its
+/// latency, or the failure of the last attempt.
+pub(super) async fn connect_any<F, Fut, S>(
+    addrs: &[SocketAddr],
+    timeout: Duration,
+    connect: F,
+) -> Result<(S, u64), ProbeFailure>
+where
+    F: Fn(SocketAddr, Duration) -> Fut,
+    Fut: Future<Output = Result<S, ProbeFailure>>,
+{
+    let mut last = ProbeFailure::Network;
+    for addr in addrs.iter().take(MAX_ADDRESSES_TRIED) {
+        let started = Instant::now();
+        match connect(*addr, timeout).await {
+            Ok(stream) => {
+                let latency = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                return Ok((stream, latency));
+            }
+            Err(failure) => last = failure,
+        }
+    }
+    Err(last)
+}
+
+/// Same, for a probe that only opens the connection: the stream is dropped (closed) without a
+/// byte written or read.
 pub(crate) async fn try_addresses<F, Fut, S>(
     addrs: &[SocketAddr],
     timeout: Duration,
@@ -105,18 +131,9 @@ where
     F: Fn(SocketAddr, Duration) -> Fut,
     Fut: Future<Output = Result<S, ProbeFailure>>,
 {
-    let mut last = ProbeFailure::Network;
-    for addr in addrs.iter().take(MAX_ADDRESSES_TRIED) {
-        let started = Instant::now();
-        match connect(*addr, timeout).await {
-            // The stream is dropped here: closed without a byte written or read.
-            Ok(_stream) => {
-                return Ok(u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX));
-            }
-            Err(failure) => last = failure,
-        }
-    }
-    Err(last)
+    connect_any(addrs, timeout, connect)
+        .await
+        .map(|(_stream, latency)| latency)
 }
 
 /// Probe of `host:port`; `connect` opens the connection (`connect_with_timeout` in production).
