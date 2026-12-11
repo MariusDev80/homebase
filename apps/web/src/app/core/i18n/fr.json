@@ -175,6 +175,10 @@
       },
       "removeConfirm": "Supprimer ce widget et toutes ses tâches ? Cette action est irréversible."
     },
+    "rss": {
+      "offline": "Hors ligne : derniers articles connus.",
+      "blockedHint": "Homebase ne contourne pas ce blocage."
+    },
     "search": {
       "title": "Recherche",
       "description": "Raccourcis, notes et tâches, puis le web",
