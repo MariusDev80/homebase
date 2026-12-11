@@ -1,8 +1,8 @@
 //! Native consent (spec http-client §5.3 to §5.5, lot OH2). The dialog is opened from Rust only,
 //! in `spawn_blocking`, with a text built by pure functions: a script in the WebView can neither
-//! click it nor change what it says. `tauri_plugin_dialog` appears only under `cfg(not(test))`
-//! (a test binary that links the native dialog code dies, S11 of backup-restore); tests use a
-//! stub `ConsentPrompt`.
+//! click it nor change what it says. The native dialog appears only under `cfg(not(test))` (a test
+//! binary that links the native dialog code dies, S11 of backup-restore); tests use a stub
+//! `ConsentPrompt`.
 
 use super::super::command_error::NetCommandError;
 use super::super::resolver::{resolve_public, ResolveError};
@@ -16,10 +16,6 @@ use std::time::Duration;
 use tokio::sync::Mutex as AsyncMutex;
 
 pub const DIALOG_TITLE: &str = "Homebase : accès réseau";
-#[cfg_attr(test, allow(dead_code))]
-pub const BUTTON_ALLOW: &str = "Autoriser";
-#[cfg_attr(test, allow(dead_code))]
-pub const BUTTON_CANCEL: &str = "Annuler";
 /// After a refusal, any new request (add or modify) waits this long (§5.4).
 pub const DECLINE_COOLDOWN_MS: i64 = 10_000;
 /// `retryAfterMs` announced when a dialog is already open (the spec leaves the value free).
@@ -162,13 +158,6 @@ async fn inform_by_resolution(
     }
 }
 
-/// Which button was pressed -> consent? Only the explicit label « Autoriser » counts: Escape,
-/// the close box, the other button, an error or a panic all mean refusal. `None` = anything
-/// that is not a custom-labelled button.
-pub fn is_authorized(pressed_label: Option<&str>) -> bool {
-    pressed_label == Some(BUTTON_ALLOW)
-}
-
 // ---- Pure texts (§5.5) ----
 
 /// Unicode form of an ASCII (punycode) host, `None` when it does not differ or on any error.
@@ -289,43 +278,48 @@ pub fn update_consent_text(current: &NetTarget, next: &PendingTarget) -> (String
 
 #[cfg(not(test))]
 mod native {
-    use super::{is_authorized, ConsentPrompt, WindowState, BUTTON_ALLOW, BUTTON_CANCEL};
+    use super::super::task_dialog;
+    use super::{ConsentPrompt, WindowState};
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+    use std::sync::mpsc;
     use tauri::{AppHandle, Manager, Runtime};
-    use tauri_plugin_dialog::{
-        DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult,
-    };
 
     pub struct NativePrompt<R: Runtime>(pub AppHandle<R>);
 
     impl<R: Runtime> ConsentPrompt for NativePrompt<R> {
-        /// Verified in the cargo sources of the lockfile (tauri-plugin-dialog 2.8.4, rfd 0.17.2):
-        /// rfd `win_cid/message_dialog.rs:155`: `nDefaultButton: 0`, so the default button
-        /// (Enter) is the FIRST custom button, which `OkCancelCustom(ok, cancel)` makes the
-        /// `ok` label (lines 109-114: ID_CUSTOM_OK first). That is « Autoriser » here.
-        /// Reversing the labels is not possible safely: Escape and the close box return
-        /// IDCANCEL (`:137`, TDF_ALLOW_DIALOG_CANCELLATION; `:181` -> Cancel), which the plugin
-        /// (`desktop.rs:237-239`) turns into `Custom(<second label>)`, indistinguishable
-        /// from a click on the second button. Open point reported to the coordinator.
-        /// Escape / close: `Custom("Annuler")` through that same mapping: refusal.
-        /// Only `MessageDialogResult::Custom("Autoriser")` is a consent (`is_authorized`).
+        /// Decision N19 (option A): this one dialog does not go through the dialog plugin. The
+        /// plugin (tauri-plugin-dialog 2.8.4, rfd 0.17.2) makes the FIRST custom button the
+        /// default one, and Escape / the close box come back as the second label, so it cannot
+        /// make « Annuler » the default without confusing them with a click. The dialog is a Win32
+        /// task dialog (`task_dialog.rs`) with « Annuler » as default button: Enter refuses,
+        /// Escape and the close box return IDCANCEL (refusal).
+        /// Consent only if the call succeeds AND the pressed button is « Autoriser »
+        /// (`task_dialog::decision`); a missing window, an unavailable HWND, a panic, a failed
+        /// post to the main thread or a closed channel are refusals.
+        /// The dialog is shown from the main thread (`run_on_main_thread`), so that it is modal
+        /// for the main window, which owns it (rfd, for its part, shows its dialogs from a
+        /// secondary thread). Consequence, accepted: while it is open the event loop is busy
+        /// (tray menu, single-instance and the like wait for the answer). This blocking call
+        /// (made in `spawn_blocking`) waits for the answer on a channel.
         fn ask(&self, title: &str, body: &str) -> bool {
-            let builder = self
-                .0
-                .dialog()
-                .message(body)
-                .title(title)
-                .kind(MessageDialogKind::Warning)
-                .buttons(MessageDialogButtons::OkCancelCustom(
-                    BUTTON_ALLOW.to_owned(),
-                    BUTTON_CANCEL.to_owned(),
-                ));
             let Some(window) = self.0.get_webview_window("main") else {
                 return false;
             };
-            match builder.parent(&window).blocking_show_with_result() {
-                MessageDialogResult::Custom(label) => is_authorized(Some(&label)),
-                _ => false,
+            let (title, body) = (title.to_owned(), body.to_owned());
+            let (tx, rx) = mpsc::channel();
+            let posted = self.0.run_on_main_thread(move || {
+                // The HWND is read on the main thread, where the window lives.
+                let allowed = catch_unwind(AssertUnwindSafe(|| match window.hwnd() {
+                    Ok(hwnd) => task_dialog::show(hwnd.0 as isize, &title, &body),
+                    Err(_) => false,
+                }))
+                .unwrap_or(false);
+                let _ = tx.send(allowed);
+            });
+            if posted.is_err() {
+                return false;
             }
+            rx.recv().unwrap_or(false)
         }
     }
 

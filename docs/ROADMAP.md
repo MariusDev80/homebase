@@ -97,7 +97,7 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
 - [x] (S) Lot OH3 : flux (`feed_fetch`, `feed_items`, `feed_filter_set`, feed-rs, texte brut, auteur, filtre, historique), réglage d'actualisation (`net_settings_*`), `core/feeds` ; fixture XenForo Hypixel (revu)
 - [x] (S) Lot OH4 : sondes TCP et HTTP (`probe_run`, client LAN, HTTP en clair vers le NAS), `core/probes` (revu)
 - [x] (S) Lot OH5 : sonde Minecraft (Server List Ping, texte brut) (OH5a revu ; OH5b, front, relu sans revue dédiée : couvert par la revue de fin de phase)
-- [ ] (O) N19 : bouton par défaut du dialogue de consentement (« Annuler » souhaité ; aujourd'hui « Autoriser »), décision de Marius en attente
+- [x] (O) N19 : bouton par défaut du dialogue de consentement : « Annuler » (décision de Marius du 2026-12-11, option A : `TaskDialogIndirect` direct pour ce seul dialogue)
 - [ ] Vérifications manuelles M-OH1 à M-OH5 (spec http-client) à faire par Marius avant fusion de `phase-3-net`
 - [ ] (O) Mini-specs des widgets RSS et Statut de services (UI, filtre, états, config, affichage Minecraft, cadence des sondes)
 - [ ] (S) Widget RSS

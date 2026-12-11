@@ -5,6 +5,7 @@
 pub mod commands;
 pub mod consent;
 pub mod store;
+pub mod task_dialog;
 
 #[cfg(test)]
 mod tests;

@@ -539,6 +539,55 @@ fn raw_tcp_only_in_probes() {
     assert!(found, "src/probe/tcp.rs must open the connection");
 }
 
+/// N19: `unsafe_code` is denied crate-wide by the compiler (`[lints.rust]` in Cargo.toml); this guard
+/// checks that the denial is there, and that the only exception, the Win32 bindings and the task
+/// dialog call live in `task_dialog.rs`, which never enables hyperlinks.
+#[test]
+fn unsafe_and_win32_bindings_are_confined_to_the_task_dialog() {
+    let cargo = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"))
+        .expect("read Cargo.toml");
+    let lints = cargo
+        .split("[lints.rust]")
+        .nth(1)
+        .expect("[lints.rust]")
+        .split("\n[")
+        .next()
+        .expect("section");
+    assert!(
+        lints.replace(' ', "").contains("unsafe_code=\"deny\""),
+        "unsafe_code must be denied"
+    );
+    let allowed = "/src/net/targets/task_dialog.rs";
+    let mut found = false;
+    for (path, text) in all_sources() {
+        let production = production_part(&text);
+        let is_allowed = path.ends_with(allowed);
+        if is_allowed {
+            found = true;
+            assert!(
+                production.contains("allow(unsafe_code)"),
+                "{path} lacks its exception"
+            );
+            assert!(
+                !production.contains("TDF_ENABLE_HYPERLINKS"),
+                "{path} enables hyperlinks"
+            );
+        }
+        for needle in [
+            "allow(unsafe_code)",
+            "windows_sys",
+            "TaskDialogIndirect",
+            "extern \"",
+        ] {
+            assert!(
+                is_allowed || !production.contains(needle),
+                "{path} contains {needle}"
+            );
+        }
+    }
+    assert!(found, "src/net/targets/task_dialog.rs must exist");
+}
+
 /// CA-OH4-2: the LAN client is built with the resolver that refuses every name, no redirect, no
 /// proxy, and no weakened TLS (the global `danger_accept_invalid` guard also applies).
 #[test]
@@ -595,8 +644,9 @@ fn all_sources() -> Vec<(String, String)> {
             (path, text)
         })
         .filter(|(path, _)| {
-            !path.ends_with("capability_tests.rs")
-                && !path.ends_with("tests.rs")
+            !path.ends_with("/capability_tests.rs")
+                && !path.ends_with("/tests.rs")
+                && !path.ends_with("_tests.rs")
                 && !path.contains("/fixtures/")
         })
         .collect()

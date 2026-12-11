@@ -649,15 +649,6 @@ fn a_minimised_window_gives_window_hidden_without_dialog() {
 }
 
 #[test]
-fn only_the_explicit_allow_label_is_a_consent() {
-    use super::consent::is_authorized;
-    assert!(is_authorized(Some("Autoriser")));
-    for other in [None, Some("Annuler"), Some("autoriser"), Some("")] {
-        assert!(!is_authorized(other), "{other:?}");
-    }
-}
-
-#[test]
 fn invisible_formatting_characters_are_refused_in_labels() {
     let rig = Rig::new(true);
     rig.request(&uid(1), &feed(FEED)).unwrap();

@@ -44,8 +44,10 @@ Le front n'a **aucune** permission `sql:*` : il lit et écrit les données par d
 - Ajout d'une cible, ou modification de son hôte, de son port ou de son protocole : validation
   Rust, puis dialogue Windows natif ouvert par le Rust (un script injecté ne peut pas y
   répondre) ; un dialogue à la fois, 10 s d'attente après un refus, jamais fenêtre cachée.
-  Renommer ou retirer une cible ne demande pas de dialogue. Bouton par défaut du dialogue
-  (aujourd'hui « Autoriser ») : décision N19 en attente.
+  Renommer ou retirer une cible ne demande pas de dialogue. Bouton par défaut du dialogue :
+  « Annuler » (N19, décidé le 2026-12-11) ; Entrée, Échap et la croix refusent, seul « Autoriser »
+  consent. Dialogue Win32 `TaskDialogIndirect` écrit à la main (seul `unsafe` du crate, confiné
+  à `net/targets/task_dialog.rs`, gardé par `capability_tests`).
 - Connexions publiques : résolveur DNS gardé, tout ou rien (une seule adresse non publique fait
   refuser la résolution) ; IP littérales et redirections revérifiées à chaque saut ; https seul ;
   ni proxy, ni cookie, ni Referer, ni compression, ni SRV ; 60 s entre deux requêtes vers un
