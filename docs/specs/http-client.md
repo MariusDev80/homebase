@@ -1342,7 +1342,7 @@ Dans la console, `inv = window.__TAURI_INTERNALS__.invoke` ; `id = () => crypto.
 
 ---
 
-## 19. Amendements proposés (texte à appliquer par le coordinateur ; non appliqués ici)
+## 19. Amendements proposés (appliqués le 2026-12-11 par le coordinateur, branche `phase-3-net`)
 
 ### 19.1 `docs/PLAN.md`
 - §2, ligne « HTTP sortant », ajouter à la fin de la colonne de droite : « *Amendement (spec http-client, acceptée le 2026-12-10)* : phase 3 : résolveur DNS gardé (refus de toute adresse non publique), redirections revalidées à chaque saut (3 au plus, jamais vers http), espacement par hôte et `Retry-After` par hôte ; cibles utilisateur dans `net_targets` (Rust seulement) consenties par un dialogue natif à l'ajout et à toute modification d'adresse ; flux par `feed-rs` 3.0.0 sans `sanitize`, texte brut seulement, filtre par source et historique en base, intervalle réglable (15 à 120 min) ; sondes TCP, HTTP (en clair permis vers le LAN) et Minecraft ; LAN sur IP littérale seulement. Voir `docs/specs/http-client.md`. »

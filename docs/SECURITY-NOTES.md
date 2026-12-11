@@ -33,3 +33,37 @@ Le front n'a **aucune** permission `sql:*` : il lit et écrit les données par d
   - Protégés : la suppression de tableau (`dashboard_delete`, sauvegarde `pre-delete`, jamais le dernier) et l'import (sauvegarde `pre-import`).
 - **Atténuations** : CSP stricte, assainissement de tout contenu externe, aucune page distante, sauvegardes quotidiennes et de sécurité.
 - **À réévaluer à l'audit de phase 6** (pistes, non décidées) : dialogue natif de confirmation, ouvert par Rust, pour l'import et la restauration ; sauvegarde avant écrasement ou suppression ; bornes de nombre sur les notes, raccourcis, tâches et listes ; protéger les réserves de sauvegarde contre une rotation forcée.
+
+## Réseau sortant (spec http-client)
+
+*Amendement (spec `docs/specs/http-client.md`, acceptée le 2026-12-10, branche `phase-3-net`)*.
+
+- Le front ne passe jamais d'URL ni d'hôte à une requête : seulement l'identifiant d'une cible
+  de `net_targets` (table accessible par commandes Rust seulement, comme `feed_filters`,
+  `feed_items` et `net_settings`).
+- Ajout d'une cible, ou modification de son hôte, de son port ou de son protocole : validation
+  Rust, puis dialogue Windows natif ouvert par le Rust (un script injecté ne peut pas y
+  répondre) ; un dialogue à la fois, 10 s d'attente après un refus, jamais fenêtre cachée.
+  Renommer ou retirer une cible ne demande pas de dialogue. Bouton par défaut du dialogue
+  (aujourd'hui « Autoriser ») : décision N19 en attente.
+- Connexions publiques : résolveur DNS gardé, tout ou rien (une seule adresse non publique fait
+  refuser la résolution) ; IP littérales et redirections revérifiées à chaque saut ; https seul ;
+  ni proxy, ni cookie, ni Referer, ni compression, ni SRV ; 60 s entre deux requêtes vers un
+  même hôte, Retry-After appliqué à l'hôte ; défi anti-robot détecté, jamais contourné.
+  Intervalle des flux réglable dans une liste fermée (15 à 120 min), toujours sous ces garde-fous.
+- Réseau local : seulement des sondes (connexion TCP ; statut HTTP sans corps, HTTP en clair
+  permis ; demande d'état Minecraft) vers une IP littérale consentie ; client HTTP distinct qui
+  ne résout aucun nom ; aucun client TLS affaibli. Boucle locale, link-local (dont
+  169.254.169.254) et multicast toujours interdits ; ports d'impression brute (9100-9102) refusés
+  aux sondes qui envoient des octets.
+- Flux : 4 Mio max lus en flux, pré-analyse XML (profondeur 64, DTD interne refusée), texte brut
+  seulement (y compris dans l'historique en base, revalidé à la lecture). Sonde Minecraft :
+  lectures bornées avant allocation (98 305 octets), JSON analysé en Rust, texte brut seulement,
+  ni icône ni noms de joueurs. Le front n'utilise jamais innerHTML (garde de lint
+  `check-no-raw-html`).
+- Risques acceptés : surface résiduelle d'un XSS (lister, renommer ou supprimer des cibles,
+  modifier un filtre, choisir l'intervalle dans la liste, déclencher des requêtes bornées vers
+  des cibles consenties) ; cibles restaurées depuis une archive choisie par Marius (revalidées
+  à la lecture).
+- Jetons (phase 6) : gestionnaire d'identifiants Windows, côté Rust, attachés seulement à un
+  Endpoint fixe sans redirection, jamais relisibles par le front.

@@ -91,7 +91,15 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
 ## Phase 3 : Données externes et applications locales
 - [x] (O→S) **Avant tout contenu externe** : O3 de l'ADR-002, remplacer `sql:allow-execute`/`sql:allow-select` par des commandes Rust typées (un XSS ne doit plus donner d'accès SQL complet ni d'écriture de fichier via `ATTACH`/`VACUUM INTO`) ; durcir les tests de capabilities (CSP comparée en chaîne exacte, liste exacte de `debug.json`) ; toute suppression de tableau passe par `dashboard_delete` (spec `docs/specs/typed-data-commands.md` ; lots TC1 à TC4 réalisés et revus le 2026-11-25 ; vérifications manuelles MC1 à MC8 validées par Marius le 2026-12-10 ; `widget_list` médian 2,8 ms)
 - [x] (H, scout) Lister les flux RSS des sources de Marius (`docs/rss-sources.md` : 3 flux hypixel.net, dont les notes Alpha filtrées sur l'auteur « Hypixel Team »)
-- [ ] (O) Spec du client HTTP sortant en Rust (liste d'hôtes, anti-SSRF, exception NAS)
+- [x] (O) Spec du client HTTP sortant en Rust (`docs/specs/http-client.md`, acceptée le 2026-12-10 ; N1 à N16 validées, amendements N5, N12, N13, N16 ; N17 et N18 validées le 2026-12-10)
+- [x] (S) Lot OH1 (spec http-client) : cœur `net` (adresses, politique d'URL, résolveur gardé, redirections, régulateur par hôte) (revu)
+- [x] (S) Lot OH2 : migration V9, `net_targets`, consentement natif, commandes `net_target_*` (ajout, modification, renommage, retrait), Réglages « Accès réseau » (revu)
+- [x] (S) Lot OH3 : flux (`feed_fetch`, `feed_items`, `feed_filter_set`, feed-rs, texte brut, auteur, filtre, historique), réglage d'actualisation (`net_settings_*`), `core/feeds` ; fixture XenForo Hypixel (revu)
+- [x] (S) Lot OH4 : sondes TCP et HTTP (`probe_run`, client LAN, HTTP en clair vers le NAS), `core/probes` (revu)
+- [x] (S) Lot OH5 : sonde Minecraft (Server List Ping, texte brut) (OH5a revu ; OH5b, front, relu sans revue dédiée : couvert par la revue de fin de phase)
+- [ ] (O) N19 : bouton par défaut du dialogue de consentement (« Annuler » souhaité ; aujourd'hui « Autoriser »), décision de Marius en attente
+- [ ] Vérifications manuelles M-OH1 à M-OH5 (spec http-client) à faire par Marius avant fusion de `phase-3-net`
+- [ ] (O) Mini-specs des widgets RSS et Statut de services (UI, filtre, états, config, affichage Minecraft, cadence des sondes)
 - [ ] (S) Widget RSS
 - [ ] (S) Statut de services (sondes HTTP/TCP, NAS compris)
 - [ ] (O→S) Raccourcis vers applications locales (liste autorisée, capacités Tauri)
