@@ -8,6 +8,7 @@ import { pomodoroWidget } from './pomodoro/pomodoro.definition';
 import { remindersWidget } from './reminders/reminders.definition';
 import { rssWidget } from './rss/rss.definition';
 import { searchWidget } from './search/search.definition';
+import { serviceStatusWidget } from './service-status/service-status.definition';
 import { shortcutsWidget } from './shortcuts/shortcuts.definition';
 import { timersWidget } from './timers/timers.definition';
 import { todoWidget } from './todo/todo.definition';
@@ -24,6 +25,7 @@ export function provideAllWidgets(): Provider[] {
     provideWidget(remindersWidget),
     provideWidget(rssWidget),
     provideWidget(searchWidget),
+    provideWidget(serviceStatusWidget),
     provideWidget(shortcutsWidget),
     provideWidget(timersWidget),
     provideWidget(todoWidget),
