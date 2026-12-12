@@ -1,4 +1,14 @@
-import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  afterNextRender,
+  computed,
+  input,
+  output,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { injectWidgetContext } from '../../core/widgets';
@@ -32,6 +42,9 @@ interface OrderedRow {
 })
 export class ServiceStatusPanelComponent {
   private readonly ctx = injectWidgetContext<ServiceStatusConfig>();
+  private readonly back = viewChild.required<ElementRef<HTMLButtonElement>>('back');
+  /** Element ids are unique per widget instance (two widgets can share a page). */
+  protected readonly prefix = `ss-${this.ctx.instanceId}`;
 
   /** Targets read by the widget (null while unknown). */
   readonly targets = input.required<readonly NetTarget[] | null>();
@@ -41,6 +54,10 @@ export class ServiceStatusPanelComponent {
   protected readonly status = signal<'idle' | 'saving' | 'saved' | 'error'>('idle');
 
   private readonly selected = computed(() => this.ctx.config().targetIds);
+
+  constructor() {
+    afterNextRender(() => this.back().nativeElement.focus());
+  }
 
   protected readonly available = computed(() =>
     (this.targets() ?? [])

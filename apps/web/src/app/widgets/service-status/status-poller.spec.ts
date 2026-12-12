@@ -264,6 +264,32 @@ describe('StatusPoller', () => {
     poller.destroy();
   });
 
+  it('does not lengthen a short throttled retry when the interval grows, nor wait longer', async () => {
+    const { poller, calls, pending, state, advance } = build();
+    poller.setTargets(['a']);
+    pending[0].reject(new ProbeError('throttled', { retryAfterMs: 5000 }));
+    pending.splice(0);
+    await vi.advanceTimersByTimeAsync(0);
+    state.intervalMs = 5 * MIN;
+    poller.reschedule();
+    await advance(5000);
+    expect(calls).toHaveLength(2);
+    poller.destroy();
+  });
+
+  it('shortens a throttled retry that exceeded a new, shorter interval', async () => {
+    const { poller, calls, pending, state, advance } = build({ intervalMs: 15 * MIN });
+    poller.setTargets(['a']);
+    pending[0].reject(new ProbeError('throttled', { retryAfterMs: 10 * MIN }));
+    pending.splice(0);
+    await vi.advanceTimersByTimeAsync(0);
+    state.intervalMs = MIN;
+    poller.reschedule();
+    await advance(MIN);
+    expect(calls).toHaveLength(2);
+    poller.destroy();
+  });
+
   it('treats a clock set back by one hour as due', async () => {
     const { poller, calls, clock, settle } = build();
     poller.setTargets(['a']);

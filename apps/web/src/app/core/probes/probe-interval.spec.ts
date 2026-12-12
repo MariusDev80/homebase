@@ -76,6 +76,24 @@ describe('ProbeIntervalSetting', () => {
     expect(setting.minutes()).toBe(15);
   });
 
+  it('a late read does not overwrite a value written meanwhile', async () => {
+    repo.values.set(PROBE_INTERVAL_SETTING_KEY, 1);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const original = repo.get.bind(repo);
+    repo.get = async (key) => {
+      await gate;
+      return original(key);
+    };
+    const setting = create();
+    const loading = setting.load();
+    const writing = setting.set(15);
+    release();
+    await Promise.all([loading, writing]);
+    expect(setting.minutes()).toBe(15);
+    expect(repo.values.get(PROBE_INTERVAL_SETTING_KEY)).toBe(15);
+  });
+
   it('rejects a value outside the list without writing', async () => {
     const setting = create();
     const set = vi.spyOn(repo, 'set');

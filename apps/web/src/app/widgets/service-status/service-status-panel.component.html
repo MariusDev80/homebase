@@ -9,6 +9,7 @@
     <button
       type="button"
       class="btn btn-invisible btn-compact"
+      #back
       data-testid="ss-panel-back"
       (click)="closed.emit()"
     >
@@ -17,8 +18,8 @@
     </button>
   </div>
 
-  <section class="flex flex-col gap-1" aria-labelledby="ss-panel-available-title">
-    <h3 id="ss-panel-available-title" class="text-xs font-semibold">
+  <section class="flex flex-col gap-1" [attr.aria-labelledby]="prefix + '-available-title'">
+    <h3 [id]="prefix + '-available-title'" class="text-xs font-semibold">
       {{ 'widgets.serviceStatus.panel.available' | transloco }}
     </h3>
     @if (available().length === 0) {
@@ -31,13 +32,16 @@
           <li class="box-row flex items-center gap-2">
             <input
               type="checkbox"
-              [id]="'ss-pick-' + target.id"
+              [id]="prefix + '-pick-' + target.id"
               [attr.data-testid]="'ss-pick-' + target.id"
               [checked]="isChecked(target.id)"
               [disabled]="!isChecked(target.id) && atLimit()"
               (change)="onPick(target.id, $event)"
             />
-            <label class="flex min-w-0 flex-1 items-center gap-2" [for]="'ss-pick-' + target.id">
+            <label
+              class="flex min-w-0 flex-1 items-center gap-2"
+              [for]="prefix + '-pick-' + target.id"
+            >
               <span class="truncate">{{ target.label }}</span>
               <span class="text-xs text-fg-muted">{{ kindKey(target) | transloco }}</span>
               @if (target.scope === 'lan') {
@@ -56,8 +60,8 @@
   </section>
 
   @if (ordered().length > 0) {
-    <section class="flex flex-col gap-1" aria-labelledby="ss-panel-order-title">
-      <h3 id="ss-panel-order-title" class="text-xs font-semibold">
+    <section class="flex flex-col gap-1" [attr.aria-labelledby]="prefix + '-order-title'">
+      <h3 [id]="prefix + '-order-title'" class="text-xs font-semibold">
         {{ 'widgets.serviceStatus.panel.order' | transloco }}
       </h3>
       <ol class="m-0 flex list-none flex-col p-0" data-testid="ss-panel-order">
@@ -108,23 +112,21 @@
     </section>
   }
 
-  @switch (status()) {
-    @case ('saving') {
-      <p class="text-xs text-fg-muted" role="status" data-testid="ss-panel-saving">
+  <p class="m-0 min-h-4 text-xs text-fg-muted" role="status" data-testid="ss-panel-status">
+    @switch (status()) {
+      @case ('saving') {
         {{ 'widgets.serviceStatus.panel.saving' | transloco }}
-      </p>
-    }
-    @case ('saved') {
-      <p class="text-xs text-fg-muted" role="status" data-testid="ss-panel-saved">
+      }
+      @case ('saved') {
         {{ 'widgets.serviceStatus.panel.saved' | transloco }}
-      </p>
+      }
     }
-    @case ('error') {
-      <p role="alert" class="flash flash-danger" data-testid="ss-panel-error">
-        <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
-        {{ 'widgets.serviceStatus.panel.saveError' | transloco }}
-      </p>
-    }
+  </p>
+  @if (status() === 'error') {
+    <p role="alert" class="flash flash-danger" data-testid="ss-panel-error">
+      <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
+      {{ 'widgets.serviceStatus.panel.saveError' | transloco }}
+    </p>
   }
 
   <div class="flex flex-col gap-1 border-t border-muted pt-2">

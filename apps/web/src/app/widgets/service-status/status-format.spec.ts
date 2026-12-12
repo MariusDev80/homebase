@@ -73,8 +73,13 @@ describe('isStale', () => {
   it('is true at exactly twice the interval', () => {
     expect(isStale(T0, at(2 * interval), interval)).toBe(true);
   });
-  it('is true when the clock went backwards', () => {
-    expect(isStale(T0, at(-1), interval)).toBe(true);
+  it('tolerates a lagging tick of up to 60 s', () => {
+    expect(isStale(T0, at(-1), interval)).toBe(false);
+    expect(isStale(T0, at(-60_000), interval)).toBe(false);
+  });
+  it('is true when the clock went back by more than a minute', () => {
+    expect(isStale(T0, at(-60_001), interval)).toBe(true);
+    expect(isStale(T0, at(-3_600_000), interval)).toBe(true);
   });
 });
 

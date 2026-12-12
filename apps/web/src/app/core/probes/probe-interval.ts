@@ -36,6 +36,8 @@ export class ProbeIntervalSetting {
     if (allowed === null) {
       throw new TypeError(`Unsupported probe interval: ${String(minutes)}`);
     }
+    // A read still in flight must not land after this write and overwrite the new value.
+    await this.load();
     await this.settings.set(PROBE_INTERVAL_SETTING_KEY, allowed);
     this.current.set(allowed);
   }

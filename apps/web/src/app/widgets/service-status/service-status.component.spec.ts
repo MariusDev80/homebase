@@ -28,9 +28,11 @@ interface Options {
   updateConfig?: (next: ServiceStatusConfig) => Promise<void>;
 }
 
-const HTTP_OK = (id: string) => fakeProbeResultPayload(id, { httpStatus: 200, latencyMs: 12 });
+const HTTP_OK = (id: string) =>
+  fakeProbeResultPayload(id, { httpStatus: 200, latencyMs: 12, checkedAt: NOON });
 const REFUSED = (id: string) =>
   fakeProbeResultPayload(id, {
+    checkedAt: NOON,
     reachable: false,
     latencyMs: null,
     httpStatus: null,
@@ -38,6 +40,7 @@ const REFUSED = (id: string) =>
   });
 const MINECRAFT = (id: string, motdLines: string[]) =>
   fakeProbeResultPayload(id, {
+    checkedAt: NOON,
     httpStatus: null,
     latencyMs: 140,
     minecraft: { motdLines, versionName: '1.21', playersOnline: 31245, playersMax: 200000 },
@@ -269,7 +272,7 @@ describe('ServiceStatusComponent', () => {
     expect(t.all('ss-row')).toHaveLength(3);
   });
 
-  it('refresh probes each target and is disabled during the call', async () => {
+  it('refresh probes each target and is aria-disabled, not disabled, during the call', async () => {
     const t = await render({
       seed: threeTargets,
       prepare: threeAnswers,
@@ -278,13 +281,16 @@ describe('ServiceStatusComponent', () => {
     const button = t.q<HTMLButtonElement>('ss-refresh');
     await t.click(button);
     expect(t.api.callCount).toBe(6);
-    expect(button?.disabled).toBe(true);
+    expect(button?.disabled).toBe(false);
+    expect(button?.getAttribute('aria-disabled')).toBe('true');
     expect(button?.getAttribute('aria-busy')).toBe('true');
+    await t.click(button);
+    expect(t.api.callCount).toBe(6);
     t.api.resolveNext(HTTP_OK('net-1'));
     t.api.resolveNext(HTTP_OK('net-2'));
     t.api.resolveNext(HTTP_OK('net-3'));
     await t.settle();
-    expect(button?.disabled).toBe(false);
+    expect(button?.getAttribute('aria-disabled')).toBe('false');
   });
 
   it('pauses while the window is hidden and resumes the late targets when visible', async () => {
@@ -328,7 +334,10 @@ describe('ServiceStatusComponent', () => {
     settings?.focus();
     await t.click(settings);
     expect(t.q('ss-panel')).not.toBeNull();
-    t.q('ss-panel')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(document.activeElement).toBe(t.q('ss-panel-back'));
+    document.activeElement?.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+    );
     await t.settle();
     expect(t.q('ss-panel')).toBeNull();
     expect(document.activeElement).toBe(t.q('ss-settings'));
@@ -354,5 +363,82 @@ describe('ServiceStatusComponent', () => {
     const row = (second.nativeElement as HTMLElement).querySelector('[data-testid="ss-row"]');
     expect(row?.getAttribute('data-level')).toBe('online');
     expect(t.api.callCount).toBe(1);
+  });
+
+  function nas(repo: FakeNetAccessRepository): void {
+    repo.seed({
+      kind: 'http_probe',
+      scope: 'lan',
+      label: 'NAS',
+      url: 'http://192.168.0.253/',
+      host: '192.168.0.253',
+    });
+  }
+
+  it('shows no age label for a fresh result, even when it is newer than the last tick', async () => {
+    const fresh = await render({ seed: nas, prepare: (api) => api.respond(HTTP_OK('net-1')) });
+    expect(fresh.q('ss-age')).toBeNull();
+    TestBed.resetTestingModule();
+    document.body.replaceChildren();
+    const ahead = await render({
+      seed: nas,
+      prepare: (api) =>
+        api.respond(fakeProbeResultPayload('net-1', { checkedAt: '2026-10-21T10:00:20.000Z' })),
+    });
+    expect(ahead.q('ss-age')).toBeNull();
+  });
+
+  it('shows the age in attention tone once the result is older than twice the interval', async () => {
+    const t = await render({ seed: nas, prepare: (api) => api.respond(HTTP_OK('net-1')) });
+    t.clock.advance(4 * MIN);
+    await t.settle(4 * MIN);
+    const age = t.q('ss-age');
+    expect(age?.className).toContain('text-attention');
+    expect(age?.textContent).toContain('Donnée ancienne');
+    expect(age?.textContent).toContain('Vérifié il y a 4 min');
+  });
+
+  it('pauses when offline and resumes when back online', async () => {
+    const t = await render({ seed: threeTargets, prepare: threeAnswers });
+    window.dispatchEvent(new Event('offline'));
+    t.clock.advance(10 * MIN);
+    await t.settle(10 * MIN);
+    expect(t.api.callCount).toBe(3);
+    window.dispatchEvent(new Event('online'));
+    await t.settle();
+    expect(t.api.callCount).toBe(6);
+  });
+
+  it('announces at most three changes, then the number of the others', async () => {
+    const t = await render({
+      seed: (repo) => {
+        for (let i = 1; i <= 5; i++) {
+          repo.seed({ kind: 'tcp_probe', label: `S${i}`, host: 'example.com', port: 22 });
+        }
+      },
+      prepare: (api) => {
+        for (let i = 1; i <= 5; i++) api.respond(HTTP_OK(`net-${i}`));
+        for (let i = 1; i <= 5; i++) api.respond(REFUSED(`net-${i}`));
+      },
+    });
+    await t.click(t.q('ss-refresh'));
+    await t.settle(1000);
+    expect(t.text('ss-announce')).toBe(
+      'S1 : Hors ligne. S2 : Hors ligne. S3 : Hors ligne. Et 2 autres changements.',
+    );
+  });
+
+  it('announces nothing while the window is hidden', async () => {
+    const t = await render({
+      seed: nas,
+      prepare: (api) => {
+        api.respond(HTTP_OK('net-1'));
+        api.respond(REFUSED('net-1'));
+      },
+    });
+    setVisibility('hidden');
+    await t.click(t.q('ss-refresh'));
+    await t.settle(1000);
+    expect(t.text('ss-announce')).toBe('');
   });
 });

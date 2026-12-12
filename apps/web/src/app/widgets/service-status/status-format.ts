@@ -42,10 +42,13 @@ export function ageText(
   return { key: 'widgets.serviceStatus.age.date' };
 }
 
-/** Stale from twice the interval, or when the clock went backwards. */
+/** A negative gap up to this size is a tick lagging behind a fresh result, not a clock set back. */
+const CLOCK_TOLERANCE_MS = 60_000;
+
+/** Stale from twice the interval, or when the clock went back by more than a minute. */
 export function isStale(checkedAt: InstantIso, now: InstantIso, intervalMs: number): boolean {
   const ms = durationBetween(checkedAt, now);
-  return ms < 0 || ms >= 2 * intervalMs;
+  return ms < -CLOCK_TOLERANCE_MS || ms >= 2 * intervalMs;
 }
 
 /**

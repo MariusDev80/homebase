@@ -25,6 +25,8 @@ interface Entry {
   /** null: never probed again until resume() or refresh(). */
   delayMs: number | null;
   inFlight: boolean;
+  /** A short retry delay (throttled), shorter than the interval: a new cadence must not lengthen it. */
+  shortRetry: boolean;
 }
 
 const MIN_RETRY_MS = 1000;
@@ -93,7 +95,8 @@ export class StatusPoller {
     if (this.destroyed) return;
     const interval = this.deps.intervalMs();
     for (const entry of this.entries.values()) {
-      if (entry.delayMs !== null) entry.delayMs = interval;
+      if (entry.delayMs === null) continue;
+      entry.delayMs = entry.shortRetry ? Math.min(entry.delayMs, interval) : interval;
     }
     this.schedule();
   }
@@ -112,6 +115,7 @@ export class StatusPoller {
         lastAttemptAt: cached.checkedAt,
         delayMs: this.deps.intervalMs(),
         inFlight: false,
+        shortRetry: false,
       };
     }
     return {
@@ -119,6 +123,7 @@ export class StatusPoller {
       lastAttemptAt: null,
       delayMs: this.deps.intervalMs(),
       inFlight: false,
+      shortRetry: false,
     };
   }
 
@@ -173,6 +178,11 @@ export class StatusPoller {
     this.timer = null;
   }
 
+  /**
+   * Another widget instance, or a refresh, may call `run` for the same target at the same time:
+   * the Rust per-target lock makes the second call wait, then replay the 30 s cache, so the double
+   * call costs no extra network request.
+   */
   private async probe(id: string, entry: Entry): Promise<void> {
     entry.inFlight = true;
     this.publishInFlight();
@@ -188,6 +198,7 @@ export class StatusPoller {
     }
     entry.inFlight = false;
     entry.lastAttemptAt = this.deps.nowIso();
+    entry.shortRetry = false;
     const interval = this.deps.intervalMs();
     if ('result' in outcome) {
       entry.state = { kind: 'result', result: outcome.result };
@@ -203,6 +214,7 @@ export class StatusPoller {
     switch (error.kind) {
       case 'throttled':
         entry.delayMs = Math.max(MIN_RETRY_MS, Math.min(error.retryAfterMs ?? 0, interval));
+        entry.shortRetry = entry.delayMs < interval;
         return;
       case 'not_found':
       case 'wrong_kind':

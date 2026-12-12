@@ -127,7 +127,10 @@ export class ServiceStatusComponent {
   protected readonly rows = computed<readonly StatusRow[]>(() => {
     const targets = this.targets();
     const states = this.poller.states();
-    const now = this.now();
+    // The minute tick only triggers the recomputation; the age is measured against the clock, so
+    // a result received since the last tick is not seen as coming from the future.
+    this.now();
+    const now = this.clock.nowIso();
     const intervalMs = this.interval.minutes() * MINUTE_MS;
     const byId = new Map((targets ?? []).map((target) => [target.id, target]));
     return this.ctx.config().targetIds.map((id) => {

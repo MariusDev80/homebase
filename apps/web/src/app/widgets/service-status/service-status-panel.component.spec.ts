@@ -1,4 +1,10 @@
-import { ApplicationInitStatus, signal } from '@angular/core';
+import {
+  ApplicationInitStatus,
+  EnvironmentInjector,
+  createComponent,
+  createEnvironmentInjector,
+  signal,
+} from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { provideAppI18n } from '../../core/i18n';
@@ -54,6 +60,7 @@ async function render(
   const closed = vi.fn();
   fixture.componentInstance.closed.subscribe(closed);
   const el = fixture.nativeElement as HTMLElement;
+  document.body.appendChild(el);
   const settle = async () => {
     await fixture.whenStable();
     fixture.detectChanges();
@@ -68,6 +75,8 @@ async function render(
 }
 
 describe('ServiceStatusPanelComponent', () => {
+  afterEach(() => document.body.replaceChildren());
+
   it('lists the probe targets by label, without feeds, with their type and the LAN badge', async () => {
     const t = await render([
       target('b', 'Zeta'),
@@ -89,7 +98,8 @@ describe('ServiceStatusPanelComponent', () => {
     t.q<HTMLInputElement>('ss-pick-b')!.click();
     await t.settle();
     expect(t.save).toHaveBeenCalledWith({ targetIds: ['a', 'b'] });
-    expect(t.q('ss-panel-saved')).not.toBeNull();
+    expect(t.q('ss-panel-status')?.textContent).toContain('Enregistré');
+    expect(t.q('ss-panel-status')?.getAttribute('role')).toBe('status');
   });
 
   it('unchecks a target', async () => {
@@ -150,5 +160,65 @@ describe('ServiceStatusPanelComponent', () => {
     t.q('ss-panel')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     t.q<HTMLButtonElement>('ss-panel-back')!.click();
     expect(t.closed).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives the focus to Back when it opens', async () => {
+    const t = await render([target('a', 'Alpha')]);
+    expect(document.activeElement).toBe(t.q('ss-panel-back'));
+  });
+
+  it('keeps the permanent status region while the text changes', async () => {
+    const t = await render([target('a', 'Alpha')]);
+    const region = t.q('ss-panel-status');
+    expect(region?.textContent?.trim()).toBe('');
+    t.q<HTMLInputElement>('ss-pick-a')!.click();
+    await t.settle();
+    expect(t.q('ss-panel-status')).toBe(region);
+  });
+
+  it('ignores a change event beyond the limit of 20', async () => {
+    const targets = Array.from({ length: 21 }, (_, i) => target(`t${i}`, `Target ${i}`));
+    const t = await render(
+      targets,
+      targets.slice(0, 20).map((x) => x.id),
+    );
+    const extra = t.q<HTMLInputElement>('ss-pick-t20')!;
+    extra.checked = true;
+    extra.dispatchEvent(new Event('change'));
+    await t.settle();
+    expect(t.save).not.toHaveBeenCalled();
+    expect(t.config().targetIds).toHaveLength(20);
+  });
+
+  it('uses ids that are unique across two instances', async () => {
+    await render([target('a', 'Alpha')]);
+    const env = createEnvironmentInjector(
+      [
+        {
+          provide: WIDGET_CONTEXT,
+          useValue: {
+            instanceId: 'inst-2',
+            type: 'service-status',
+            config: signal({ targetIds: ['a'] }),
+            size: signal({ w: 3, h: 3 }),
+            permissions: new Set(['network']),
+            updateConfig: () => Promise.resolve(),
+          },
+        },
+      ],
+      TestBed.inject(EnvironmentInjector),
+    );
+    const second = createComponent(ServiceStatusPanelComponent, { environmentInjector: env });
+    second.setInput('targets', [target('a', 'Alpha')]);
+    second.changeDetectorRef.detectChanges();
+    document.body.appendChild(second.location.nativeElement as HTMLElement);
+    const ids = Array.from(document.body.querySelectorAll('[id]')).map((node) => node.id);
+    expect(ids.length).toBeGreaterThan(3);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const section of Array.from(document.body.querySelectorAll('section'))) {
+      const title = section.getAttribute('aria-labelledby');
+      expect(section.querySelector(`#${title}`)).not.toBeNull();
+    }
+    second.destroy();
   });
 });
