@@ -18,3 +18,6 @@ Vérifiée le 2026-10-20 sur le PC de Marius (Windows 11 Pro 10.0.26200).
 2. Rust via `rustup` (toolchain stable MSVC par défaut).
 3. Node.js LTS (≥ 24).
 4. WebView2 : déjà présent sur Windows 11 ; sinon runtime Evergreen.
+
+## Bundle initial (build / CI)
+`npm run web:check-bundle` (après `npm run web:build`) compare le total initial brut (JS + CSS, comme la ligne « Initial total » d'Angular) à la référence `apps/web/bundle-baseline.json` : échec au-delà de ±2 kB. Après un changement délibéré (ajout ou réduction), relancer le build puis `npm run web:bundle-baseline` et commiter la nouvelle référence.
