@@ -1,7 +1,9 @@
 @if (panelOpen()) {
   <app-rss-panel
     [targets]="targets()"
+    [targetsState]="targetsState()"
     [snapshots]="snapshotMap()"
+    (retryTargets)="retryTargets()"
     (closed)="closePanel()"
     (filterSaved)="onFilterSaved($event)"
   />
@@ -80,7 +82,13 @@
       <div class="empty-state" data-testid="rss-all-missing">
         <i class="pi pi-megaphone" aria-hidden="true"></i>
         <p>{{ 'widgets.rss.missingAll' | transloco }}</p>
-        <button type="button" class="btn" data-testid="rss-choose" (click)="openPanel('settings')">
+        <button
+          type="button"
+          class="btn"
+          data-testid="rss-choose"
+          data-focus-key="choose-missing"
+          (click)="openPanel('choose-missing')"
+        >
           {{ 'widgets.rss.chooseSources' | transloco }}
         </button>
       </div>
@@ -158,7 +166,9 @@
               <button
                 type="button"
                 class="btn btn-invisible btn-compact"
-                (click)="openPanel('settings')"
+                data-testid="rss-choose-banner"
+                data-focus-key="choose-banner"
+                (click)="openPanel('choose-banner')"
               >
                 {{ 'widgets.rss.chooseSources' | transloco }}
               </button>
@@ -174,7 +184,8 @@
               type="button"
               class="btn"
               data-testid="rss-edit-filter"
-              (click)="openPanel('settings')"
+              data-focus-key="edit-filter"
+              (click)="openPanel('edit-filter')"
             >
               {{ 'widgets.rss.editFilter' | transloco }}
             </button>

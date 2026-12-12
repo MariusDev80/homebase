@@ -31,6 +31,9 @@ interface SourceRow {
 
 type SaveStatus = 'idle' | 'saving' | 'saved';
 
+/** State of the list of authorized feeds: unknown (`loading`, `error`) or read (`ok`). */
+export type TargetsState = 'loading' | 'ok' | 'error';
+
 const ERROR_KEYS: Readonly<Record<FilterLinesError, string>> = {
   too_many: 'widgets.rss.filter.errors.tooMany',
   too_long: 'widgets.rss.filter.errors.tooLong',
@@ -48,6 +51,9 @@ const ERROR_KEYS: Readonly<Record<FilterLinesError, string>> = {
 export class RssPanelComponent {
   /** `feed` targets of `list()`, in order. */
   readonly targets = input.required<readonly NetTarget[]>();
+  /** While the list is unknown, nothing is labelled "removed" and "no feed" is not claimed. */
+  readonly targetsState = input<TargetsState>('ok');
+  readonly retryTargets = output<void>();
   /** Last snapshot known per source (current filter). */
   readonly snapshots = input.required<ReadonlyMap<string, FeedSnapshot>>();
   readonly closed = output<void>();
@@ -62,6 +68,8 @@ export class RssPanelComponent {
   protected readonly authorsId = `rss-filter-authors-${this.ctx.instanceId}`;
   protected readonly titleId = `rss-filter-title-${this.ctx.instanceId}`;
   protected readonly hintId = `rss-filter-hint-${this.ctx.instanceId}`;
+  protected readonly authorsErrorId = `rss-filter-authors-error-${this.ctx.instanceId}`;
+  protected readonly titleErrorId = `rss-filter-title-error-${this.ctx.instanceId}`;
 
   protected readonly saveStatus = signal<SaveStatus>('idle');
   protected readonly saveError = signal(false);
@@ -82,6 +90,9 @@ export class RssPanelComponent {
   protected readonly maxReached = computed(() => this.selected().length >= RSS_MAX_SOURCES);
 
   protected readonly rows = computed<readonly SourceRow[]>(() => {
+    if (this.targetsState() !== 'ok') {
+      return [];
+    }
     const selected = new Set(this.selected());
     const full = this.maxReached();
     const known = new Set(this.targets().map((target) => target.id));
@@ -103,6 +114,9 @@ export class RssPanelComponent {
 
   /** Sources that can have a filter: selected and still authorized. */
   protected readonly filterTargets = computed(() => {
+    if (this.targetsState() !== 'ok') {
+      return [];
+    }
     const selected = new Set(this.selected());
     return this.targets().filter((target) => selected.has(target.id));
   });
@@ -179,7 +193,8 @@ export class RssPanelComponent {
       await this.ctx.updateConfig({ ...this.ctx.config(), targetIds });
       this.saveStatus.set('saved');
     } catch {
-      input.checked = !input.checked;
+      // Back to what the configuration says, not to a guess about the previous click.
+      input.checked = this.ctx.config().targetIds.includes(id);
       this.saveStatus.set('idle');
       this.saveError.set(true);
     }

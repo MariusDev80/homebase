@@ -126,13 +126,22 @@ describe('RssComponent', () => {
     document.body.replaceChildren();
   });
 
-  it('1. shows the empty state without a source and calls nothing', async () => {
-    const t = await render({ ids: [] });
+  it('1. shows the empty state, calls no feed, and lists the feed targets once the panel opens', async () => {
+    const t = await render({
+      ids: [],
+      known: [A],
+      prepare: (_api, repo) =>
+        repo.seed({ kind: 'http_probe', label: 'NAS', host: '192.168.0.253' }),
+    });
     expect(t.q('rss-empty')).not.toBeNull();
     expect(t.api.callCount).toBe(0);
     expect(t.repo.calls).toHaveLength(0);
     await t.click(t.q('rss-choose'));
     expect(t.q('rss-panel')?.getAttribute('role')).toBe('group');
+    expect(t.all('rss-source-checkbox')).toHaveLength(1);
+    expect(t.el.textContent).toContain('Source 1');
+    expect(t.el.textContent).not.toContain('NAS');
+    expect(t.api.callCount).toBe(0);
   });
 
   it('2. reads the history, then fetches, and shows the articles', async () => {
@@ -398,28 +407,35 @@ describe('RssComponent', () => {
     expect(large.q('rss-excerpt')).not.toBeNull();
   });
 
-  it('15. ignores a response after the sources changed, and calls nothing after destruction', async () => {
+  it('15. ignores responses of a previous configuration and calls nothing after destruction', async () => {
     const t = await render({
       ids: [A, B],
-      known: [A, B],
       prepare: (api) => {
         api.respondItems(snap(A, []));
         api.respondItems(snap(B, []));
-        api.respondItems(snap(B, []));
       },
     });
-    // A and B fetches are pending; switch to B only.
-    t.config.set({ targetIds: [B] });
+    // A and B fetches are pending (sequence 1); keep both sources, reorder them (sequence 2).
+    t.config.set({ targetIds: [B, A] });
     t.fixture.detectChanges();
     await t.settle();
-    // Oldest pending: A's fetch, from the previous configuration.
-    t.api.resolveNext(snap(A, [art(1, { title: 'Stale' })]));
+    expect(t.api.fetchCalls).toHaveLength(4);
+    // Pending, oldest first: A1, B1 (previous configuration), then B2, A2.
+    t.api.resolveNext(snap(A, [art(1, { title: 'Stale A' })]));
+    t.api.resolveNext(snap(B, [art(2, { title: 'Stale B' })]));
     await t.settle();
-    expect(titles(t)).not.toContain('Stale');
-    const calls = t.api.fetchCalls.length;
+    expect(titles(t)).toEqual([]);
+    await t.elapse(31 * MIN);
+    expect(t.api.fetchCalls).toHaveLength(4);
+    t.api.resolveNext(snap(B, [art(2, { title: 'Fresh B' })]));
+    t.api.resolveNext(snap(A, [art(1, { title: 'Fresh A' })]));
+    await t.settle();
+    expect(titles(t).sort()).toEqual(['Fresh A', 'Fresh B']);
+    await t.elapse(30 * MIN + 5_000);
+    expect(t.api.fetchCalls).toHaveLength(6);
     t.fixture.destroy();
     await t.elapse(7 * 3_600_000);
-    expect(t.api.fetchCalls).toHaveLength(calls);
+    expect(t.api.fetchCalls).toHaveLength(6);
   });
 
   it('16. an active filter with no article shows emptyFiltered and the filter icon', async () => {
@@ -485,5 +501,174 @@ describe('RssComponent', () => {
     await t.click(t.q('rss-back'));
     await t.settle();
     expect(titles(t)).toEqual(['Filtered']);
+  });
+
+  it('20. the panel never claims removed sources or no feed when list() fails, and can retry', async () => {
+    let fail = true;
+    const t = await render({
+      ids: [A],
+      prepare: (api, repo) => {
+        const list = repo.list.bind(repo);
+        repo.list = () => (fail ? Promise.reject(new Error('list')) : list());
+        api.respondItems(snap(A, []));
+        api.respondFetch(snap(A, [art(1, { title: 'Still shown' })]));
+      },
+    });
+    // No source is deduced missing while the list is unknown.
+    expect(t.api.fetchCalls).toHaveLength(1);
+    expect(titles(t)).toEqual(['Still shown']);
+    await t.click(t.q('rss-settings'));
+    expect(t.q('rss-targets-error')?.textContent).toContain(
+      'Impossible de lire la liste des flux.',
+    );
+    expect(t.el.textContent).not.toContain('Source retirée');
+    expect(t.q('rss-no-feeds')).toBeNull();
+    fail = false;
+    await t.click(t.q('rss-targets-retry'));
+    expect(t.q('rss-targets-error')).toBeNull();
+    expect(t.all('rss-source-checkbox')).toHaveLength(1);
+  });
+
+  it('21. a failed refresh keeps a filtered, empty source: emptyFiltered, filter icon and banner', async () => {
+    const t = await render({
+      prepare: (api) => {
+        api.respondItems(snap(A, []));
+        api.respondFetch(snap(A, [], { filter: { authors: ['Hypixel Team'], titleContains: [] } }));
+        api.failFetch({ kind: 'network' });
+      },
+    });
+    expect(t.q('rss-empty-filtered')).not.toBeNull();
+    await t.click(t.q('rss-refresh'));
+    expect(t.q('rss-empty-filtered')).not.toBeNull();
+    expect(t.q('rss-filter-icon')).not.toBeNull();
+    expect(t.text('rss-banner')).toContain('Connexion impossible.');
+  });
+
+  it('22. a fetch started before a saved filter is not displayed but still reschedules', async () => {
+    const t = await render({
+      prepare: (api) => {
+        api.respondItems(snap(A, [art(1, { title: 'Before' })]));
+        // The first fetch stays pending.
+        api.respondFilter({ authors: ['Hypixel Team'], titleContains: [] });
+        api.respondItems(snap(A, [art(1, { title: 'Filtered' })]));
+      },
+    });
+    await t.click(t.q('rss-settings'));
+    await t.click(t.q('rss-filter-edit'));
+    const field = t.q<HTMLTextAreaElement>('rss-filter-authors');
+    if (!field) throw new Error('editor not open');
+    field.value = 'Hypixel Team';
+    field.dispatchEvent(new Event('input'));
+    await t.settle();
+    await t.click(t.q('rss-filter-save'));
+    await t.click(t.q('rss-back'));
+    expect(titles(t)).toEqual(['Filtered']);
+    t.api.resolveNext(snap(A, [art(1, { title: 'Unfiltered' }), art(2, { title: 'Other' })]));
+    await t.settle();
+    expect(titles(t)).toEqual(['Filtered']);
+    await t.elapse(30 * MIN + 5_000);
+    expect(t.api.fetchCalls).toHaveLength(2);
+  });
+
+  it('23. focus returns to the button that opened the panel', async () => {
+    const missing = await render({ ids: [A], known: [] });
+    await missing.click(missing.q('rss-choose'));
+    await missing.click(missing.q('rss-back'));
+    await missing.settle();
+    expect(document.activeElement).toBe(missing.q('rss-choose'));
+
+    const filtered = await render({
+      prepare: (api) => {
+        api.respondItems(snap(A, []));
+        api.respondFetch(snap(A, [], { filter: { authors: ['x'], titleContains: [] } }));
+      },
+    });
+    await filtered.click(filtered.q('rss-edit-filter'));
+    await filtered.click(filtered.q('rss-back'));
+    await filtered.settle();
+    expect(document.activeElement).toBe(filtered.q('rss-edit-filter'));
+  });
+
+  it.each(['focus', 'visibilitychange'])(
+    '24. %s rereads the interval and relaunches only the sources that are due',
+    async (eventName) => {
+      const t = await render({
+        ids: [A, B],
+        prepare: (api) => {
+          api.respondItems(snap(A, []));
+          api.respondItems(snap(B, [art(2)]));
+          api.respondFetch(snap(A, [art(1)]));
+          api.failFetch({ kind: 'throttled', retryAfterMs: 2 * 3_600_000 });
+        },
+      });
+      const settingsReads = () => t.repo.calls.filter((c) => c.method === 'getSettings').length;
+      expect(settingsReads()).toBe(1);
+      expect(t.api.fetchCalls).toHaveLength(2);
+      // Time passes without the timers running (sleep): A is due, B is not.
+      t.clock.advance(31 * MIN);
+      const target = eventName === 'focus' ? window : document;
+      target.dispatchEvent(new Event(eventName));
+      await t.settle();
+      expect(settingsReads()).toBe(2);
+      expect(t.api.fetchCalls).toHaveLength(3);
+      expect(t.api.fetchCalls[2]).toEqual({ targetId: A, force: false });
+    },
+  );
+
+  it('25. shows errorsMany when no source loads, and missingMany for several removed sources', async () => {
+    const C = uuid(3);
+    const many = await render({
+      ids: [A, B],
+      prepare: (api) => {
+        api.respondItems(snap(A, []));
+        api.respondItems(snap(B, []));
+        api.failFetch({ kind: 'network' });
+        api.failFetch({ kind: 'dns' });
+      },
+    });
+    expect(many.text('rss-error-message')).toBe("Aucun flux n'a pu être chargé.");
+
+    const gone = await render({
+      ids: [A, B, C],
+      prepare: (api) => {
+        api.respondItems(snap(A, []));
+        api.respondItems(snap(B, []));
+        api.respondItems(snap(C, [art(3)]));
+        api.failFetch({ kind: 'not_found' });
+        api.failFetch({ kind: 'wrong_kind' });
+        api.respondFetch(snap(C, [art(3)]));
+      },
+    });
+    expect(gone.text('rss-missing')).toContain('2 sources de ce widget ont été retirées');
+  });
+
+  it('26. upToDate is cleared by the next refresh and by a fresh response', async () => {
+    const t = await render({
+      prepare: (api) => {
+        api.respondItems(snap(A, [art(1)]));
+        api.respondFetch(snap(A, [art(1)]));
+        api.respondFetch(snap(A, [art(1)], { fromCache: true }));
+      },
+    });
+    await t.click(t.q('rss-refresh'));
+    expect(t.q('rss-up-to-date')).not.toBeNull();
+    await t.click(t.q('rss-refresh'));
+    expect(t.q('rss-up-to-date')).toBeNull();
+    expect(t.q('rss-refreshing')).not.toBeNull();
+    t.api.resolveNext(snap(A, [art(1)]));
+    await t.settle();
+    expect(t.q('rss-up-to-date')).toBeNull();
+    expect(t.q('rss-age')).not.toBeNull();
+  });
+
+  it('27. shows the full retry time (HH:MM, user time zone)', async () => {
+    const t = await render({
+      prepare: (api) => {
+        api.respondItems(snap(A, [art(1)]));
+        api.failFetch({ kind: 'throttled', retryAfterMs: 120_000 });
+      },
+    });
+    // 10:30 UTC + 2 min = 11:32 in Paris.
+    expect(t.text('rss-banner')).toContain('Nouvel essai vers 11:32.');
   });
 });

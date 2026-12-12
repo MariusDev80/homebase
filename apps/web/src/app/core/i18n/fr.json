@@ -212,6 +212,7 @@
       "sourcesLegend": "Flux affichés",
       "sourcesHint": "10 flux au plus, fusionnés du plus récent au plus ancien.",
       "maxSources": "10 flux au plus : décochez-en un pour en choisir un autre.",
+      "targetsError": "Impossible de lire la liste des flux.",
       "noFeeds": "Aucun flux autorisé pour l'instant.",
       "manageSources": "Ajouter ou modifier des flux dans Réglages › Accès réseau",
       "removedSource": "Source retirée",

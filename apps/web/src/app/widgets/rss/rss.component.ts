@@ -29,6 +29,7 @@ import type { SourceIssue } from './rss-messages';
 import { nextDelayMs } from './rss-schedule';
 import type { FetchOutcome } from './rss-schedule';
 import { RssPanelComponent } from './rss-panel.component';
+import type { TargetsState } from './rss-panel.component';
 import type { RssConfig } from './rss.config';
 
 const DEFAULT_INTERVAL_MINUTES = 30;
@@ -55,7 +56,8 @@ interface IssueLine {
   readonly checkSource: boolean;
 }
 
-type OpenerKey = 'settings' | 'choose';
+/** `data-focus-key` of the button that opened the panel (focus returns to it, else to settings). */
+type OpenerKey = 'settings' | 'choose' | 'choose-missing' | 'choose-banner' | 'edit-filter';
 
 const sameIds = (a: readonly string[], b: readonly string[]): boolean =>
   a.length === b.length && a.every((id, index) => id === b[index]);
@@ -89,6 +91,8 @@ export class RssComponent {
 
   protected readonly sources = signal<ReadonlyMap<string, SourceState>>(new Map());
   protected readonly targets = signal<readonly NetTarget[]>([]);
+  /** State of the last `list()`: while it is not `ok`, no source is deduced `missing`. */
+  protected readonly targetsState = signal<TargetsState>('loading');
   protected readonly intervalMinutes = signal(DEFAULT_INTERVAL_MINUTES);
   protected readonly refreshing = signal(false);
   protected readonly upToDate = signal(false);
@@ -112,6 +116,7 @@ export class RssComponent {
 
   protected readonly showSource = computed(() => this.presentIds().length > 1);
 
+  // Note: texts translated inside `computed` do not follow a language change (French only for now).
   protected readonly rows = computed<readonly RssRow[]>(() => {
     const states = this.sources();
     const targets = this.targets();
@@ -251,6 +256,8 @@ export class RssComponent {
   private dueAt = new Map<string, InstantIso>();
   private inflight = new Set<string>();
   private sequence = 0;
+  /** Bumped when a filter is saved: a fetch started before it describes the previous filter. */
+  private epochs = new Map<string, number>();
   private destroyed = false;
   private opener: OpenerKey = 'settings';
 
@@ -269,6 +276,28 @@ export class RssComponent {
   protected openPanel(opener: OpenerKey): void {
     this.opener = opener;
     this.panelOpen.set(true);
+    // A new widget has no source, so `load()` never read the list: the panel needs it (read only).
+    void this.refreshTargets();
+  }
+
+  protected async retryTargets(): Promise<void> {
+    this.targetsState.set('loading');
+    await this.refreshTargets();
+  }
+
+  private async refreshTargets(): Promise<void> {
+    try {
+      const list = await this.netAccess.list();
+      if (this.destroyed) {
+        return;
+      }
+      this.targets.set(list.filter((target) => target.kind === 'feed'));
+      this.targetsState.set('ok');
+    } catch {
+      if (!this.destroyed) {
+        this.targetsState.set('error');
+      }
+    }
   }
 
   protected closePanel(): void {
@@ -310,6 +339,7 @@ export class RssComponent {
   /** The service dropped its cache when the filter changed: read the filtered history again. */
   protected async onFilterSaved(id: string): Promise<void> {
     const sequence = this.sequence;
+    this.epochs.set(id, this.epochOf(id) + 1);
     let history: FeedSnapshot;
     try {
       history = await this.feeds.items(this.ctx, id);
@@ -404,6 +434,10 @@ export class RssComponent {
 
   // Loading ---------------------------------------------------------------------------------
 
+  private epochOf(id: string): number {
+    return this.epochs.get(id) ?? 0;
+  }
+
   private isStale(sequence: number): boolean {
     return this.destroyed || sequence !== this.sequence;
   }
@@ -420,11 +454,18 @@ export class RssComponent {
   private async load(): Promise<void> {
     const sequence = ++this.sequence;
     this.stopAll();
-    this.sources.set(new Map());
+    const ids = this.targetIds();
+    // Sources that stay configured keep their articles while the new configuration loads.
+    const kept = new Map<string, SourceState>();
+    for (const [id, state] of this.sources()) {
+      if (ids.includes(id)) {
+        kept.set(id, state);
+      }
+    }
+    this.sources.set(kept);
     this.upToDate.set(false);
     this.refreshing.set(false);
     this.linkError.set(false);
-    const ids = this.targetIds();
     if (ids.length === 0) {
       return;
     }
@@ -444,11 +485,23 @@ export class RssComponent {
     if (list.status === 'fulfilled') {
       const feedTargets = list.value.filter((target) => target.kind === 'feed');
       this.targets.set(feedTargets);
+      this.targetsState.set('ok');
       known = new Set(feedTargets.map((target) => target.id));
+    } else {
+      // The list is unknown: no source is deduced missing (spec §6.2).
+      this.targetsState.set('error');
     }
     const initial = new Map<string, SourceState>();
     for (const id of ids) {
-      initial.set(id, known !== null && !known.has(id) ? { kind: 'missing' } : loadingState(null));
+      const previous = kept.get(id);
+      initial.set(
+        id,
+        known !== null && !known.has(id)
+          ? { kind: 'missing' }
+          : previous !== undefined && previous.kind !== 'missing'
+            ? previous
+            : loadingState(null),
+      );
     }
     this.sources.set(initial);
     for (const id of ids) {
@@ -462,6 +515,8 @@ export class RssComponent {
     const cached = this.feeds.cached(this.ctx, id);
     if (cached !== null) {
       this.setState(id, { kind: 'ok', snapshot: cached, issue: null });
+    } else if (this.hasSnapshot(this.sources().get(id))) {
+      // Kept from the previous configuration: no history read needed.
     } else {
       try {
         const history = await this.feeds.items(this.ctx, id);
@@ -476,6 +531,10 @@ export class RssComponent {
       }
     }
     await this.fetchSource(id, sequence, false);
+  }
+
+  private hasSnapshot(state: SourceState | undefined): boolean {
+    return (state?.kind === 'ok' || state?.kind === 'loading') && state.snapshot !== null;
   }
 
   private setState(id: string, state: SourceState): void {
@@ -494,12 +553,17 @@ export class RssComponent {
     this.dueAt.delete(id);
     this.inflight.add(id);
     this.refreshing.set(true);
+    const epoch = this.epochOf(id);
     try {
       const snapshot = await this.feeds.fetch(this.ctx, id, { force });
       if (this.isStale(sequence)) {
         return 'skipped';
       }
-      this.setState(id, { kind: 'ok', snapshot, issue: null });
+      // A filter saved meanwhile: this answer carries the previous filter, so it is not displayed
+      // (the history was read again), but the source is still rescheduled.
+      if (epoch === this.epochOf(id)) {
+        this.setState(id, { kind: 'ok', snapshot, issue: null });
+      }
       if (snapshot.fromCache) {
         this.schedule(id, sequence, { kind: 'cached', fetchedAt: snapshot.fetchedAt });
         return 'cached';
@@ -511,7 +575,7 @@ export class RssComponent {
       if (this.isStale(sequence)) {
         return 'skipped';
       }
-      await this.onFailure(id, sequence, toFeedError(error));
+      await this.onFailure(id, sequence, toFeedError(error), epoch === this.epochOf(id));
       return 'failed';
     } finally {
       if (!this.isStale(sequence)) {
@@ -521,7 +585,20 @@ export class RssComponent {
     }
   }
 
-  private async onFailure(id: string, sequence: number, error: FeedError): Promise<void> {
+  private async onFailure(
+    id: string,
+    sequence: number,
+    error: FeedError,
+    display: boolean,
+  ): Promise<void> {
+    if (!display) {
+      if (error.kind === 'not_found' || error.kind === 'wrong_kind') {
+        this.setState(id, { kind: 'missing' });
+      } else if (error.kind !== 'unavailable') {
+        this.schedule(id, sequence, { kind: 'failed', retryAfterMs: error.retryAfterMs });
+      }
+      return;
+    }
     const previous = this.sources().get(id);
     const known =
       previous?.kind === 'ok' || previous?.kind === 'loading' ? previous.snapshot : null;
@@ -541,7 +618,8 @@ export class RssComponent {
         return;
       }
     }
-    if (snapshot !== null && snapshot.items.length > 0) {
+    // A filtered-out source keeps its state (empty list + filter icon) when a refresh fails.
+    if (snapshot !== null && (snapshot.items.length > 0 || snapshot.filter !== null)) {
       this.setState(id, { kind: 'ok', snapshot, issue });
     } else {
       this.setState(id, { kind: 'error', issue });

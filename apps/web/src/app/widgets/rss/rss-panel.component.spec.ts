@@ -298,4 +298,39 @@ describe('RssPanelComponent', () => {
     await t.settle();
     expect(t.closed).toHaveBeenCalledTimes(1);
   });
+
+  it('links the field errors to their textarea with aria-describedby (with the hint)', async () => {
+    const t = await render({ selected: [uuid(1)], snapshots: withFilter(uuid(1), null) });
+    await t.openEditor();
+    await t.type('rss-filter-title', Array.from({ length: 11 }, (_, i) => `m${i}`).join('\n'));
+    await t.click(t.q('rss-filter-save'));
+    const field = t.q('rss-filter-title');
+    const error = t.q('rss-filter-title-error');
+    const described = (field?.getAttribute('aria-describedby') ?? '').split(' ');
+    expect(error?.id).toBeTruthy();
+    expect(described).toContain(error?.id);
+    expect(described).toHaveLength(2);
+  });
+
+  it('puts an unchecked box back to checked when unchecking fails to save', async () => {
+    const t = await render({
+      selected: [uuid(1)],
+      updateConfig: () => Promise.reject(new Error('disk')),
+    });
+    await t.click(t.boxes()[0]);
+    expect(t.boxes()[0].checked).toBe(true);
+  });
+
+  it('shows an error with a retry, never "removed" or "no feed", while the list is unknown', async () => {
+    const t = await render({ targets: [], selected: [uuid(9)] });
+    t.fixture.componentRef.setInput('targetsState', 'error');
+    t.fixture.detectChanges();
+    expect(t.q('rss-targets-error')).not.toBeNull();
+    expect(t.q('rss-no-feeds')).toBeNull();
+    expect(t.el.textContent).not.toContain('Source retirée');
+    const retry = vi.fn();
+    t.fixture.componentInstance.retryTargets.subscribe(retry);
+    await t.click(t.q('rss-targets-retry'));
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
 });

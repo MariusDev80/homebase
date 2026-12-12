@@ -20,7 +20,24 @@
   <fieldset class="m-0 flex flex-col gap-1 border-0 p-0">
     <legend class="p-0 font-semibold">{{ 'widgets.rss.sourcesLegend' | transloco }}</legend>
     <p class="m-0 text-xs text-fg-muted">{{ 'widgets.rss.sourcesHint' | transloco }}</p>
-    @if (rows().length === 0) {
+    @if (targetsState() === 'loading') {
+      <p class="m-0 text-fg-muted" role="status" data-testid="rss-targets-loading">
+        {{ 'widgets.rss.loading' | transloco }}
+      </p>
+    } @else if (targetsState() === 'error') {
+      <div class="flash flash-danger" role="alert" data-testid="rss-targets-error">
+        <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
+        <span>{{ 'widgets.rss.targetsError' | transloco }}</span>
+        <button
+          type="button"
+          class="btn btn-compact"
+          data-testid="rss-targets-retry"
+          (click)="retryTargets.emit()"
+        >
+          {{ 'widgets.rss.retry' | transloco }}
+        </button>
+      </div>
+    } @else if (rows().length === 0) {
       <p class="m-0 text-fg-muted" data-testid="rss-no-feeds">
         {{ 'widgets.rss.noFeeds' | transloco }}
       </p>
@@ -105,14 +122,20 @@
               data-testid="rss-filter-authors"
               [id]="authorsId"
               [placeholder]="'widgets.rss.filter.example' | transloco"
-              [attr.aria-describedby]="hintId"
+              [attr.aria-describedby]="
+                authorsError() !== null ? authorsErrorId + ' ' + hintId : hintId
+              "
               [attr.aria-invalid]="authorsError() !== null"
               [value]="authorsText()"
               (input)="onAuthors($event)"
             ></textarea>
           </label>
           @if (authorsError(); as error) {
-            <p class="m-0 text-xs text-danger" data-testid="rss-filter-authors-error">
+            <p
+              class="m-0 text-xs text-danger"
+              data-testid="rss-filter-authors-error"
+              [id]="authorsErrorId"
+            >
               {{ errorKey(error) | transloco }}
             </p>
           }
@@ -123,14 +146,18 @@
               rows="3"
               data-testid="rss-filter-title"
               [id]="titleId"
-              [attr.aria-describedby]="hintId"
+              [attr.aria-describedby]="titleError() !== null ? titleErrorId + ' ' + hintId : hintId"
               [attr.aria-invalid]="titleError() !== null"
               [value]="titleText()"
               (input)="onTitle($event)"
             ></textarea>
           </label>
           @if (titleError(); as error) {
-            <p class="m-0 text-xs text-danger" data-testid="rss-filter-title-error">
+            <p
+              class="m-0 text-xs text-danger"
+              data-testid="rss-filter-title-error"
+              [id]="titleErrorId"
+            >
               {{ errorKey(error) | transloco }}
             </p>
           }
