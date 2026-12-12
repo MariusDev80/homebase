@@ -401,7 +401,7 @@ Rapport attendu à chaque lot : fichiers, résultats des commandes, S1/S2 confir
 
 ---
 
-## 15. Amendements proposés (à appliquer par le coordinateur)
+## 15. Amendements proposés (appliqués par le coordinateur le 2026-12-12)
 - **`docs/ROADMAP.md`, phase 3** : cocher la partie RSS de « (O) Mini-specs… » en citant `docs/specs/rss-widget.md` ; remplacer « (S) Widget RSS » par trois lignes `(S) Lot RW1 : logique pure et config du widget RSS`, `(S) Lot RW2 : composant RSS (états, rafraîchissement, liens)`, `(S) Lot RW3 : panneau RSS (sources, filtre) et aide Réglages`.
 - **`docs/PLAN.md` §5 « RSS »** : ajouter « Widget : 1 à 10 flux consentis par instance, fusionnés (50 articles), filtre édité dans le panneau du widget (partagé par source), articles ouverts dans le navigateur par `UrlOpener`, sans état lu/non lu en v1 (`docs/specs/rss-widget.md`). »
 - **`docs/specs/http-client.md`** : §9.7 « Pas d'état lu/non lu (mini-spec RSS) » → « … (tranché : rss-widget W9) » ; §18 R12 et R17 : renvoyer à rss-widget W3 et §7.3 ; L37 : renvoyer à rss-widget W10 ; §15.6 : noter que les clés `feeds.errors.*` (dont `blocked`, `throttled`) ont été livrées en OH3 ; §13 « Bundle front » : la garde `check-initial-bundle` interdit aussi `feed_fetch` (rss-widget RW2).

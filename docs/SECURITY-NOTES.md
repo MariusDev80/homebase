@@ -67,5 +67,10 @@ Le front n'a **aucune** permission `sql:*` : il lit et écrit les données par d
   modifier un filtre, choisir l'intervalle dans la liste, déclencher des requêtes bornées vers
   des cibles consenties) ; cibles restaurées depuis une archive choisie par Marius (revalidées
   à la lecture).
+- Widget RSS (spec rss-widget) : texte par interpolation seulement ; articles ouverts par
+  `UrlOpener` (liens filtrés par Rust, revalidés au front, plugin opener limité à http(s)), jamais
+  par une navigation de la WebView ; la config du widget ne contient que des identifiants de cibles.
+  Widget Statut (spec service-status-widget) : lit seulement `NET_ACCESS_REPOSITORY.list()`, sonde
+  par `ProbeService` ; MOTD et réponses en texte par interpolation.
 - Jetons (phase 6) : gestionnaire d'identifiants Windows, côté Rust, attachés seulement à un
   Endpoint fixe sans redirection, jamais relisibles par le front.

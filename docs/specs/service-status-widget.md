@@ -387,7 +387,7 @@ Commandes de chaque lot : `npm run format:check`, `npm run lint`, `npm run test`
 
 ---
 
-## 12. Amendements proposés (à appliquer par le coordinateur après validation)
+## 12. Amendements proposés (appliqués par le coordinateur le 2026-12-12 ; §12.1 appliqué au lot SW3)
 
 ### 12.1 `docs/DESIGN.md` §3, puce « Badges et compteurs »
 Remplacer « Pastilles d'état (point de 8 px) pour les statuts de services. » par : « Statuts de services *(amendement, spec service-status-widget)* : icône PrimeIcons de forme distincte par état (`pi-check-circle` en ligne, `pi-exclamation-triangle` dégradé, `pi-times-circle` hors ligne, `pi-question-circle` inconnu), colorée par `text-success` / `text-attention` / `text-danger` / `text-fg-muted`, toujours doublée d'un texte (visible ou `sr-only`) : la couleur seule ne porte jamais l'état. »
