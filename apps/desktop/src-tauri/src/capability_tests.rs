@@ -844,6 +844,7 @@ fn app_launcher_sql_stays_in_apps_module() {
         let path = file.to_string_lossy().replace('\\', "/");
         if path.ends_with("capability_tests.rs")
             || path.contains("/src/apps/")
+            || path.ends_with("/src/backup/validate.rs")
             || path.ends_with("_tests.rs")
         {
             continue;
@@ -930,28 +931,17 @@ fn app_launcher_commands_add_exactly_six_permissions() {
 #[test]
 fn app_launcher_commands_take_no_path() {
     let production = include_str!("apps/mod.rs");
+    // Substrings, so that `exe_path` or `program_dir` do not slip through.
     let forbidden = [
-        "path",
-        "file",
-        "exe",
-        "program",
-        "args",
-        "arguments",
-        "cwd",
-        "dir",
-        "command",
-        "url",
-        "icon",
-        "mac",
-        "token",
-        "key",
+        "path", "file", "exe", "program", "dir", "arg", "cwd", "command", "url", "icon", "mac",
+        "token", "key",
     ];
     let mut commands = 0;
     for chunk in production.split("#[tauri::command").skip(1) {
         commands += 1;
         for name in parameter_names(chunk) {
             assert!(
-                !forbidden.contains(&name.as_str()),
+                !forbidden.iter().any(|word| name.contains(word)),
                 "an app launcher command takes `{name}`"
             );
         }
@@ -1009,6 +999,9 @@ fn launcher_passes_no_argument() {
         "raw_arg",
         ".env(",
         ".envs(",
+        ".stdin(",
+        ".stdout(",
+        ".stderr(",
         "cmd",
         "powershell",
     ] {

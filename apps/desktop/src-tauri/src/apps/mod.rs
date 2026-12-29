@@ -120,7 +120,7 @@ impl AppLauncherState {
 pub(crate) struct Env<'a> {
     ctx: &'a DataCtx,
     gate: &'a ConsentGate,
-    window: &'a dyn WindowState,
+    window: Arc<dyn WindowState>,
     prompt: Arc<dyn ConsentPrompt>,
     picker: Arc<dyn AppPicker>,
     inspector: Arc<dyn FileInspector>,
@@ -340,7 +340,7 @@ async fn request(
     if store::count(env.ctx).await? >= MAX_APPS {
         return Err(AppLauncherError::LimitReached);
     }
-    let session = env.gate.begin(env.ctx.clock.as_ref(), env.window)?;
+    let session = env.gate.begin(env.ctx.clock.as_ref(), &*env.window)?;
     let picker = env.picker.clone();
     let Some(picked) = blocking(move || picker.pick()).await.flatten() else {
         session.record_refusal();
@@ -415,7 +415,7 @@ async fn reconfirm(
         }
         Checked::Missing | Checked::Invalid(_) => return Err(AppLauncherError::Missing),
     };
-    let session = env.gate.begin(env.ctx.clock.as_ref(), env.window)?;
+    let session = env.gate.begin(env.ctx.clock.as_ref(), &*env.window)?;
     if !ask(env, title, body).await {
         session.record_refusal();
         return Err(AppLauncherError::Declined);
@@ -451,6 +451,13 @@ async fn reconfirm(
 async fn rename(env: &Env<'_>, id: &str, label: &str) -> Result<AppLauncherDto, AppLauncherError> {
     env.ctx.ensure_writable()?;
     let label = validate::trimmed_text(label, MAX_LABEL_CHARS, "label")?;
+    // Same lists as the path policy: no control nor bidirectional formatting character.
+    if label
+        .chars()
+        .any(|c| path_policy::is_control(c) || path_policy::is_bidi(c))
+    {
+        return Err(AppLauncherError::invalid("label"));
+    }
     let row = store::set_label(env.ctx, id, label)
         .await?
         .ok_or(AppLauncherError::NotFound)?;
@@ -478,7 +485,9 @@ fn spawn_error(error: &io::Error) -> AppLauncherError {
 /// allowed while a restoration is armed.
 async fn launch(env: &Env<'_>, id: &str) -> Result<(), AppLauncherError> {
     validate::new_id(id)?;
-    if !(env.window.can_host_dialog() && env.window.is_focused()) {
+    let window = env.window.clone();
+    let hosts = blocking(move || window.can_host_dialog() && window.is_focused()).await;
+    if hosts != Some(true) {
         return Err(AppLauncherError::WindowHidden);
     }
     let row = store::find(env.ctx, id)
@@ -525,7 +534,7 @@ fn environment<'a, R: Runtime>(
     ctx: &'a DataCtx,
     backup: &'a BackupState,
     gate: &'a ConsentGate,
-    window: &'a MainWindow<R>,
+    window: Arc<MainWindow<R>>,
     state: &'a AppLauncherState,
     writable: &'a (dyn Fn() -> bool + Sync),
 ) -> Env<'a> {
@@ -552,10 +561,10 @@ pub async fn app_launcher_list<R: Runtime>(
     launcher: State<'_, AppLauncherState>,
 ) -> Result<Vec<AppLauncherDto>, AppLauncherError> {
     let ctx = DataCtx::from_backup(&backup);
-    let window = MainWindow(app.clone());
+    let window = Arc::new(MainWindow(app.clone()));
     let writable = || !backup.is_restart_pending();
     list(&environment(
-        &app, &ctx, &backup, &gate, &window, &launcher, &writable,
+        &app, &ctx, &backup, &gate, window, &launcher, &writable,
     ))
     .await
 }
@@ -570,10 +579,10 @@ pub async fn app_launcher_request<R: Runtime>(
     time_zone: String,
 ) -> Result<AppLauncherDto, AppLauncherError> {
     let ctx = DataCtx::from_backup(&backup);
-    let window = MainWindow(app.clone());
+    let window = Arc::new(MainWindow(app.clone()));
     let writable = || !backup.is_restart_pending();
     request(
-        &environment(&app, &ctx, &backup, &gate, &window, &launcher, &writable),
+        &environment(&app, &ctx, &backup, &gate, window, &launcher, &writable),
         &id,
         &time_zone,
     )
@@ -590,10 +599,10 @@ pub async fn app_launcher_reconfirm<R: Runtime>(
     time_zone: String,
 ) -> Result<AppLauncherDto, AppLauncherError> {
     let ctx = DataCtx::from_backup(&backup);
-    let window = MainWindow(app.clone());
+    let window = Arc::new(MainWindow(app.clone()));
     let writable = || !backup.is_restart_pending();
     reconfirm(
-        &environment(&app, &ctx, &backup, &gate, &window, &launcher, &writable),
+        &environment(&app, &ctx, &backup, &gate, window, &launcher, &writable),
         &id,
         &time_zone,
     )
@@ -610,10 +619,10 @@ pub async fn app_launcher_rename<R: Runtime>(
     label: String,
 ) -> Result<AppLauncherDto, AppLauncherError> {
     let ctx = DataCtx::from_backup(&backup);
-    let window = MainWindow(app.clone());
+    let window = Arc::new(MainWindow(app.clone()));
     let writable = || !backup.is_restart_pending();
     rename(
-        &environment(&app, &ctx, &backup, &gate, &window, &launcher, &writable),
+        &environment(&app, &ctx, &backup, &gate, window, &launcher, &writable),
         &id,
         &label,
     )
@@ -629,10 +638,10 @@ pub async fn app_launcher_delete<R: Runtime>(
     id: String,
 ) -> Result<(), AppLauncherError> {
     let ctx = DataCtx::from_backup(&backup);
-    let window = MainWindow(app.clone());
+    let window = Arc::new(MainWindow(app.clone()));
     let writable = || !backup.is_restart_pending();
     delete(
-        &environment(&app, &ctx, &backup, &gate, &window, &launcher, &writable),
+        &environment(&app, &ctx, &backup, &gate, window, &launcher, &writable),
         &id,
     )
     .await
@@ -647,10 +656,10 @@ pub async fn app_launcher_launch<R: Runtime>(
     id: String,
 ) -> Result<(), AppLauncherError> {
     let ctx = DataCtx::from_backup(&backup);
-    let window = MainWindow(app.clone());
+    let window = Arc::new(MainWindow(app.clone()));
     let writable = || !backup.is_restart_pending();
     launch(
-        &environment(&app, &ctx, &backup, &gate, &window, &launcher, &writable),
+        &environment(&app, &ctx, &backup, &gate, window, &launcher, &writable),
         &id,
     )
     .await

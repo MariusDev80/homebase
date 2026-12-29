@@ -1421,27 +1421,133 @@ fn v7_database_with_a_reminder_migrated_to_v8_keeps_it() {
     );
 }
 
-/// One `app_launchers` row of a forged archive, written with the `CHECK`s switched off.
-fn forged_app_row(icon: &str) -> String {
-    let instant = "2026-01-01T00:00:00.000Z";
+const VALID_PNG: &str = "CAST(X'89504E470D0A1A0A' || zeroblob(60) AS BLOB)";
+
+/// A row of `app_launchers` written with the `CHECK`s switched off (a forged archive), with one
+/// column replaced by `value` (an SQL literal).
+fn forged_app_row(column: &str, value: &str) -> String {
+    let mut values = [
+        ("id", "'00000000-0000-4000-8000-000000000001'"),
+        ("label", "'App'"),
+        ("path", "'C:\\Apps\\a.exe'"),
+        ("file_size", "1"),
+        ("file_write_time", "0"),
+        ("icon_png", VALID_PNG),
+        (
+            "consent_mac",
+            "'abababababababababababababababababababababababababababababababab'",
+        ),
+        ("consented_at", "'2026-01-01T00:00:00.000Z'"),
+        ("created_at", "'2026-01-01T00:00:00.000Z'"),
+        ("updated_at", "'2026-01-01T00:00:00.000Z'"),
+    ];
+    for entry in &mut values {
+        if entry.0 == column {
+            entry.1 = value;
+        }
+    }
+    let names: Vec<&str> = values.iter().map(|v| v.0).collect();
+    let literals: Vec<&str> = values.iter().map(|v| v.1).collect();
     format!(
-        "PRAGMA ignore_check_constraints = ON; \
-         INSERT INTO app_launchers (id, label, path, file_size, file_write_time, icon_png, \
-           consent_mac, consented_at, created_at, updated_at) \
-         VALUES ('00000000-0000-4000-8000-000000000001', 'App', 'C:\\Apps\\a.exe', 1, 0, {icon}, \
-           '{mac}', '{instant}', '{instant}', '{instant}')",
-        mac = "ab".repeat(32)
+        "PRAGMA ignore_check_constraints = ON; INSERT INTO app_launchers ({}) VALUES ({})",
+        names.join(", "),
+        literals.join(", ")
     )
 }
 
-/// CA-AL-6: a valid PNG with a seal computed under another key is accepted by the restoration
-/// (the seal is checked by the launcher, which then lists the row as « to confirm »: see the
-/// tests of `apps`).
+/// Spec app-launchers §16.7 (S12 refuted): `integrity_check` does not report a CHECK violation
+/// on the read-only validation connection, so the rows are checked explicitly: one forged row
+/// per CHECK of V10, each refused.
 #[test]
-fn an_app_launcher_row_sealed_under_another_key_is_accepted_by_the_validation() {
+fn a_forged_app_launcher_row_breaking_a_check_is_refused() {
+    let long_label = format!("'{}'", "x".repeat(81));
+    let long_path = format!("'C:\\{}.exe'", "a".repeat(1100));
+    let cases: Vec<(&str, &str, String)> = vec![
+        ("id", "short", "'abc'".into()),
+        (
+            "id",
+            "uppercase",
+            "'00000000-0000-4000-8000-00000000000A'".into(),
+        ),
+        (
+            "id",
+            "NUL",
+            "'00000000-0000-4000-8000-0000000000' || char(0) || '1'".into(),
+        ),
+        ("label", "empty", "'  '".into()),
+        ("label", "81 characters", long_label),
+        ("label", "NUL", "'a' || char(0) || 'b'".into()),
+        ("path", "relative", "'a.exe'".into()),
+        ("path", "unc", "'\\\\srv\\s\\x.exe'".into()),
+        ("path", "not exe", "'C:\\Apps\\a.bat'".into()),
+        ("path", "stream", "'C:\\Apps\\a.exe:x.exe'".into()),
+        ("path", "slash", "'C:\\Apps/a.exe'".into()),
+        ("path", "too long", long_path),
+        ("file_size", "zero", "0".into()),
+        ("file_size", "negative", "-5".into()),
+        ("file_write_time", "negative", "-1".into()),
+        (
+            "icon_png",
+            "no signature",
+            "CAST(zeroblob(80) AS BLOB)".into(),
+        ),
+        (
+            "icon_png",
+            "56 bytes",
+            "CAST(X'89504E470D0A1A0A' || zeroblob(48) AS BLOB)".into(),
+        ),
+        (
+            "icon_png",
+            "16385 bytes",
+            "CAST(X'89504E470D0A1A0A' || zeroblob(16377) AS BLOB)".into(),
+        ),
+        (
+            "consent_mac",
+            "63 characters",
+            format!("'{}'", "a".repeat(63)),
+        ),
+        ("consent_mac", "uppercase", format!("'{}'", "A".repeat(64))),
+        ("consented_at", "bad shape", "'2026-01-01'".into()),
+        ("created_at", "bad shape", "'yesterday'".into()),
+        (
+            "updated_at",
+            "NUL",
+            "'2026-01-01T00:00:00.000Z' || char(0)".into(),
+        ),
+    ];
+    for (column, what, value) in &cases {
+        let dir = TempDir::new().expect("tmp");
+        let path = db_archive(
+            &dir,
+            supported_schema_version(),
+            &forged_app_row(column, value),
+        );
+        assert_eq!(
+            refused(&path),
+            ArchiveProblem::IntegrityFailed,
+            "{column}: {what}"
+        );
+    }
+}
+
+/// A valid row, and a valid PNG row sealed under another key (the seal is the launcher's
+/// business, which lists the row as « to confirm »), are accepted.
+#[test]
+fn valid_app_launcher_rows_are_accepted_by_the_validation() {
+    for sql in [
+        forged_app_row("id", "'00000000-0000-4000-8000-000000000001'"),
+        forged_app_row("icon_png", "NULL"),
+        forged_app_row(
+            "icon_png",
+            "CAST(X'89504E470D0A1A0A' || zeroblob(16376) AS BLOB)",
+        ),
+    ] {
+        let dir = TempDir::new().expect("tmp");
+        let path = db_archive(&dir, supported_schema_version(), &sql);
+        try_extract(&path).expect("accepted");
+    }
+    // An archive that predates the table is not checked.
     let dir = TempDir::new().expect("tmp");
-    let version = supported_schema_version();
-    let sql = forged_app_row("CAST(X'89504E470D0A1A0A' || zeroblob(60) AS BLOB)");
-    let path = db_archive(&dir, version, &sql);
+    let path = db_archive(&dir, 9, "");
     try_extract(&path).expect("accepted");
 }

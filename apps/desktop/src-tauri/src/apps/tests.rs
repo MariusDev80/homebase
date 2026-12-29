@@ -132,6 +132,8 @@ struct FakeExtractor {
     mode: Mutex<Mode>,
     calls: AtomicUsize,
     release: Mutex<Option<Receiver<()>>>,
+    /// Signalled when the extraction thread has really started.
+    entered: Mutex<Option<Sender<()>>>,
     paths: Mutex<Vec<PathBuf>>,
 }
 
@@ -141,6 +143,7 @@ impl FakeExtractor {
             mode: Mutex::new(mode),
             calls: AtomicUsize::new(0),
             release: Mutex::new(None),
+            entered: Mutex::new(None),
             paths: Mutex::new(Vec::new()),
         }
     }
@@ -158,6 +161,9 @@ impl IconExtractor for FakeExtractor {
     fn extract(&self, exe: &Path) -> Option<Vec<u8>> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         self.paths.lock().unwrap().push(exe.to_path_buf());
+        if let Some(entered) = self.entered.lock().unwrap().as_ref() {
+            let _ = entered.send(());
+        }
         let mode = self.mode.lock().unwrap().clone();
         match mode {
             Mode::Png(png) => Some(png),
@@ -217,7 +223,7 @@ struct Rig {
     writable_fn: Box<dyn Fn() -> bool + Send + Sync>,
     gate: ConsentGate,
     prompt: Arc<StubPrompt>,
-    window: Window,
+    window: Arc<Window>,
     picker: Arc<FakePicker>,
     inspector: Arc<FakeInspector>,
     extractor: Arc<FakeExtractor>,
@@ -245,11 +251,11 @@ impl Rig {
             writable_fn: Box::new(move || seen.load(Ordering::SeqCst)),
             gate: ConsentGate::default(),
             prompt,
-            window: Window(
+            window: Arc::new(Window(
                 AtomicBool::new(true),
                 AtomicBool::new(false),
                 AtomicBool::new(true),
-            ),
+            )),
             picker: Arc::new(FakePicker::default()),
             inspector: Arc::new(FakeInspector::default()),
             extractor: Arc::new(FakeExtractor::new(Mode::Png(png_of(100, 7)))),
@@ -263,7 +269,7 @@ impl Rig {
         Env {
             ctx,
             gate: &self.gate,
-            window: &self.window,
+            window: self.window.clone(),
             prompt: self.prompt.clone(),
             picker: self.picker.clone(),
             inspector: self.inspector.clone(),
@@ -607,12 +613,17 @@ fn a_blocked_extractor_times_out_and_keeps_the_single_slot_until_it_ends() {
     let rig = Rig::new(true);
     let (release, wait): (Sender<()>, Receiver<()>) = channel();
     *rig.extractor.release.lock().unwrap() = Some(wait);
+    let (entered, started_rx): (Sender<()>, Receiver<()>) = channel();
+    *rig.extractor.entered.lock().unwrap() = Some(entered);
     rig.extractor.set(Mode::Block(png_of(100, 7)));
     rig.will_pick(&path_of(1));
     let started = std::time::Instant::now();
     let dto = rig.request(&uid(1)).expect("added");
     assert_eq!(dto.icon_png, None, "the deadline gives the placeholder");
     assert!(started.elapsed() < Duration::from_secs(5));
+    started_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the extraction thread started");
     assert_eq!(rig.extractor.calls(), 1);
 
     // The first thread still runs: the second addition does not call the extractor.
@@ -1107,4 +1118,71 @@ fn the_dto_has_exactly_the_documented_keys_and_no_seal() {
     ] {
         assert_eq!(serde_json::to_value(status).expect("json"), name);
     }
+}
+
+#[test]
+fn rename_refuses_control_and_bidirectional_characters() {
+    let rig = Rig::new(true);
+    let id = rig.seed(1, None);
+    for label in [
+        "a\u{0}b",
+        "a\u{7}b",
+        "a\u{1F}b",
+        "a\u{7F}b",
+        "a\u{9F}b",
+        "evil\u{202E}exe.txt",
+        "a\u{200F}b",
+        "a\u{2066}b",
+        "a\u{61C}b",
+    ] {
+        assert_eq!(
+            run(rename(&rig.env(), &id, label)),
+            Err(AppLauncherError::invalid("label")),
+            "{label:?}"
+        );
+    }
+    assert_eq!(rig.row(&id).label, "App");
+    assert!(run(rename(&rig.env(), &id, "Éditeur 日本")).is_ok());
+}
+
+/// CA-AL-6 residual path: a row of a forged archive, whose icon is not a PNG (written with the
+/// CHECKs off) and whose seal comes from another key, is « to confirm », its icon never leaves
+/// Rust, it cannot be launched, and a reconfirmation replaces the icon.
+fn forged_row_rig(extractor: Mode) -> (Rig, String) {
+    let rig = Rig::new(true);
+    let (id, path) = (uid(1), path_of(1));
+    rig.inspector.set(&path, Ok(facts_of(&path)));
+    let icon = b"<svg onload=alert(1)> this is not a png, whatever its length is..".to_vec();
+    let mac = seal::consent_mac(&[9; 16], &id, &path, SIZE, TIME, Some(&icon));
+    let hex: String = icon.iter().map(|b| format!("{b:02x}")).collect();
+    rig.fx.exec_unchecked(&format!(
+        "INSERT INTO app_launchers (id, label, path, file_size, file_write_time, icon_png, \
+           consent_mac, consented_at, created_at, updated_at) \
+         VALUES ('{id}', 'App', 'C:\\Apps\\app1.exe', {SIZE}, {TIME}, X'{hex}', '{mac}', \
+           '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')"
+    ));
+    rig.extractor.set(extractor);
+    (rig, id)
+}
+
+#[test]
+fn a_forged_row_with_a_non_png_icon_is_to_confirm_and_never_launched() {
+    let (rig, id) = forged_row_rig(Mode::Png(png_of(100, 4)));
+    let listed = rig.list();
+    assert_eq!(listed[0].status, AppStatus::Unconfirmed);
+    assert_eq!(listed[0].icon_png, None);
+    assert_eq!(rig.launch(&id), Err(AppLauncherError::Unconfirmed));
+    assert_eq!(rig.spawned(), 0);
+    let dto = rig.reconfirm(&id).expect("reconfirmed");
+    assert_eq!(dto.status, AppStatus::Ready);
+    assert_eq!(rig.row(&id).icon_png, Some(png_of(100, 4)));
+    assert_eq!(rig.list()[0].status, AppStatus::Ready);
+}
+
+#[test]
+fn reconfirming_a_forged_row_without_an_icon_clears_the_forged_one() {
+    let (rig, id) = forged_row_rig(Mode::Nothing);
+    rig.reconfirm(&id).expect("reconfirmed");
+    assert_eq!(rig.row(&id).icon_png, None);
+    assert_eq!(rig.list()[0].status, AppStatus::Ready);
 }

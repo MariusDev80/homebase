@@ -421,6 +421,45 @@ async fn inspect(conn: &mut SqliteConnection, manifest: &Manifest) -> Result<i64
         return Err(invalid(ArchiveProblem::ForeignKeyViolation));
     }
 
+    // 5b. `integrity_check` does not report a CHECK violation on this read-only connection
+    // (spec app-launchers §16.7): the rows of `app_launchers` are checked explicitly. The
+    // conditions below are the CHECKs of `migrations/V10__app_launchers.sql`, to keep in sync
+    // with it. The table exists from schema version 10 only (the schema was verified above).
+    if version >= 10 {
+        const INSTANT: &str = "'[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]Z'";
+        let sql = format!(
+            "SELECT count(*) FROM app_launchers WHERE NOT (
+               typeof(id) = 'text' AND length(id) = 36 AND id NOT GLOB '*[^0-9a-f-]*'
+                 AND instr(id, char(0)) = 0
+               AND typeof(label) = 'text' AND length(trim(label)) >= 1 AND length(label) <= 80
+                 AND length(CAST(label AS BLOB)) <= 320 AND instr(label, char(0)) = 0
+               AND typeof(path) = 'text' AND length(path) BETWEEN 8 AND 1024
+                 AND length(CAST(path AS BLOB)) <= 4096 AND path GLOB '[A-Za-z]:\\*'
+                 AND lower(substr(path, -4)) = '.exe' AND instr(path, char(0)) = 0
+                 AND instr(substr(path, 3), ':') = 0 AND instr(path, '/') = 0
+               AND typeof(file_size) = 'integer' AND file_size >= 1
+               AND typeof(file_write_time) = 'integer' AND file_write_time >= 0
+               AND (icon_png IS NULL OR (typeof(icon_png) = 'blob'
+                 AND length(icon_png) BETWEEN 57 AND 16384
+                 AND substr(icon_png, 1, 8) = X'89504E470D0A1A0A'))
+               AND typeof(consent_mac) = 'text' AND length(consent_mac) = 64
+                 AND consent_mac NOT GLOB '*[^0-9a-f]*'
+               AND typeof(consented_at) = 'text' AND consented_at GLOB {INSTANT}
+                 AND instr(consented_at, char(0)) = 0
+               AND typeof(created_at) = 'text' AND created_at GLOB {INSTANT}
+                 AND instr(created_at, char(0)) = 0
+               AND typeof(updated_at) = 'text' AND updated_at GLOB {INSTANT}
+                 AND instr(updated_at, char(0)) = 0)"
+        );
+        let bad: i64 = sqlx::query_scalar(&sql)
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(|e| corruption(e.into()))?;
+        if bad > 0 {
+            return Err(invalid(ArchiveProblem::IntegrityFailed));
+        }
+    }
+
     // 6. manifest
     if manifest.schema_version != version {
         return Err(invalid(ArchiveProblem::ManifestMismatch));

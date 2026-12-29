@@ -30,18 +30,23 @@ fn has_exe_extension(path: &Path) -> bool {
         .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"))
 }
 
+/// `std` runs a script through the command interpreter, so anything that is not an `.exe` is
+/// refused here even though the policy already did (defence in depth).
+fn ensure_exe(path: &Path) -> io::Result<()> {
+    if has_exe_extension(path) {
+        Ok(())
+    } else {
+        Err(io::Error::from(io::ErrorKind::InvalidInput))
+    }
+}
+
 impl Spawner for StdSpawner {
-    // Defence in depth: `std` runs a script through the command interpreter, so anything that is
-    // not an `.exe` is refused here even though the policy already did.
     #[allow(
         clippy::zombie_processes,
         reason = "the child is deliberately detached: it outlives Homebase (S6)"
     )]
     fn spawn(&self, exe: &Path, cwd: &Path) -> io::Result<()> {
-        debug_assert!(has_exe_extension(exe));
-        if !has_exe_extension(exe) {
-            return Err(io::Error::from(io::ErrorKind::InvalidInput));
-        }
+        ensure_exe(exe)?;
         std::process::Command::new(exe)
             .current_dir(cwd)
             .creation_flags(CREATION_FLAGS)
@@ -61,14 +66,16 @@ mod tests {
 
     #[test]
     fn a_program_that_is_not_an_exe_is_refused_before_any_process_is_created() {
-        // Release builds only: the debug assertion fires first in debug builds.
-        if cfg!(debug_assertions) {
-            return;
+        for name in [
+            r"C:\a\run.bat",
+            r"C:\a\run.cmd",
+            r"C:\a\x.exe.lnk",
+            r"C:\a\x",
+        ] {
+            let error = ensure_exe(Path::new(name)).expect_err("refused");
+            assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "{name}");
         }
-        let error = StdSpawner
-            .spawn(Path::new(r"C:\a\run.bat"), Path::new(r"C:\a"))
-            .expect_err("refused");
-        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert!(ensure_exe(Path::new(r"C:\a\X.EXE")).is_ok());
     }
 
     #[test]
