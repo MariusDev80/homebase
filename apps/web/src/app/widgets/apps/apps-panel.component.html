@@ -1,0 +1,89 @@
+<div
+  role="group"
+  class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto"
+  data-testid="apps-panel"
+  [attr.aria-label]="'widgets.apps.panel.title' | transloco"
+  (keydown.escape)="closed.emit()"
+>
+  <div>
+    <button
+      type="button"
+      class="btn btn-invisible btn-compact"
+      #back
+      data-testid="apps-panel-back"
+      (click)="closed.emit()"
+    >
+      <i class="pi pi-arrow-left" aria-hidden="true"></i>
+      {{ 'widgets.apps.panel.back' | transloco }}
+    </button>
+  </div>
+
+  <section class="flex flex-col gap-1" [attr.aria-labelledby]="prefix + '-available-title'">
+    <h3 [id]="prefix + '-available-title'" class="text-xs font-semibold">
+      {{ 'widgets.apps.panel.available' | transloco }}
+    </h3>
+    @if (available().length === 0) {
+      <p class="text-fg-muted" data-testid="apps-panel-none">
+        {{ 'widgets.apps.panel.none' | transloco }}
+      </p>
+    } @else {
+      <ul class="m-0 flex list-none flex-col p-0" data-testid="apps-panel-available">
+        @for (app of available(); track app.id) {
+          <li class="box-row flex items-center gap-2">
+            <input
+              type="checkbox"
+              [id]="prefix + '-pick-' + app.id"
+              [attr.data-testid]="'apps-pick-' + app.id"
+              [checked]="isChecked(app.id)"
+              [disabled]="!isChecked(app.id) && atLimit()"
+              (change)="onPick(app.id, $event)"
+            />
+            <label
+              class="flex min-w-0 flex-1 items-center gap-2"
+              [for]="prefix + '-pick-' + app.id"
+            >
+              <app-launcher-icon [item]="app" />
+              <span class="truncate"
+                ><bdi>{{ app.label }}</bdi></span
+              >
+              @if (app.status !== 'ready') {
+                <span class="text-xs text-fg-muted">{{
+                  'apps.status.' + app.status | transloco
+                }}</span>
+              }
+            </label>
+          </li>
+        }
+      </ul>
+    }
+    @if (atLimit()) {
+      <p class="text-xs text-fg-muted" data-testid="apps-panel-limit">
+        {{ 'widgets.apps.panel.limit' | transloco: { max: max } }}
+      </p>
+    }
+  </section>
+
+  <p class="m-0 min-h-4 text-xs text-fg-muted" role="status" data-testid="apps-panel-status">
+    @switch (status()) {
+      @case ('saving') {
+        {{ 'widgets.apps.panel.saving' | transloco }}
+      }
+      @case ('saved') {
+        {{ 'widgets.apps.panel.saved' | transloco }}
+      }
+    }
+  </p>
+  @if (status() === 'error') {
+    <p role="alert" class="flash flash-danger" data-testid="apps-panel-error">
+      <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
+      {{ 'widgets.apps.panel.saveError' | transloco }}
+    </p>
+  }
+
+  <div class="flex flex-col gap-1 border-t border-muted pt-2">
+    <p class="text-xs text-fg-muted">{{ 'widgets.apps.panel.hint' | transloco }}</p>
+    <a routerLink="/settings" fragment="apps" class="text-sm" data-testid="apps-panel-manage">
+      {{ 'widgets.apps.panel.manage' | transloco }}
+    </a>
+  </div>
+</div>

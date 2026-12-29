@@ -1,5 +1,6 @@
 import type { Provider } from '@angular/core';
 import { provideWidget } from '../core/widgets';
+import { appsWidget } from './apps/apps.definition';
 import { calendarWidget } from './calendar/calendar.definition';
 import { habitsWidget } from './habits/habits.definition';
 import { helloWidget } from './hello/hello.definition';
@@ -17,6 +18,7 @@ import { weatherWidget } from './weather/weather.definition';
 /** The only file that knows every widget. Imported by app.config.ts only. */
 export function provideAllWidgets(): Provider[] {
   return [
+    provideWidget(appsWidget),
     provideWidget(calendarWidget),
     provideWidget(habitsWidget),
     provideWidget(helloWidget),

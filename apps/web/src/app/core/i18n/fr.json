@@ -271,6 +271,34 @@
       "webError": "Impossible de lancer la recherche web.",
       "engineError": "Impossible d'enregistrer le moteur de recherche."
     },
+    "apps": {
+      "title": "Applications",
+      "description": "Lance les programmes que vous avez autorisés dans Réglages.",
+      "listLabel": "Programmes",
+      "empty": "Aucun programme choisi.",
+      "choose": "Choisir",
+      "settings": "Réglages du widget",
+      "loading": "Chargement…",
+      "loadError": "Impossible de lire la liste des programmes.",
+      "retry": "Réessayer",
+      "launch": "Lancer {{ label }}",
+      "launched": "{{ label }} : lancement demandé",
+      "verify": "Vérifier dans Réglages",
+      "verifyLabel": "Vérifier {{ label }} dans Réglages",
+      "openSettings": "Ouvrir Réglages",
+      "panel": {
+        "back": "Retour",
+        "title": "Programmes affichés",
+        "available": "Programmes autorisés",
+        "none": "Aucun programme autorisé.",
+        "limit": "{{ max }} programmes au plus par widget.",
+        "saving": "Enregistrement…",
+        "saved": "Enregistré",
+        "saveError": "Enregistrement impossible.",
+        "hint": "Les programmes se gèrent dans Réglages : ajout, autorisation, renommage.",
+        "manage": "Gérer dans Réglages"
+      }
+    },
     "serviceStatus": {
       "title": "Statut des services",
       "description": "Surveille vos services, votre NAS et des serveurs Minecraft.",
