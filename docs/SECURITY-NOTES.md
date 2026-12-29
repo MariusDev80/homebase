@@ -27,12 +27,12 @@ Le front n'a **aucune** permission `sql:*` : il lit et écrit les données par d
   - (a) Écrasements sans sauvegarde : `note_update`, `todo_update`, `widget_update_config`, `shortcut_update`, `setting_set`. L'ancien contenu est perdu.
   - (b) Suppressions côté planificateur : `reminder_delete`, `session_delete`, `habit_delete`, `habit_set_check` (une coche retirée).
   - (c) `config_import_apply` avec un plan forgé, sans dialogue : les tableaux absents du plan sont supprimés en cascade. Une sauvegarde `pre-import` est prise avant.
-  - (d) `backup_restore { kind: 'internal', id }` sans dialogue : une archive interne remplace la base au redémarrage. Une sauvegarde `pre-restore` est prise avant.
+  - (d) ~~`backup_restore` sans dialogue~~ : fermé par la spec restore-native-confirm (2026-12-29). Toute restauration, interne ou externe, passe par une fenêtre Windows ouverte par le Rust (« Annuler » par défaut, une à la fois, 10 s après un refus, fenêtre active exigée).
   - (e) Purge des réserves de sauvegarde par rotation. 11 `backup_create` évincent toutes les sauvegardes manuelles (réserve de 10). Plus de 5 `dashboard_delete` ou `config_import_apply` évincent la réserve de sécurité (5 archives : `pre-delete`, `pre-import`, `pre-restore`). `daily_due` saute la sauvegarde quotidienne si une archive complète de moins de 24 h existe (`src/backup/daily.rs` l. 22-24) : des `backup_create` répétés empêchent toute nouvelle quotidienne (les anciennes restent).
   - (f) Remplissage du disque : aucune borne de nombre sur les notes, raccourcis, tâches et listes. Seuls les tableaux, widgets et réglages sont bornés.
   - Protégés : la suppression de tableau (`dashboard_delete`, sauvegarde `pre-delete`, jamais le dernier) et l'import (sauvegarde `pre-import`).
 - **Atténuations** : CSP stricte, assainissement de tout contenu externe, aucune page distante, sauvegardes quotidiennes et de sécurité.
-- **À réévaluer à l'audit de phase 6** (pistes, non décidées) : dialogue natif de confirmation, ouvert par Rust, pour l'import et la restauration ; sauvegarde avant écrasement ou suppression ; bornes de nombre sur les notes, raccourcis, tâches et listes ; protéger les réserves de sauvegarde contre une rotation forcée.
+- **À réévaluer à l'audit de phase 6** (pistes, non décidées) : dialogue natif de confirmation, ouvert par Rust, pour l'import ; sauvegarde avant écrasement ou suppression ; bornes de nombre sur les notes, raccourcis, tâches et listes ; protéger les réserves de sauvegarde contre une rotation forcée.
 
 ## Réseau sortant (spec http-client)
 
@@ -67,7 +67,7 @@ Le front n'a **aucune** permission `sql:*` : il lit et écrit les données par d
   modifier un filtre, choisir l'intervalle dans la liste, déclencher des requêtes bornées vers
   des cibles consenties) ; cibles restaurées depuis une archive choisie par Marius (revalidées
   à la lecture).
-- Risque connu (revue de fin de phase 3, 2026-12-29) : la restauration interne (`backup_restore { kind: 'internal' }`) n'ouvre aucun dialogue natif. Un front compromis (XSS) peut restaurer l'archive quotidienne de la veille ; les cibles réseau n'ont pas de sceau et reviennent telles qu'elles étaient dans l'archive, donc une cible que Marius avait retirée peut être ressuscitée sans dialogue natif (y compris depuis une archive externe ou fabriquée : la confirmation native de la restauration devient la preuve de l'accord, spec restore-native-confirm). Décision de Marius (R1 = a, 2026-12-29) : ajouter une confirmation native avant toute restauration ; suivi dans la ROADMAP, phase 3 : « confirmation native avant toute restauration, suivi de la revue de fin de phase 3 ».
+- Restauration : les `net_targets` n'ont pas de sceau ; toute archive restaurée (interne ou externe) ramène ses cibles comme consenties. Depuis la spec restore-native-confirm, une restauration exige l'accord de Marius dans une fenêtre Windows qui le rappelle.
 - Widget RSS (spec rss-widget) : texte par interpolation seulement ; articles ouverts par
   `UrlOpener` (liens filtrés par Rust, revalidés au front, plugin opener limité à http(s)), jamais
   par une navigation de la WebView ; la config du widget ne contient que des identifiants de cibles.
@@ -132,7 +132,7 @@ Le front n'a **aucune** permission `sql:*` : il lit et écrit les données par d
   - R8 : défaut dans `object`, `ico`, `png` ou `fdeflate` (dont leur `unsafe` interne) déclenché par
     un exécutable forgé ; l'analyse n'a lieu qu'après l'accord d'exécuter ce même fichier, les
     entrées sont bornées et contrôlées avant chaque appel, `cargo audit` tourne en CI.
-  - Risque connu (revue de fin de phase 3, 2026-12-29) : la restauration interne (`backup_restore { kind: 'internal' }`) n'ouvre aucun dialogue natif. Un front compromis (XSS) peut restaurer l'archive quotidienne de la veille. Les lignes scellées par la même clé d'installation reviennent « prêtes » : un programme que Marius avait retiré peut donc être ressuscité sans dialogue natif. Décision de Marius (R1 = a, 2026-12-29) : ajouter une confirmation native avant toute restauration ; suivi dans la ROADMAP, phase 3 : « confirmation native avant toute restauration, suivi de la revue de fin de phase 3 ».
+  - Restaurer une archive de cette installation ramène ses lignes scellées « prêtes », y compris un programme retiré depuis. Cela exige désormais l'accord de Marius dans la fenêtre Windows de restauration, qui le dit explicitement (spec restore-native-confirm).
   - Hors modèle : logiciel malveillant local aux droits de Marius.
 
 ## Objectifs (spec goals-widget)

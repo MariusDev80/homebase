@@ -170,6 +170,7 @@ On reprend exactement les formes de l'ADR-003 §8.9 : `src/time/{clock,formats,e
 
 - **Dépôt** : un **dossier** `<racine>\restore-pending\` (amendement de l'ADR-002 §2.7), validé entièrement avant (§4.7).
 - **Sauvegarde de sécurité** `pre-restore` avant le dépôt, l'archive source étant protégée de la rétention.
+- *Amendement (spec restore-native-confirm, 2026-12-29)* : **confirmation Windows avant tout effet**. Entre la validation (§4.7) et la sauvegarde `pre-restore`, le Rust prend le verrou de dialogue partagé, exige la fenêtre active, puis ouvre une fenêtre Windows (« Autoriser » / « Annuler », « Annuler » par défaut). La validation précède donc le dialogue, et le texte affiché ne vient que de l'archive validée. Un refus supprime la préparation (`declined`) et ne change rien d'autre.
 - **Redémarrage** : `backup_restore` appelle lui-même `request_restart()`. Le drapeau `restart_pending` refuse ensuite toute autre opération de sauvegarde, y compris le fil quotidien. Ni commande `app_restart`, ni `tauri-plugin-process`.
 - **Échange au démarrage** : il est fait par le plugin interne `homebase-backup`, enregistré **avant** `tauri_plugin_sql`. Les originaux (la base et ses compagnons `-wal`, `-shm`, `-journal`, puis `images\`) sont déplacés dans `restore-rollback\`.
 - **Confirmation en deux temps**, dans le `setup` de l'app et seulement si l'échange a eu lieu **dans ce processus** :
@@ -207,7 +208,7 @@ Détecté avant le plugin SQL : marqueur `db-missing.json`, bandeau d'alerte et 
 ### D10. UI
 
 - Réglages : cartes « Sauvegardes » et « Configuration ».
-- Restauration : dialogue avec case à cocher obligatoire, focus initial sur « Annuler ».
+- Restauration : dialogue avec case à cocher obligatoire, focus initial sur « Annuler ». *Amendement (spec restore-native-confirm, 2026-12-29)* : la case à cocher est retirée (DM1 = a) ; la vraie confirmation est la fenêtre Windows ouverte par le Rust.
 - Bandeau global d'alerte.
 - `formatRelative` avec `numeric: 'always'`.
 - ESLint : `no-alert` en erreur.
@@ -377,7 +378,8 @@ Entrées directes de `backups\` avec un nom valide, triées par `stamp` décrois
 ### 4.8 Restauration : machine à états
 
 **Préparation** (`stage_restore(root, clock, archive, protect)`, sous verrou, depuis `backup_restore`) :
-1. Supprimer `restore-staging.tmp\`, puis `extract_validated(archive, restore-staging.tmp\)`.
+1. Supprimer `restore-staging.tmp\`, puis `extract_validated(archive, restore-staging.tmp\)`. La validation précède tout dialogue.
+   - *Amendement (spec restore-native-confirm, 2026-12-29)* : verrou de dialogue partagé, fenêtre active, puis confirmation Windows (refus : préparation supprimée, `declined`).
 2. `create_backup(PreRestore, protect)` ; `protect` contient l'id de la source si elle est interne. En cas d'échec : supprimer la préparation et propager l'erreur.
 3. Supprimer un éventuel `restore-pending\`, puis renommer `restore-staging.tmp` → `restore-pending`.
 4. Si la source est externe : supprimer `picked.zip`.
@@ -499,7 +501,7 @@ Toutes les commandes sont `async`, en camelCase, et renvoient `BackupError` en c
 | `backup_list` | — | `BackupOverview` | non | B1b (statut complété en B3) |
 | `backup_create` | — | `BackupInfo` (`manual`) | oui | B1b |
 | `backup_open_folder` | — | `()` | non | B1b |
-| `backup_restore` | `source: RestoreSource` | `()`, puis redémarrage | oui | B2b (interne), B3 (externe) |
+| `backup_restore` | `source: RestoreSource`, `timeZone: String` (amendement restore-native-confirm, 2026-12-29) | `()`, puis redémarrage | oui | B2b (interne), B3 (externe) |
 | `backup_export` | `id: String` | `bool` | non | B3 |
 | `backup_pick_external` | — | `Option<ArchiveSummary>` | oui, après le dialogue | B3 |
 | `backup_acknowledge` | — | `()` (supprime `last-restore`, `db-missing`, `pre-migration-failed`) | non | B3 |
@@ -526,7 +528,7 @@ pub struct RestoreReport { pub outcome: RestoreOutcome, pub at: String, pub back
 pub struct BackupStatus { pub last_restore: Option<RestoreReport>, pub db_missing_alert: bool, pub pre_migration_failed: bool, pub last_auto_error: Option<BackupError> }
 pub struct BackupOverview { pub backups: Vec<BackupInfo>, pub status: BackupStatus, pub supported_schema_version: i64 }
 #[derive(Deserialize)] #[serde(tag = "kind", rename_all = "kebab-case")]
-pub enum RestoreSource { Internal { id: String }, External }
+pub enum RestoreSource { Internal { id: String }, External { token: String } } // amendement restore-native-confirm, 2026-12-29 : External porte le jeton de backup_pick_external
 pub struct ImportOutcome { pub dashboards: u32, pub widgets: u32, pub settings: u32 } // lignes écrites
 ```
 Les nombres de suppressions viennent de l'aperçu côté front (§4.12), pas de Rust.
@@ -626,7 +628,7 @@ interface ConfigImportPlan {
 
 ```rust
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(tag = "kind", rename_all = "snake_case", rename_all_fields = "camelCase")]
 pub enum BackupError {
     Busy, RestartPending, NotFound, LastDashboard, InvalidId, NoDatabase, TooLarge, DiskFull,
     InvalidArchive { problem: ArchiveProblem },
@@ -634,6 +636,11 @@ pub enum BackupError {
     InvalidImport { problem: ImportProblem },
     Io { code: String },        // io::ErrorKind ou code interne ; jamais de chemin
     Database { code: String },  // code SQLite étendu ou "other"
+    // Amendement (spec restore-native-confirm, 2026-12-29) : confirmation Windows de la restauration
+    Declined,                   // refus ou fermeture de la fenêtre
+    DialogBusy { retry_after_ms: u64 }, // dialogue déjà ouvert ou refus récent (10 s)
+    WindowHidden,               // fenêtre principale non active
+    InvalidTimeZone,            // fuseau fourni par le front inconnu
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)] #[serde(rename_all = "snake_case")]
 pub enum ArchiveProblem { NotZip, Zip64, TooManyEntries, OverlappingEntries, UnexpectedEntry, DuplicateEntry,
@@ -651,6 +658,7 @@ pub enum ImportProblem { NotConfig, NotUtf8, NoDashboard, TooManyDashboards, Too
 - `ImportProblem::InvalidTheme` (`invalid_theme`), renvoyé par `validate_plan` pour un thème de tableau qui n'est pas un objet, trop long ou de version hors 1 à 10 000 (spec dashboard-theme).
 - `StorageFull` → `DiskFull` (S6) ; `sqlx::Error` → `Database`.
 - Messages bruts : seulement dans `eprintln!`.
+- *Amendement (spec restore-native-confirm, 2026-12-29)* : quatre variantes ajoutées (`Declined`, `DialogBusy`, `WindowHidden`, `InvalidTimeZone`), sérialisées avec `rename_all_fields = "camelCase"` (`retryAfterMs`).
 - TS : `BackupErrorDto` reprend ces variantes, plus `{ kind: 'unavailable' }`.
 
 ### 4.14 Capabilities, `build.rs`, ESLint
@@ -697,6 +705,8 @@ Seuls les tokens et classes de `docs/DESIGN.md` sont autorisés ; aucun texte en
 **Accessibilité** : boutons réels, focus visible, `aria-busy`, annonces vocales, focus piégé dans le dialogue.
 
 ### 4.16 i18n FR (`core/i18n/fr.json`, à ajouter)
+
+*Amendement (spec restore-native-confirm, 2026-12-29)* : les clés `backup.restore.*` et `backup.errors.*` de la restauration sont celles de la spec restore-native-confirm §4.3 (`restore.header`, `restore.warning`, `restore.confirm`, `restore.declined`, `restore.inProgress`, `errors.declined`, `errors.dialog_busy`, `errors.window_hidden`, `errors.invalid_time_zone`). `backup.restore.acknowledge` et `backup.restore.title` sont retirées ; la liste ci-dessous est antérieure.
 
 ```
 time.justNow                    à l'instant
@@ -815,7 +825,7 @@ configTransfer.issues.<chaque code d'issue>      message court
 
 - **Surface IPC** : 10 commandes, sans aucun argument de chemin, et aucune permission de plugin côté JS.
 - **XSS** (même realm JavaScript) :
-  - elle peut restaurer, importer ou créer des sauvegardes. Ces actions sont récupérables via `pre-restore` / `pre-import`, et la rotation est bornée ;
+  - elle peut demander une restauration, que Marius doit confirmer dans une fenêtre Windows (*Amendement (spec restore-native-confirm, 2026-12-29)*), importer ou créer des sauvegardes. Ces actions sont récupérables via `pre-restore` / `pre-import`, et la rotation est bornée ;
   - elle ne peut lire que des fichiers de configuration Homebase choisis par l'utilisateur ;
   - elle n'a accès à aucun chemin arbitraire ;
   - risque résiduel accepté, inférieur à `sql:allow-execute` (ADR-002 R1).
@@ -869,10 +879,10 @@ configTransfer.issues.<chaque code d'issue>      message court
 
 - **M1** Console sans erreur liée au plugin dialog. La carte « Sauvegardes » est visible. 2 minutes après le démarrage, une sauvegarde « Quotidienne » apparaît s'il n'y en avait aucune.
 - **M2** « Créer une sauvegarde » ajoute une ligne « Manuelle, à l'instant ». « Ouvrir le dossier » ouvre `…\backups`. Le zip s'ouvre dans l'Explorateur.
-- **M3** Créer une sauvegarde, ajouter une tâche, puis restaurer : l'application redémarre, la tâche a disparu, le bandeau indique « Restauration effectuée », et une sauvegarde « Avant restauration » existe. Restaurer cette dernière fait revenir la tâche.
+- **M3** (*Amendement (spec restore-native-confirm, 2026-12-29)* : voir aussi M-RN-1 à M-RN-4 de `docs/specs/restore-native-confirm.md`, la fenêtre Windows s'ouvre avant le redémarrage) Créer une sauvegarde, ajouter une tâche, puis restaurer : l'application redémarre, la tâche a disparu, le bandeau indique « Restauration effectuée », et une sauvegarde « Avant restauration » existe. Restaurer cette dernière fait revenir la tâche.
 - **M4** Application quittée : déposer une archive altérée (1 octet modifié) dans `restore-pending\`, puis relancer. L'état est intact et le bandeau indique « échoué ».
 - **M5** « Exporter… » vers le Bureau : le fichier est créé et l'application ne se fige pas.
-- **M6** « Restaurer depuis un fichier… » avec ce fichier : le résumé s'affiche, puis la restauration fonctionne. Avec un `.zip` quelconque : message d'archive invalide.
+- **M6** (*Amendement (spec restore-native-confirm, 2026-12-29)* : voir aussi M-RN-1 à M-RN-4 de `docs/specs/restore-native-confirm.md`) « Restaurer depuis un fichier… » avec ce fichier : le résumé s'affiche, puis la restauration fonctionne. Avec un `.zip` quelconque : message d'archive invalide.
 - **M7** Après M3, un seul processus Homebase (Gestionnaire des tâches) et une seule icône dans la zone de notification. Refaire M3 après avoir masqué la fenêtre dans la zone de notification puis l'avoir rouverte : le comportement est identique.
 - **M8** Quitter, renommer `homebase.db` en `homebase.db.bak`, relancer : le bandeau « Aucune base… » s'affiche, et le lien mène à la carte. Restaurer la dernière sauvegarde.
 - **M9** Exporter la configuration (le JSON ne contient aucune clé de jeton), déplacer un widget, puis importer : la position d'origine revient et les tâches sont conservées. `"formatVersion": 4` est refusé. Un `.json` quelconque est refusé (`not_config`) et son contenu n'est pas affiché.
