@@ -12,7 +12,7 @@ use super::test_support::{make_database, make_database_with_migrator, run};
 use super::validate::*;
 use crate::time::clock::FixedClock;
 use crate::time::formats::parse_instant;
-use sha2::{Digest, Sha256};
+use sha2::{Digest, Sha256, Sha384};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode};
 use sqlx::{Connection, SqliteConnection};
 use std::collections::BTreeSet;
@@ -43,7 +43,10 @@ fn db_bytes(version: i64, sql: &str) -> Vec<u8> {
         let mut conn = SqliteConnection::connect_with(&options)
             .await
             .expect("open");
-        sqlx::raw_sql(sql).execute(&mut conn).await.expect("mutate");
+        sqlx::raw_sql(sqlx::AssertSqlSafe(sql.to_string()))
+            .execute(&mut conn)
+            .await
+            .expect("mutate");
         conn.close().await.expect("close");
     });
     fs::read(&path).expect("read")
@@ -873,7 +876,10 @@ fn dashboard_value(path: &Path, column: &str) -> String {
             .await
             .expect("open");
         let sql = format!("SELECT {column} FROM dashboards ORDER BY id LIMIT 1");
-        let row = sqlx::query(&sql).fetch_one(&mut conn).await.expect("row");
+        let row = sqlx::query(sqlx::AssertSqlSafe(sql.to_string()))
+            .fetch_one(&mut conn)
+            .await
+            .expect("row");
         conn.close().await.expect("close");
         row.get(0)
     })
@@ -921,7 +927,10 @@ fn dashboard_int(path: &Path, column: &str) -> i64 {
             .await
             .expect("open");
         let sql = format!("SELECT {column} FROM dashboards ORDER BY id LIMIT 1");
-        let row = sqlx::query(&sql).fetch_one(&mut conn).await.expect("row");
+        let row = sqlx::query(sqlx::AssertSqlSafe(sql.to_string()))
+            .fetch_one(&mut conn)
+            .await
+            .expect("row");
         conn.close().await.expect("close");
         row.get(0)
     })
@@ -1059,7 +1068,7 @@ async fn seed_todo(conn: &mut SqliteConnection) {
         "INSERT INTO todo_lists (id, widget_instance_id, name, created_at, updated_at) VALUES ('a0000000-0000-4000-8000-000000000002', 'a0000000-0000-4000-8000-000000000001', 'L', '2026-10-21T08:15:00.123Z', '2026-10-21T08:15:00.123Z')",
         "INSERT INTO todos (id, list_id, title, due_on, completed_at, sort_order, created_at, updated_at) VALUES ('a0000000-0000-4000-8000-000000000003', 'a0000000-0000-4000-8000-000000000002', 'x', '2026-11-02', '2026-10-30T10:00:00.000Z', 0, '2026-10-21T08:15:00.123Z', '2026-10-21T08:15:00.123Z')",
     ] {
-        sqlx::query(sql).execute(&mut *conn).await.expect("seed");
+        sqlx::query(sqlx::AssertSqlSafe(sql.to_string())).execute(&mut *conn).await.expect("seed");
     }
 }
 
@@ -1081,7 +1090,7 @@ fn todo_value(path: &Path, column: &str) -> Option<String> {
             .await
             .expect("open");
         let sql = format!("SELECT CAST({column} AS TEXT) FROM todos WHERE id = ?1");
-        let row = sqlx::query(&sql)
+        let row = sqlx::query(sqlx::AssertSqlSafe(sql.to_string()))
             .bind(TODO_ID)
             .fetch_one(&mut conn)
             .await
@@ -1871,4 +1880,66 @@ fn an_oversized_valid_text_row_is_refused_by_the_size_cap() {
         "UPDATE _sqlx_migrations SET description = replace(hex(zeroblob(1100000)), '00', 'A') WHERE version = 1",
     );
     assert_eq!(refused(&path), ArchiveProblem::IntegrityFailed);
+}
+
+/// sqlx 0.9 (tauri-plugin-sql 2.7) creates `_sqlx_migrations` for new installs, sqlx 0.8 created it
+/// for existing databases and archives: both must be byte-identical for the restore validation.
+async fn migrations_table_of(path: &Path) -> (String, Vec<(i64, Vec<u8>)>, String) {
+    let options = SqliteConnectOptions::new().filename(path);
+    let mut conn = SqliteConnection::connect_with(&options)
+        .await
+        .expect("open");
+    let sql: String =
+        sqlx::query_scalar("SELECT sql FROM sqlite_schema WHERE name = '_sqlx_migrations'")
+            .fetch_one(&mut conn)
+            .await
+            .expect("ddl");
+    let rows: Vec<(i64, Vec<u8>)> = sqlx::query_as(
+        "SELECT version, CAST(checksum AS BLOB) FROM _sqlx_migrations ORDER BY version",
+    )
+    .fetch_all(&mut conn)
+    .await
+    .expect("rows");
+    let sqlite: String = sqlx::query_scalar("SELECT sqlite_version()")
+        .fetch_one(&mut conn)
+        .await
+        .expect("version");
+    conn.close().await.expect("close");
+    (sql, rows, sqlite)
+}
+
+#[test]
+fn real_migrator_table_and_checksums_equal_the_frozen_sqlx_08_format() {
+    let dir = TempDir::new().expect("tmp");
+    let real = dir.path().join("real.db");
+    let frozen = dir.path().join("frozen.db");
+    make_database_with_migrator(&real, false);
+    make_database(&frozen, supported_schema_version(), false);
+    let (real_sql, real_rows, sqlite) = run(migrations_table_of(&real));
+    let (frozen_sql, frozen_rows, _) = run(migrations_table_of(&frozen));
+    // SQLX_MIGRATIONS_DDL is the text sqlx 0.8.6 executed; the stored DDL of the 0.9 path is identical.
+    assert_eq!(real_sql, frozen_sql);
+    assert!(real_sql.starts_with("CREATE TABLE _sqlx_migrations"));
+    // Same versions, same SHA-384 checksums of the SQL.
+    assert_eq!(real_rows, frozen_rows);
+    for (version, checksum) in &real_rows {
+        let m = crate::db::migrations()
+            .into_iter()
+            .find(|m| m.version == *version)
+            .expect("known migration");
+        assert_eq!(
+            checksum.as_slice(),
+            Sha384::digest(m.sql.as_bytes()).as_slice()
+        );
+    }
+    // octet_length needs SQLite >= 3.43.
+    let numbers: Vec<u32> = sqlite
+        .split('.')
+        .map(|p| p.parse().expect("number"))
+        .collect();
+    assert!(
+        (numbers[0], numbers[1]) >= (3, 43),
+        "SQLite {sqlite} is too old"
+    );
+    println!("sqlite_version() = {sqlite}");
 }

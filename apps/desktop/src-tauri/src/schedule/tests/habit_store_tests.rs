@@ -73,7 +73,7 @@ fn plain_reminder(n: u32) -> ReminderRow {
 
 async fn count(conn: &mut SqliteConnection, table: &str) -> i64 {
     let sql = format!("SELECT COUNT(*) FROM {table}");
-    sqlx::query_scalar(&sql)
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql.to_string()))
         .fetch_one(conn)
         .await
         .expect("count")

@@ -69,7 +69,7 @@ pub(super) fn make_healthy_database(path: &Path) {
         let mut conn = SqliteConnection::connect_with(&options)
             .await
             .expect("open");
-        sqlx::raw_sql(&healthy_rows_sql())
+        sqlx::raw_sql(sqlx::AssertSqlSafe(healthy_rows_sql()))
             .execute(&mut conn)
             .await
             .expect("healthy rows");
@@ -102,7 +102,10 @@ pub(super) fn forge(path: &Path, sql: &str) {
             .execute(&mut conn)
             .await
             .expect("pragma");
-        sqlx::raw_sql(sql).execute(&mut conn).await.expect("forge");
+        sqlx::raw_sql(sqlx::AssertSqlSafe(sql.to_string()))
+            .execute(&mut conn)
+            .await
+            .expect("forge");
         conn.close().await.expect("close");
     });
 }

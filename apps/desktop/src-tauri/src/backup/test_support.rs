@@ -83,7 +83,7 @@ pub async fn migrate_with_real_migrator(pool: &SqlitePool) {
                 m.version,
                 m.description.into(),
                 MigrationType::ReversibleUp,
-                m.sql.into(),
+                sqlx::SqlSafeStr::into_sql_str(sqlx::AssertSqlSafe(m.sql)),
                 false,
             )
         })

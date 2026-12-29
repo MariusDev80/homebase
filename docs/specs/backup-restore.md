@@ -53,7 +53,7 @@ Hors périmètre (phase 6) :
 | V5 | `ZipWriter::start_file` refuse un nom en double et ne normalise rien. `finish()` doit être appelé explicitement (un `drop` peut échouer en silence). `large_file(false)` par défaut. Sans la feature `time`, la date est le 1980-01-01 | docs.rs zip 9.0.5 |
 | V6 | SQLite : « VACUUM (but not VACUUM INTO) is a write operation ». La cible ne doit pas exister ; elle peut être une expression (donc un paramètre lié). Le résultat est un instantané cohérent, synchronisé sur disque si `synchronous` vaut NORMAL ou FULL | https://www.sqlite.org/lang_vacuum.html |
 | V7 | WAL : lecture seule possible si `-shm` et `-wal` existent, s'ils peuvent être créés, ou avec `immutable`. Séparer une base de son `-wal` peut perdre des transactions ou corrompre la base | https://www.sqlite.org/wal.html |
-| V8 | `sqlx` 0.8.6 `SqliteConnectOptions` : `filename`, `read_only`, `immutable`, `create_if_missing` (désactivé par défaut), `foreign_keys` (ON), `busy_timeout` (5 s), `pragma(k, v)`, `connect()` | docs.rs sqlx 0.8.6 |
+| V8 | `sqlx` 0.8.6 (identique en sqlx 0.9.1) `SqliteConnectOptions` : `filename`, `read_only`, `immutable`, `create_if_missing` (désactivé par défaut), `foreign_keys` (ON), `busy_timeout` (5 s), `pragma(k, v)`, `connect()` | docs.rs sqlx 0.8.6 |
 | V9 | `tauri-plugin-sql` v2 : le `preload` (connexion puis `migrate`) s'exécute dans le `setup` du plugin ; en cas d'erreur, ce setup échoue | source v2 |
 | V10 | Tauri 2.12.4 : plugins initialisés dans l'ordre d'enregistrement, avec un `try_for_each` qui **s'arrête à la première erreur** (le `preload` SQL ne s'exécute donc jamais après un plugin en échec). Le `setup` de l'app s'exécute ensuite, à `Ready` | source tauri ; revue |
 | V11 | `AppHandle::request_restart()` déclenche `ExitRequested` puis `Exit`. Les plugins reçoivent `Exit` et les pools SQL se ferment. `process::restart` lance le nouveau processus avant `exit(0)` | docs.rs tauri 2.12.4 ; revue |
@@ -70,7 +70,7 @@ Hors périmètre (phase 6) :
 | V22 | `VACUUM INTO` produit un fichier en journal DELETE. Les migrations sur une base restaurée tournent donc en mode rollback-journal, et un `-journal` chaud peut rester sur disque | revue |
 | V23 | `rfd` exige common-controls v6. Un binaire `cargo test` sans manifeste plante en `0xc0000139` dès qu'un test fait référence au code des dialogues | revue (reproduit) |
 | V24 | `sqlx` 0.9.0 existe (MSRV 1.94), alors que `tauri-plugin-sql` reste en 0.8. Le groupe Dependabot `tauri*` existe déjà | revue ; dépôt |
-| V25 | `_sqlx_migrations` (sqlx 0.8.6), `pragma_table_xinfo` dans l'ordre `cid` (name, type, notnull, pk, hidden) : `(version, BIGINT, 0, 1, 0)`, `(description, TEXT, 1, 0, 0)`, `(installed_on, TIMESTAMP, 1, 0, 0)`, `(success, BOOLEAN, 1, 0, 0)`, `(checksum, BLOB, 1, 0, 0)`, `(execution_time, BIGINT, 1, 0, 0)`. `version` a bien `notnull = 0` | source `sqlx-sqlite-0.8.6/src/migrate.rs` ; revue |
+| V25 | `_sqlx_migrations` (sqlx 0.8.6 ; identique en sqlx 0.9.1), `pragma_table_xinfo` dans l'ordre `cid` (name, type, notnull, pk, hidden) : `(version, BIGINT, 0, 1, 0)`, `(description, TEXT, 1, 0, 0)`, `(installed_on, TIMESTAMP, 1, 0, 0)`, `(success, BOOLEAN, 1, 0, 0)`, `(checksum, BLOB, 1, 0, 0)`, `(execution_time, BIGINT, 1, 0, 0)`. `version` a bien `notnull = 0` | source `sqlx-sqlite-0.8.6/src/migrate.rs` ; revue |
 
 ### 2.2 Supposés (vérifier pendant l'implémentation ; si faux : s'arrêter et rapporter)
 
@@ -87,7 +87,7 @@ Hors périmètre (phase 6) :
 | S9 | `filename()` + `immutable(true)` accepte un chemin contenant espaces et accents | Test B2a |
 | S10 | `tauri_plugin_opener::open_path(<dossier>, None::<&str>)` ouvre l'Explorateur (adapter à la signature exacte, sans autre chemin) | M2 |
 | S11 | Un module `dialogs` `#[cfg(not(test))]` + un **bouchon** `#[cfg(test)]` de mêmes signatures sans référence à `rfd`, plus un enregistrement du plugin hors `cfg(test)`, suffisent pour que `cargo test` ne plante pas (V23) | `rust:test` en B3. **Sinon**, repli décrit en B3 (manifeste embarqué). Si le repli échoue : s'arrêter |
-| S13 | `sqlx::Connection::begin_with("BEGIN IMMEDIATE")` existe en 0.8.6 | Compilation B4a. Sinon : `BEGIN IMMEDIATE`, puis `COMMIT`/`ROLLBACK` à la main sur la connexion dédiée |
+| S13 | `sqlx::Connection::begin_with("BEGIN IMMEDIATE")` existe en 0.8.6 | Compilation B4a. *Amendement (lot dépendances, 2026-12-29)* : toujours présent en 0.9.1. Sinon : `BEGIN IMMEDIATE`, puis `COMMIT`/`ROLLBACK` à la main sur la connexion dédiée |
 | S14 | Un `rfd::MessageDialog` synchrone (même version de `rfd` que celle tirée par `tauri-plugin-dialog`) peut s'afficher depuis le `setup` d'un plugin, avant la boucle d'événements | M11. Si l'appel bloque ou plante : s'arrêter et rapporter (garder seulement journal + marqueur) |
 
 ---
@@ -100,7 +100,7 @@ Hors périmètre (phase 6) :
 |---|---|---|
 | A. Pool du plugin (`DbInstances`) | Pas de nouvelle connexion | Repose sur des types internes du plugin ; indisponible avant son initialisation |
 | B. `rusqlite` | API synchrone | `libsqlite3-sys` est `links = "sqlite3"` : rusqlite serait figé en ancienne version et Dependabot casserait le build |
-| **C. `sqlx = { version = "0.8", default-features = false, features = ["sqlite", "runtime-tokio"] }`** | Partage `libsqlite3-sys` avec le plugin ; utilisable avant le plugin et en test | API async (fichiers via `spawn_blocking`) |
+| **C. `sqlx = { version = "0.8", default-features = false, features = ["sqlite", "runtime-tokio"] }`** | Partage `libsqlite3-sys` avec le plugin ; utilisable avant le plugin et en test | API async (fichiers via `spawn_blocking`). *Amendement (lot dépendances, 2026-12-29)* : version passée à `0.9` avec tauri-plugin-sql 2.7 |
 
 **Retenu : C.** Dependabot ignore `sqlx >= 0.9` (§10.6).
 
@@ -931,6 +931,8 @@ Dans la section `cargo` de `.github/dependabot.yml` :
         versions: ['>=0.9']
 ```
 
+*Amendement (lot dépendances, 2026-12-29)* : cet ignore Dependabot sur `sqlx` est retiré (sqlx 0.9 et tauri-plugin-sql 2.7 partagent une seule `libsqlite3-sys`). `feed-rs` y est ignoré à la place, à traiter avec le passage jiff 1.x en phase 6.
+
 ### 10.7 ADR-005 (phase 4)
 
 *Amendement (ROADMAP du 2026-12-29)* : Ressources devient la phase 4 et son ADR l'ADR-005 ; la documentation utilisateur est la phase 5. Cette section portait « ADR-006 (phase 5) ».
@@ -1019,7 +1021,7 @@ pub fn apply_retention(root: &DataRoot, keep: &str, protect: &[&str]) -> Vec<Str
 
 ### Lot B1b : instantané, archive, création, liste, commandes de base
 
-**Cargo.toml** : ajouter `sha2 = "0.10"`, `sqlx = { version = "0.8", default-features = false, features = ["sqlite", "runtime-tokio"] }` et `zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2-zlib-rs"] }`. Vérifier ensuite qu'il n'existe qu'un seul `libsqlite3-sys` et un seul `sqlx`.
+**Cargo.toml** : ajouter `sha2 = "0.10"`, `sqlx = { version = "0.8", default-features = false, features = ["sqlite", "runtime-tokio"] }` (*Amendement (lot dépendances, 2026-12-29)* : `0.9` aujourd'hui) et `zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2-zlib-rs"] }`. Vérifier ensuite qu'il n'existe qu'un seul `libsqlite3-sys` et un seul `sqlx`.
 
 **Créer** : `src/backup/sqlite.rs` (`supported_schema_version`, `snapshot_into`, `read_schema_version`), `archive.rs` (`write_archive`, `read_manifest`), `manifest.rs`, `create.rs` (`create_backup`, async ; tout le travail sur les fichiers dans un seul `spawn_blocking`, §4.4), `list.rs` (`list_backups`, `newest_full_backup`), `commands.rs` (`backup_list`, `backup_create`, `backup_open_folder`), `test_support.rs` (`#[cfg(test)]`).
 
@@ -1043,7 +1045,7 @@ pub fn apply_retention(root: &DataRoot, keep: &str, protect: &[&str]) -> Vec<Str
 
 **Critères**
 - **CA-B1b.1** Les tests et les commandes de vérification passent.
-- **CA-B1b.2** Un seul `libsqlite3-sys` et un seul `sqlx`. `zip` est compilé sans zstd, bzip2, aes ni lzma (sortie de `cargo tree -e features -i zip` jointe au rapport). Dependabot est à jour.
+- **CA-B1b.2** Un seul `libsqlite3-sys` et un seul `sqlx` (*Amendement (lot dépendances, 2026-12-29)* : 0.40.0 et 0.9.1). `zip` est compilé sans zstd, bzip2, aes ni lzma (sortie de `cargo tree -e features -i zip` jointe au rapport). Dependabot est à jour.
 - **CA-B1b.3** Aucune commande n'a d'argument de chemin. `rename_with_retry` n'est jamais appelé hors d'un `spawn_blocking` dans du code async (revue de code).
 
 **Arrêt** : S1 (sans repli possible), S3, ou un DDL de `_sqlx_migrations` différent de V25.

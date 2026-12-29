@@ -73,7 +73,10 @@ impl Fixture {
     pub fn exec(&self, sql: &str) {
         run(async {
             let mut conn = self.open().await;
-            sqlx::raw_sql(sql).execute(&mut conn).await.expect("exec");
+            sqlx::raw_sql(sqlx::AssertSqlSafe(sql.to_string()))
+                .execute(&mut conn)
+                .await
+                .expect("exec");
             conn.close().await.expect("close");
         });
     }
@@ -86,7 +89,10 @@ impl Fixture {
                 .execute(&mut conn)
                 .await
                 .expect("pragma");
-            sqlx::raw_sql(sql).execute(&mut conn).await.expect("exec");
+            sqlx::raw_sql(sqlx::AssertSqlSafe(sql.to_string()))
+                .execute(&mut conn)
+                .await
+                .expect("exec");
             conn.close().await.expect("close");
         });
     }
@@ -97,7 +103,9 @@ impl Fixture {
     pub fn exec_error(&self, sql: &str) -> Option<String> {
         run(async {
             let mut conn = self.open().await;
-            let result = sqlx::raw_sql(sql).execute(&mut conn).await;
+            let result = sqlx::raw_sql(sqlx::AssertSqlSafe(sql.to_string()))
+                .execute(&mut conn)
+                .await;
             conn.close().await.expect("close");
             result.err().map(|e| e.to_string())
         })
@@ -106,7 +114,9 @@ impl Fixture {
     pub fn exec_fails(&self, sql: &str) -> bool {
         run(async {
             let mut conn = self.open().await;
-            let result = sqlx::raw_sql(sql).execute(&mut conn).await;
+            let result = sqlx::raw_sql(sqlx::AssertSqlSafe(sql.to_string()))
+                .execute(&mut conn)
+                .await;
             conn.close().await.expect("close");
             result.is_err()
         })
@@ -131,7 +141,7 @@ impl Fixture {
     pub fn scalar(&self, sql: &str) -> i64 {
         run(async {
             let mut conn = self.open().await;
-            let value = sqlx::query_scalar::<_, i64>(sql)
+            let value = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(sql.to_string()))
                 .fetch_one(&mut conn)
                 .await
                 .expect("scalar");
@@ -143,7 +153,7 @@ impl Fixture {
     pub fn text(&self, sql: &str) -> String {
         run(async {
             let mut conn = self.open().await;
-            let value = sqlx::query_scalar::<_, String>(sql)
+            let value = sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(sql.to_string()))
                 .fetch_one(&mut conn)
                 .await
                 .expect("text");
@@ -342,10 +352,13 @@ pub fn forge_wrong_type_goal(db: &Path) {
         assert_ne!(relaxed, original, "the table is STRICT");
         set_schema(db, &relaxed).await;
         let mut conn = open(db).await;
-        sqlx::raw_sql(&goal_insert_sql(&[("current_value", "'abc'")]))
-            .execute(&mut conn)
-            .await
-            .expect("insert");
+        sqlx::raw_sql(sqlx::AssertSqlSafe(goal_insert_sql(&[(
+            "current_value",
+            "'abc'",
+        )])))
+        .execute(&mut conn)
+        .await
+        .expect("insert");
         conn.close().await.expect("close");
         set_schema(db, &original).await;
     });

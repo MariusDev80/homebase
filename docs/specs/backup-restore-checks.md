@@ -35,7 +35,7 @@
 ### 1.1 Faits vérifiés (confirmés par la revue)
 | # | Fait | Source |
 |---|---|---|
-| V1 | Dans `sqlite3AddCheckConstraint`, l'expression d'un `CHECK` n'est conservée que si `!sqlite3BtreeIsReadonly(...)`. Sinon, elle est supprimée dès l'analyse du schéma. Une connexion `read_only` n'a donc **aucun** `CHECK` à vérifier, quel que soit le pragma. Même cause pour un `ATTACH` en lecture seule | SQLite 3.46.0 `src/build.c` |
+| V1 | Dans `sqlite3AddCheckConstraint`, l'expression d'un `CHECK` n'est conservée que si `!sqlite3BtreeIsReadonly(...)`. Sinon, elle est supprimée dès l'analyse du schéma. Une connexion `read_only` n'a donc **aucun** `CHECK` à vérifier, quel que soit le pragma. Même cause pour un `ATTACH` en lecture seule | SQLite 3.46.0 `src/build.c` (vérification d'époque ; embarquée depuis le lot dépendances, 2026-12-29 : 3.54.1) |
 | V2 | `integrity_check` et `quick_check` vérifient `NOT NULL` (« NULL value in %s.%s ») et les types `STRICT` (« non-%s value in %s.%s »), sans condition de lecture seule. L'étape 1 actuelle refuse donc **déjà** une ligne de type faux. Les `CHECK` sont vérifiés si `pTab->pCheck` existe et si `SQLITE_IgnoreChecks` est absent (`sqlite3.c` l. 140736). Les messages ne contiennent que des noms, jamais de valeur | SQLite 3.46.0 `src/pragma.c` |
 | V3 | `quick_check` = `integrity_check` sans les contrôles `UNIQUE` ni la cohérence des index ; O(N) au lieu de O(N log N) | https://www.sqlite.org/pragma.html#pragma_quick_check |
 | V4 | Constaté en AL2, puis confirmé par la revue (S1, S2) : sur une connexion en écriture, `quick_check` et `integrity_check` signalent « CHECK constraint failed » ; `json_valid`, `strftime` et `date` s'évaluent avec `trusted_schema=OFF` | `app-launchers.md` §16.6 ; revue |
@@ -55,10 +55,10 @@
 ### 1.2 Supposé
 | # | Supposition | Vérifiée par |
 |---|---|---|
-| S3 | sqlx-sqlite 0.8.6 avec les options par défaut ne fixe pas `journal_mode` et ne lance pas `optimize` à la fermeture (confirmé par la revue ; de toute façon seule la copie serait touchée) | — |
+| S3 | sqlx-sqlite 0.8.6 avec les options par défaut ne fixe pas `journal_mode` et ne lance pas `optimize` à la fermeture (confirmé par la revue ; de toute façon seule la copie serait touchée). *Amendement (lot dépendances, 2026-12-29)* : le projet est en sqlx 0.9.1 ; à revérifier sur 0.9.1 si ce point redevient critique | — |
 | S4 | Pour une base réaliste (quelques Mio, ~20 000 lignes), le surcoût total reste sous 1 s. Pour 1 Gio forgé, il est de l'ordre de la minute, mais borné | CA-RC2-5 |
 | S5 | On peut forger une base UTF-16 qui passe les étapes 1 à 4 (`PRAGMA encoding = 'UTF-16le'` avant toute table) | CA-RC1-5. Sinon : test unitaire de la garde seule, écart rapporté |
-| S6 | `octet_length` existe dans la SQLite embarquée (fonction ajoutée en 3.43.0 ; `libsqlite3-sys` 0.30.1 embarque la 3.46, constaté en AL2) et ne charge pas la valeur d'une colonne | Le test de plafond de RC1 passe, et `SELECT sqlite_version()` dans le rapport. Si c'est faux : **s'arrêter et rapporter** |
+| S6 | `octet_length` existe dans la SQLite embarquée (fonction ajoutée en 3.43.0 ; `libsqlite3-sys` 0.30.1 embarque la 3.46, constaté en AL2 ; *Amendement (lot dépendances, 2026-12-29)* : `libsqlite3-sys` 0.40.0 embarque la 3.54.1) et ne charge pas la valeur d'une colonne | Le test de plafond de RC1 passe, et `SELECT sqlite_version()` dans le rapport. Si c'est faux : **s'arrêter et rapporter** |
 
 ---
 

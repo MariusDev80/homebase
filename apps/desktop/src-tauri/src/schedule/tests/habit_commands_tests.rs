@@ -124,7 +124,7 @@ impl Fx {
     async fn count(&self, table: &str) -> i64 {
         let mut conn = store::connect(&self.ctx.db).await.expect("connect");
         let sql = format!("SELECT COUNT(*) FROM {table}");
-        let n = sqlx::query_scalar(&sql)
+        let n = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.to_string()))
             .fetch_one(&mut conn)
             .await
             .expect("count");
@@ -134,7 +134,10 @@ impl Fx {
 
     async fn exec(&self, sql: &str) {
         let mut conn = store::connect(&self.ctx.db).await.expect("connect");
-        sqlx::query(sql).execute(&mut conn).await.expect("exec");
+        sqlx::query(sqlx::AssertSqlSafe(sql.to_string()))
+            .execute(&mut conn)
+            .await
+            .expect("exec");
         store::close(conn).await;
     }
 
@@ -1236,7 +1239,10 @@ async fn raw_exec(fx: &Fx, statements: &[&str]) {
         .await
         .expect("pragma");
     for sql in statements {
-        sqlx::query(sql).execute(&mut conn).await.expect("exec");
+        sqlx::query(sqlx::AssertSqlSafe(sql.to_string()))
+            .execute(&mut conn)
+            .await
+            .expect("exec");
     }
     store::close(conn).await;
 }

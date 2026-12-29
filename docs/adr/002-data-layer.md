@@ -47,7 +47,7 @@ Sources consultées le 2026-10-20. Le code du plugin a été lu sur la branche `
 | S5 | `crypto.randomUUID()` est disponible dans la WebView2 (origine `http://tauri.localhost`, traitée comme contexte sécurisé par Chromium) | **Supposé** : fallback prévu | — |
 | S6 | `@angular/build:unit-test` accepte une option `exclude` pour retirer `src/app/data/**` du runner Angular | **Supposé** : l'implementer vérifie, sinon s'arrête et rapporte | — |
 
-*Amendement (spec typed-data-commands, 2026-11-25)* : F13, F14, S3 et S4 ne concernent plus la production (le front n'appelle plus le plugin). Fait ajouté, vérifié dans les sources : sans permission `sql:*`, toute commande `plugin:sql|*` est refusée par l'ACL de Tauri (tauri 2.12.6, tauri-utils 2.10.4, tauri-plugin-sql 2.6.0 ; détail : spec typed-data-commands §9 R1).
+*Amendement (spec typed-data-commands, 2026-11-25)* : F13, F14, S3 et S4 ne concernent plus la production (le front n'appelle plus le plugin). Fait ajouté, vérifié dans les sources : sans permission `sql:*`, toute commande `plugin:sql|*` est refusée par l'ACL de Tauri (tauri 2.12.6, tauri-utils 2.10.4, tauri-plugin-sql 2.6.0 ; *Amendement (lot dépendances, 2026-12-29)* : revérifié pour 2.7.0, ACL inchangée ; détail : spec typed-data-commands §9 R1).
 
 ---
 

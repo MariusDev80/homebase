@@ -85,7 +85,7 @@ Références de lignes : `node_modules/angular-gridster2/fesm2022/angular-gridst
 | S4 | `@defer (on immediate)` se joue dans TestBed avec `deferBlockBehavior: DeferBlockBehavior.Playthrough` | specs du lot C3a |
 | S5 | `tauri dev --config <fichier>` fusionne le fichier ; un chemin relatif est résolu depuis le dossier courant (racine du dépôt) | Lot 0, critère 0-1 |
 | S6 | `package_info().name` suit `productName` de la configuration fusionnée (le titre de fenêtre, fixé à part dans `app.windows[0].title`, reste « Homebase ») | Lot 0, étape 3 (valeur `Run` « Homebase Dev ») |
-| S7 | Le feature `migrate` de sqlx 0.8 est disponible dans le crate de l'app (unification avec `tauri-plugin-sql`) | Lot C1, test du vrai migrateur |
+| S7 | Le feature `migrate` de sqlx 0.8 (0.9 depuis le lot dépendances, 2026-12-29) est disponible dans le crate de l'app (unification avec `tauri-plugin-sql`) | Lot C1, test du vrai migrateur |
 | S8 | Zone client ≈ fenêtre − 39 px en hauteur et − 16 px en largeur (tailles du D4) | M1 |
 
 ---
