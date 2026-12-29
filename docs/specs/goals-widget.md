@@ -1,6 +1,6 @@
 # Mini-spec : widget Objectifs
 
-- **Statut** : proposée (décisions GD1 à GD6 à valider par Marius, §2.1)
+- **Statut** : acceptée (2026-12-29). GD1 à GD6 validées par Marius le 2026-12-29 telles que recommandées (§2.1) ; Marius confirme le besoin du filtre par étiquette propre à chaque widget (un tableau Hypixel n'affiche que « SkyBlock »).
 - **Date** : 2026-12-29
 - **Auteur** : architect (Opus)
 - **Destinataire** : `implementer` (Sonnet), en **trois lots** (§10) : G1 (Rust : V11, commandes `goal_*`), G2 (front : données, store, logique pure, source calendrier), G3 (widget). Chaque lot lit aussi `CLAUDE.md` (Sécurité, Conventions), `docs/DESIGN.md` (§3 « Panneau dans une carte », « Ligne de tâche », §5), ADR-001 §3.2 et §3.4, ADR-002 (O3), ADR-003 §3.1, ADR-004 §3.2, `docs/specs/habits.md` §4.4 et §4.7 (modèle du store, de la fiche et de la liste), `docs/specs/app-launchers.md` §16.6 à §16.8 (lecture tolérante, isolation bidi).
@@ -55,27 +55,27 @@
 ### 2.1 Décisions pour Marius
 Chaque ligne donne la recommandation de l'architecte ; la spec est écrite pour elle.
 
-- **GD1 — Modèle de progression. Décision pour Marius.**
+- **GD1 — Modèle de progression. Validée par Marius (2026-12-29).**
   - *Recommandation* : **valeur actuelle / valeur cible entières**, unité libre facultative (« niveaux », « coins », « % »). Bornes : actuelle 0 à 10¹², cible 1 à 10¹². L'objectif est **atteint** quand actuelle ≥ cible (dépassement permis : « 32 / 30 », barre pleine). Pourcentage affiché = `floor(100 × actuelle / cible)` plafonné à 100 (99,6 % reste « 99 % » tant que ce n'est pas atteint).
   - *Options* : a) **actuelle/cible** ; b) pourcentage seul (= a avec cible 100 et unité « % ») ; c) liste d'étapes cochables (table d'étapes, ordre, cascade) ; d) mélange a + c.
   - *Conséquences* : a couvre « niveau 30 en Farming » et « 1 000 000 000 coins » ; b est inclus dans a ; c ou d coûtent une table, des commandes et une UI de plus (spec à part si besoin). Pas de valeur de départ : « 23 / 30 » se lit depuis 0.
-- **GD2 — « Durée définie ». Décision pour Marius.**
+- **GD2 — « Durée définie ». Validée par Marius (2026-12-29).**
   - *Recommandation* : **échéance facultative seule** (`due_on`, date murale, ADR-003 : jamais d'heure ni de fuseau), avec des raccourcis de saisie « Dans 1 semaine / 1 mois / 3 mois » calculés depuis aujourd'hui (`addDays`, `addMonths`). Retard = échéance < aujourd'hui (fuseau de l'utilisateur) et non atteint. Calendrier : un événement « toute la journée » le jour de l'échéance ; en retard, reporté sur aujourd'hui avec le statut « en retard » (même règle que les tâches).
   - *Options* : a) **échéance facultative** ; b) échéance obligatoire ; c) période début + échéance (barre sur plusieurs jours dans le Mois) ; d) durée en jours stockée.
   - *Conséquences* : b interdit les objectifs au long cours ; c ajoute une colonne, une contrainte d'ordre et une barre qui encombre le Mois des semaines durant ; d recalcule une date à chaque lecture (contraire à ADR-003 : on stocke la date).
-- **GD3 — Étiquette. Décision pour Marius.**
+- **GD3 — Étiquette. Validée par Marius (2026-12-29).**
   - *Recommandation* : **une étiquette libre facultative** par objectif, 1 à 32 caractères après `hbTrim`, sans caractère de contrôle ni de mise en forme. Comparée **sans casse** (`toLowerCase`) : à l'enregistrement, une saisie « skyblock » reprend l'orthographe existante « SkyBlock » (§5.2). Filtre par étiquette dans la configuration de chaque widget.
   - *Options* : a) **une étiquette** ; b) plusieurs (table `goal_tags` ou tableau JSON).
   - *Conséquences* : b demande une table de jointure, des commandes et un filtre multiple ; PLAN §5 parle d'« étiquette » au singulier.
-- **GD4 — Portée des objectifs. Décision pour Marius.**
+- **GD4 — Portée des objectifs. Validée par Marius (2026-12-29).**
   - *Recommandation* : **globaux** (comme les habitudes, H5) : tous les widgets Objectifs voient les mêmes objectifs, chacun filtré par sa config (« SkyBlock » sur le tableau de jeu, tout sur l'accueil). Supprimer un widget ne supprime rien.
   - *Options* : a) **globaux** ; b) rattachés à une instance de widget (`ON DELETE CASCADE`, comme les tâches).
   - *Conséquences* : b perd les objectifs avec le widget et les rend invisibles ailleurs ; a impose une confirmation explicite de suppression d'un objectif (§6.4).
-- **GD5 — Historique de progression. Décision pour Marius.**
+- **GD5 — Historique de progression. Validée par Marius (2026-12-29).**
   - *Recommandation* : **aucun en v1** : seules `completed_at` (« Atteint le 2 janvier ») et `updated_at` sont gardées.
   - *Options* : a) **aucun** ; b) journal des changements (table `goal_progress`, une ligne par écriture, purge) et courbe dans la fiche.
   - *Conséquences* : b double le Rust (table, purge, bornes de plage) et ajoute un graphique ; faisable plus tard par une migration sans toucher `goals`.
-- **GD6 — Export JSON. Décision pour Marius.**
+- **GD6 — Export JSON. Validée par Marius (2026-12-29).**
   - *Recommandation* : objectifs dans la **sauvegarde seulement**, **pas** dans l'export JSON de configuration, comme tâches, rappels et habitudes (V6).
   - *Options* : a) **sauvegarde seulement** ; b) export et import JSON (`formatVersion` 4, aperçu, règle de remplacement des objectifs absents du fichier).
   - *Conséquences* : l'export JSON reste « disposition et préférences ». b change `config_transfer.rs`, son aperçu, ADR-001 §3.5 et l'import (un import pourrait effacer des objectifs) ; à traiter avec les autres données utilisateur si Marius le veut.
