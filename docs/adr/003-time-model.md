@@ -24,6 +24,7 @@ Homebase manipulera plusieurs sortes de temps :
 | Rappels datés (« le 3 novembre à 9 h ») | 2 | **heure murale + fuseau** |
 | Rappels récurrents (« chaque lundi à 9 h ») | 2 | heure murale + fuseau + RRULE |
 | Habitudes (jours cochés, jours attendus) | 2 | dates murales + RRULE sur des dates. *Amendement (spec habits, 2026-11-17)* : dates murales ; jours de la semaine ou N fois par semaine ISO (pas de RRULE, spec habits D2) |
+| Objectifs (échéance, atteint le) | 3 | échéance = **date murale** ; `completed_at` = instant. *Amendement (spec goals-widget, 2026-12-29)* |
 | Calendrier agrégé (`CalendarSource`) | 2 | occurrences sur une plage |
 
 Contraintes : application Windows mono-utilisateur, sans serveur, SQLite, front Angular 21 (WebView2), planificateur de rappels en Rust (phase 2). Exigences du PLAN : stockage UTC + fuseau IANA, récurrence RRULE, aucun calcul de date « à la main », tests obligatoires sur les changements d'heure, et **un seul moteur de vérité** pour l'expansion des occurrences qui déclenchent des notifications : le Rust.
