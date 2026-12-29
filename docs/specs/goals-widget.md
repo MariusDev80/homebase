@@ -234,11 +234,13 @@ Chaque commande est une enveloppe d'une fonction `pub(crate)` sur `&DataCtx` (mo
 ### 4.4 Restauration : étape 5b de `backup/validate.rs`
 Dans le bloc 5b existant (après `app_launchers`), ajouter : si `version >= 11`, `SELECT count(*) FROM goals WHERE NOT COALESCE((GOAL_SANE_SQL), 0)` ; > 0 → `invalid(ArchiveProblem::IntegrityFailed)`. Commentaire : la condition est la constante de `data/goals.rs`, tenue identique à V11 par CA-G1-3. La connexion reste en lecture seule (aucune ouverture en écriture de l'archive).
 
+*Note (spec backup-restore-checks, C4, 2026-12-29)* : contrôle explicite remplacé par la vérification générique (`quick_check` sur une copie privée jetable). `COUNT_INVALID_SQL` ne sert plus qu'à `goal_list`.
+
 ### 4.5 Forger une ligne de type faux (tests, S4)
 1. Lire `SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = 'goals'` (texte d'origine).
 2. `PRAGMA writable_schema = ON; UPDATE sqlite_schema SET sql = replace(sql, ') STRICT', ')') WHERE type = 'table' AND name = 'goals'; PRAGMA writable_schema = OFF;` puis fermer et rouvrir la connexion.
 3. `PRAGMA ignore_check_constraints = ON;` puis insérer une ligne saine sauf `current_value = 'abc'` (texte non convertible : reste `text` malgré l'affinité INTEGER).
-4. Rétablir le texte d'origine par `writable_schema` (même méthode, `SET sql = ?1`), fermer, rouvrir. Le schéma redevient identique à `expected_schema(11)`, si bien qu'une archive ainsi forgée atteint l'étape 5b.
+4. Rétablir le texte d'origine par `writable_schema` (même méthode, `SET sql = ?1`), fermer, rouvrir. Le schéma redevient identique à `expected_schema(11)`, si bien qu'une archive ainsi forgée est refusée dès l'étape 1 (`integrity_check` contrôle les types `STRICT`, spec backup-restore-checks V2).
 
 ---
 

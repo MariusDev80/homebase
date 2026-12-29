@@ -322,7 +322,7 @@ Rapport attendu à chaque lot : fichiers, résultats des commandes, S3 à S6 con
 
 ---
 
-## 12. Amendements proposés (non appliqués)
+## 12. Amendements (appliqués le 2026-12-29 par l'orchestrateur)
 - **`docs/ROADMAP.md`, phase 3** : remplacer l'item « (O→S) Sauvegardes : contraintes `CHECK`… » par « (O) Mini-spec `docs/specs/backup-restore-checks.md` » (cochée), suivie de deux lignes :
   - `(S) Lot RC1 : CHECK revérifiés sur copie privée, encodage UTF-8, plafond de taille, retrait de l'étape 5b` ;
   - `(S) Lot RC2 : balayage UTF-8 des colonnes TEXT à la restauration`.
