@@ -104,9 +104,10 @@ Hors périmètre (phase 6) :
 
 **Retenu : C.** Dependabot ignore `sqlx >= 0.9` (§10.6).
 
-Trois réglages de connexion :
+Quatre réglages de connexion (*amendement, spec backup-restore-checks, 2026-12-29* : quatrième réglage) :
 - **Instantané** : `filename(db).read_only(true)` (S1).
 - **Inspection** d'une base non fiable : `filename(f).read_only(true).immutable(true)` + `pragma("trusted_schema", "OFF")`, `pragma("cell_size_check", "ON")`, `pragma("mmap_size", "0")`. Seulement des `SELECT` et des `PRAGMA` de lecture.
+- **Copie de contrôle** (jetable, `<dest>\.inspect\homebase.db`, jamais installée) : `read_only(false)`, `create_if_missing(false)`, `foreign_keys(false)`, pragmas `trusted_schema=OFF`, `ignore_check_constraints=OFF`, `cell_size_check=ON`, `mmap_size=0`, `query_only=ON`. Seulement `PRAGMA quick_check` (spec backup-restore-checks).
 - **Écriture** (import de configuration) : `filename(db).create_if_missing(false)`, réglages sqlx par défaut.
 
 ### D2. Format d'archive : zip avec manifeste
@@ -353,8 +354,8 @@ Entrées directes de `backups\` avec un nom valide, triées par `stamp` décrois
    - `size_mismatch`, `checksum_mismatch`, `corrupt_entry` selon le cas ;
    - pour une image, la signature doit correspondre à l'extension, sinon `image_type_mismatch` ;
    - `manifest.json` est réécrit dans `dest`.
-9. **Inspection** de `dest\homebase.db` (connexion d'inspection D1). Une erreur d'ouverture donne `not_sqlite`. L'ordre est **imposé** : lire `_sqlx_migrations` avant la comparaison de schéma est sûr, car la connexion est `immutable`, avec `trusted_schema=OFF`, et ne fait que des `SELECT`.
-   1. `PRAGMA integrity_check` : une ligne unique `ok`, sinon `integrity_failed`.
+9. **Inspection** de `dest\homebase.db` (connexion d'inspection D1). Une erreur d'ouverture donne `not_sqlite`. L'ordre est **imposé** : lire `_sqlx_migrations` avant la comparaison de schéma est sûr, car la connexion est `immutable`, avec `trusted_schema=OFF`, et ne fait que des `SELECT`. *Amendement (spec backup-restore-checks, 2026-12-29)* : cela vaut pour la connexion d'inspection ; l'étape 5b ouvre en écriture une **copie privée**, jamais `dest\homebase.db`.
+   1. `PRAGMA integrity_check` : une ligne unique `ok`, sinon `integrity_failed`. En lecture seule, il vérifie `NOT NULL`, les types `STRICT` et les index, mais **pas** les `CHECK` (SQLite les écarte dès l'analyse du schéma d'une base en lecture seule) : voir 5b.
    2. **Table `_sqlx_migrations`** : `SELECT type, sql FROM sqlite_schema WHERE name = '_sqlx_migrations'`.
       - Aucune ligne → `not_homebase`.
       - `type <> 'table'`, ou `sql` qui ne commence pas par `CREATE TABLE ` (ce qui exclut `CREATE VIRTUAL TABLE`) → `unexpected_schema`.
@@ -365,7 +366,11 @@ Entrées directes de `backups\` avec un nom valide, triées par `stamp` décrois
       - `('table', 'sqlite_stat4', 'sqlite_stat4', 'CREATE TABLE sqlite_stat4(tbl,idx,neq,nlt,ndlt,sample)')`.
 
       Toute autre différence → `unexpected_schema`, y compris un déclencheur nommé `sqlite_*` (V21) et toute variante de `_sqlx_migrations` aux mêmes colonnes (`CHECK`, `DEFAULT`, `ON CONFLICT`, `COLLATE`, `PRIMARY KEY DESC`, `REFERENCES … ON DELETE CASCADE` : pièges persistants qui casseraient les migrations suivantes). *Amendement (revue B2a, 2026-10-21)* : la vérification par préfixe et colonnes (9.2) ne sert plus qu'à la priorité des erreurs. Toute lecture de `sqlite_schema` ou de `_sqlx_migrations` utilise `try_get` (un `sql` stocké en BLOB via `writable_schema` est chargé par SQLite) → `unexpected_schema`, jamais de panique. Les erreurs SQLite sont classées par code primaire (`code & 0xFF` = 11 ou 26 → `integrity_failed`). L'ouverture de l'archive appelle `validate_header_consistency()` (en-tête local ≠ répertoire central → `corrupt_entry`).
+   4b. *Amendement (spec backup-restore-checks, 2026-12-29)* : `PRAGMA encoding` doit valoir `UTF-8`, sinon `unexpected_schema`.
+   4c. *Amendement (idem)* : aucune ligne d'une table du schéma de confiance n'a plus de 1 Mio de texte (somme des `octet_length` de ses colonnes `TEXT`, mesurée sans charger les valeurs), sinon `integrity_failed`.
    5. `PRAGMA foreign_key_check` doit être vide, sinon `foreign_key_violation`.
+   5b. *Amendement (idem)* : `PRAGMA quick_check` sur une copie privée jetable `dest\.inspect\homebase.db` (réglage « copie de contrôle » de D1), supprimée ensuite ; SQLite y vérifie tous les `CHECK` de toutes les tables. Résultat différent de `ok` → `integrity_failed`. Les erreurs d'E/S restent `disk_full`/`io`.
+   5c. *Amendement (idem)* : chaque colonne `TEXT` du schéma de confiance est lue en octets, par pages de 32 lignes, et doit être de l'UTF-8 valide, sinon `integrity_failed`. Les codes SQLite 11, 18 et 26 donnent `integrity_failed` à toutes les étapes.
    6. `manifest.schemaVersion` différent de `v` → `manifest_mismatch`.
 10. Renvoyer le manifeste.
 

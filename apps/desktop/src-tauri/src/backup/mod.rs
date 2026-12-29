@@ -27,6 +27,9 @@ pub mod restore;
 #[cfg(test)]
 mod restore_tests;
 pub mod retention;
+mod rows;
+#[cfg(test)]
+mod rows_tests;
 pub mod sqlite;
 pub mod startup;
 pub mod status;

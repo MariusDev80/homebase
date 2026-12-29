@@ -6,6 +6,7 @@ use super::error::{ArchiveProblem, BackupError};
 use super::manifest::{Manifest, ManifestFile, MANIFEST_FORMAT, MANIFEST_VERSION};
 use super::names::BackupKind;
 use super::paths::DataRoot;
+use super::rows_tests::{forge, forged_check_cases, make_healthy_database, oversized_note_sql};
 use super::sqlite::supported_schema_version;
 use super::test_support::{make_database, make_database_with_migrator, run};
 use super::validate::*;
@@ -1456,8 +1457,8 @@ fn forged_app_row(column: &str, value: &str) -> String {
 }
 
 /// Spec app-launchers §16.7 (S12 refuted): `integrity_check` does not report a CHECK violation
-/// on the read-only validation connection, so the rows are checked explicitly: one forged row
-/// per CHECK of V10, each refused.
+/// on the read-only validation connection, so the CHECKs are re-run by `quick_check` on a private
+/// writable copy (spec backup-restore-checks): one forged row per CHECK of V10, each refused.
 #[test]
 fn a_forged_app_launcher_row_breaking_a_check_is_refused() {
     let long_label = format!("'{}'", "x".repeat(81));
@@ -1585,7 +1586,8 @@ fn a_forged_goal_row_breaking_a_check_is_refused() {
 }
 
 /// A row of the wrong storage type (forged by removing `STRICT` from the schema text, then
-/// restoring it): the schema is the expected one, the row is refused by step 5b.
+/// restoring it): the schema is the expected one, the row is refused by step 1 (`integrity_check` checks the
+/// `STRICT` types even on a read-only connection).
 #[test]
 fn a_forged_goal_row_of_the_wrong_type_is_refused() {
     let work = TempDir::new().expect("tmp");
@@ -1625,4 +1627,248 @@ fn healthy_goal_rows_are_accepted_by_the_validation() {
     let dir = TempDir::new().expect("tmp");
     let path = db_archive(&dir, 10, "");
     try_extract(&path).expect("accepted");
+}
+
+// ---- Spec backup-restore-checks (lot RC1) ----
+
+/// Archive of a database written by `make_healthy_database` then `forge` (`sql` empty: as is).
+fn healthy_archive(dir: &TempDir, sql: &str) -> PathBuf {
+    let work = TempDir::new().expect("tmp");
+    let db = work.path().join("m.db");
+    make_healthy_database(&db);
+    if !sql.is_empty() {
+        forge(&db, sql);
+    }
+    let bytes = fs::read(&db).expect("read");
+    archive(dir.path(), &bytes, &[], supported_schema_version(), |_| {})
+}
+
+/// The CHECKs are re-run on every table, including those added by `ALTER TABLE` (spec CA-RC1-2).
+#[test]
+fn a_row_breaking_a_check_is_refused_in_every_table() {
+    let cases = forged_check_cases();
+    for needed in [
+        "UPDATE dashboards SET icon = 'BAD!'",
+        "UPDATE dashboards SET theme = '[]'",
+        "UPDATE todos SET important = 2",
+        "UPDATE net_targets SET scope = 'lan'",
+        "UPDATE feed_filters SET authors = 'x'",
+        "UPDATE reminder_deliveries SET outcome = 'x'",
+    ] {
+        assert!(cases.iter().any(|(_, sql)| sql == needed), "{needed}");
+    }
+    for (table, sql) in &cases {
+        let dir = TempDir::new().expect("tmp");
+        let path = healthy_archive(&dir, sql);
+        assert_eq!(
+            refused(&path),
+            ArchiveProblem::IntegrityFailed,
+            "{table}: {sql}"
+        );
+    }
+}
+
+#[test]
+fn healthy_archives_of_every_version_are_accepted() {
+    for version in 1..=supported_schema_version() {
+        let dir = TempDir::new().expect("tmp");
+        let path = db_archive(&dir, version, "");
+        try_extract(&path).unwrap_or_else(|e| panic!("v{version}: {e:?}"));
+    }
+    let dir = TempDir::new().expect("tmp");
+    let path = healthy_archive(&dir, "");
+    try_extract(&path).expect("healthy database");
+}
+
+#[test]
+fn a_check_of_an_older_schema_is_enforced() {
+    let dir = TempDir::new().expect("tmp");
+    let path = db_archive(
+        &dir,
+        6,
+        "PRAGMA ignore_check_constraints = ON; UPDATE dashboards SET icon = 'BAD!'",
+    );
+    assert_eq!(refused(&path), ArchiveProblem::IntegrityFailed);
+    // v9 has no `goals` table: the generic check still applies.
+    let dir = TempDir::new().expect("tmp");
+    let path = db_archive(
+        &dir,
+        9,
+        "PRAGMA ignore_check_constraints = ON; \
+         INSERT INTO net_targets (id, kind, scope, url, host, port, label, consented_at, created_at, updated_at) \
+         VALUES ('00000000-0000-4000-8000-0000000000e1', 'feed', 'lan', 'https://example.com/f', 'example.com', NULL, 'Feed', \
+         '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+    );
+    assert_eq!(refused(&path), ArchiveProblem::IntegrityFailed);
+}
+
+/// The staged database is the one of the archive, byte for byte, and nothing is left next to it
+/// (a leftover would make `restore-pending` refused at startup).
+#[test]
+fn the_staged_database_is_never_written() {
+    for wal in [false, true] {
+        let work = TempDir::new().expect("tmp");
+        let db = work.path().join("m.db");
+        make_healthy_database(&db);
+        if wal {
+            forge(&db, "PRAGMA journal_mode = WAL");
+        }
+        let bytes = fs::read(&db).expect("read");
+        if wal {
+            assert_eq!((bytes[18], bytes[19]), (2, 2), "the header says WAL");
+        }
+        let dir = TempDir::new().expect("tmp");
+        let path = archive(
+            dir.path(),
+            &bytes,
+            &[(image_name(), PNG.to_vec())],
+            supported_schema_version(),
+            |_| {},
+        );
+        let manifest = try_extract(&path).expect("accepted");
+        let dest = dir.path().join("dest");
+        let staged = fs::read(dest.join("homebase.db")).expect("staged");
+        let listed = manifest
+            .files
+            .iter()
+            .find(|f| f.path == "homebase.db")
+            .expect("db entry");
+        assert_eq!(sha(&staged), listed.sha256);
+        assert_eq!(staged, bytes);
+        let expected: BTreeSet<String> = [
+            "manifest.json".to_owned(),
+            "homebase.db".to_owned(),
+            "images".to_owned(),
+            format!("images/{}", image_name()),
+        ]
+        .into();
+        assert_eq!(listing(&dest), expected, "wal = {wal}");
+    }
+}
+
+/// S5: a UTF-16 database whose schema is the expected one passes steps 1 to 4.
+#[test]
+fn a_utf16_database_is_refused() {
+    use sha2::Sha384;
+    let work = TempDir::new().expect("tmp");
+    let db = work.path().join("m.db");
+    run(async {
+        let options = SqliteConnectOptions::new()
+            .filename(&db)
+            .create_if_missing(true)
+            .journal_mode(SqliteJournalMode::Delete);
+        let mut conn = SqliteConnection::connect_with(&options)
+            .await
+            .expect("open");
+        sqlx::raw_sql("PRAGMA encoding = 'UTF-16le'")
+            .execute(&mut conn)
+            .await
+            .expect("encoding");
+        sqlx::raw_sql(SQLX_MIGRATIONS_DDL)
+            .execute(&mut conn)
+            .await
+            .expect("ddl");
+        for m in crate::db::migrations() {
+            sqlx::raw_sql(m.sql).execute(&mut conn).await.expect("sql");
+            sqlx::query(
+                "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) VALUES (?1, ?2, 1, ?3, 0)",
+            )
+            .bind(m.version)
+            .bind(m.description)
+            .bind(Sha384::digest(m.sql.as_bytes()).to_vec())
+            .execute(&mut conn)
+            .await
+            .expect("record");
+        }
+        let encoding: String = sqlx::query_scalar("PRAGMA encoding")
+            .fetch_one(&mut conn)
+            .await
+            .expect("read encoding");
+        assert_eq!(encoding, "UTF-16le");
+        conn.close().await.expect("close");
+    });
+    let bytes = fs::read(&db).expect("read");
+    let dir = TempDir::new().expect("tmp");
+    let path = archive(dir.path(), &bytes, &[], supported_schema_version(), |_| {});
+    assert_eq!(refused(&path), ArchiveProblem::UnexpectedSchema);
+}
+
+#[test]
+fn an_oversized_text_row_is_refused() {
+    let dir = TempDir::new().expect("tmp");
+    let path = healthy_archive(&dir, &oversized_note_sql());
+    assert_eq!(refused(&path), ArchiveProblem::IntegrityFailed);
+}
+
+// ---- Spec backup-restore-checks (lot RC2) ----
+
+#[test]
+fn invalid_utf8_in_a_text_column_is_refused() {
+    for sql in [
+        // Both values pass the CHECKs: only the scan of step 5c can see them.
+        "UPDATE goals SET title = CAST(X'41C3' AS TEXT)",
+        "UPDATE notes SET body = CAST(X'41C3' AS TEXT)",
+    ] {
+        let dir = TempDir::new().expect("tmp");
+        let path = healthy_archive(&dir, sql);
+        assert_eq!(refused(&path), ArchiveProblem::IntegrityFailed, "{sql}");
+    }
+}
+
+/// A realistic volume of rows, all valid: accepted, and the time is printed (CA-RC2-5).
+#[test]
+fn a_database_of_realistic_size_is_accepted_in_a_few_seconds() {
+    let at = "2026-01-01T00:00:00.000Z";
+    let list = "00000000-0000-4000-8000-000000000f03";
+    let reminder = "00000000-0000-4000-8000-0000000000b1";
+    let target = "00000000-0000-4000-8000-0000000000e1";
+    let dashboard = "00000000-0000-4000-8000-0000000000d1";
+    let series = |n: usize| {
+        format!("WITH RECURSIVE s(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM s WHERE i < {n}) ")
+    };
+    let sql = format!(
+        "{t} INSERT INTO todos (id, list_id, title, due_on, completed_at, sort_order, created_at, updated_at)
+           SELECT printf('00000000-0000-4000-8000-%012x', i + 100000), '{list}', 'Task ' || i, '2026-06-30', NULL, i, '{at}', '{at}' FROM s;
+         {r} INSERT INTO reminders (id, title, start_local, time_zone, rrule, exdates, enabled, next_fire_at, next_fire_key, created_at, updated_at)
+           SELECT printf('00000000-0000-4000-8000-%012x', i + 200000), 'Remind ' || i, strftime('%Y-%m-%dT%H:%M:%S', '2027-01-01', '+' || i || ' minutes'), 'Europe/Paris', NULL, '[]', 1,
+                  strftime('%Y-%m-%dT%H:%M:%fZ', '2027-01-01', '+' || i || ' minutes'), strftime('%Y-%m-%dT%H:%M:%S', '2027-01-01', '+' || i || ' minutes'), '{at}', '{at}' FROM s;
+         {d} INSERT INTO reminder_deliveries (reminder_id, occurrence_key, due_at, outcome, skipped_count, seen_at, created_at, updated_at)
+           SELECT '{reminder}', strftime('%Y-%m-%dT%H:%M:%S', '2026-07-01', '+' || i || ' minutes'),
+                  strftime('%Y-%m-%dT%H:%M:%fZ', '2026-07-01', '+' || i || ' minutes'), 'on_time', 0, NULL, '{at}', '{at}' FROM s;
+         {f} INSERT INTO feed_items (target_id, item_id, title, url, published_at, excerpt, author, first_seen_at, last_seen_at)
+           SELECT '{target}', printf('%032x', i), 'Title ' || i, 'https://example.com/' || i, '{at}', 'Excerpt', 'Author', '{at}', '{at}' FROM s;
+         {w} INSERT INTO widget_instances (id, dashboard_id, widget_type, grid_x, grid_y, grid_w, grid_h, config, config_version, created_at, updated_at)
+           SELECT printf('00000000-0000-4000-8000-%012x', i + 300000), '{dashboard}', 'notes', 0, i * 4, 4, 3, '{{}}', 1, '{at}', '{at}' FROM s;
+         {n} INSERT INTO notes (id, widget_instance_id, title, body, created_at, updated_at)
+           SELECT printf('00000000-0000-4000-8000-%012x', i + 400000), printf('00000000-0000-4000-8000-%012x', i + 300000), 'Note ' || i, replace(hex(zeroblob(50000)), '00', 'A'), '{at}', '{at}' FROM s;
+         {g} INSERT INTO goals (id, title, tag, unit, current_value, target_value, due_on, completed_at, archived_at, created_at, updated_at)
+           SELECT printf('00000000-0000-4000-8000-%012x', i + 4096), 'Goal ' || i, 'Tag', 'u', 1, 30, '2026-06-30', NULL, NULL, '{at}', '{at}' FROM s;",
+        t = series(5000),
+        r = series(5000),
+        d = series(10_000),
+        f = series(500),
+        w = series(20),
+        n = series(20),
+        g = series(200),
+    );
+    // One `WITH` per statement: each series has its own count, hence the separate statements.
+    let dir = TempDir::new().expect("tmp");
+    let path = healthy_archive(&dir, &sql);
+    let started = std::time::Instant::now();
+    try_extract(&path).expect("accepted");
+    let elapsed = started.elapsed();
+    println!("load test: validation took {elapsed:?}");
+    assert!(elapsed.as_secs() < 10, "too slow: {elapsed:?}");
+}
+
+/// Valid UTF-8 over the cap, in a column without a CHECK: only step 4c can refuse it (removing
+/// the call from `inspect` makes this archive accepted).
+#[test]
+fn an_oversized_valid_text_row_is_refused_by_the_size_cap() {
+    let dir = TempDir::new().expect("tmp");
+    let path = healthy_archive(
+        &dir,
+        "UPDATE _sqlx_migrations SET description = replace(hex(zeroblob(1100000)), '00', 'A') WHERE version = 1",
+    );
+    assert_eq!(refused(&path), ArchiveProblem::IntegrityFailed);
 }

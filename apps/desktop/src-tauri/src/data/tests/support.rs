@@ -194,7 +194,7 @@ pub fn goal_insert_sql(overrides: &[(&str, &str)]) -> String {
 }
 
 /// One forged row per `CHECK` of V11 (spec goals-widget CA-G1-2, CA-G1-3): the description and
-/// the SQL that inserts it. Shared by the tests of `goal_list` and of the restoration (step 5b).
+/// the SQL that inserts it. Shared by the tests of `goal_list` and of the generic restore check (spec backup-restore-checks).
 pub fn forged_goal_cases() -> Vec<(String, String)> {
     let long = |n: usize| format!("'{}'", "x".repeat(n));
     let reached = [

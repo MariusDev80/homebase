@@ -121,14 +121,9 @@ Le front n'a **aucune** permission `sql:*` : il lit et écrit les données par d
   (48 px au plus, 16 Kio au plus, scellés), en base64 revalidé par le front, liés au seul `src`
   d'un `<img>` (CSP `img-src 'self' data:`, aucun `bypassSecurityTrust*`, aucun `innerHTML`).
   Échec : pastille avec l'initiale.
-- Restauration : `backup/validate.rs` revérifie explicitement les lignes de `app_launchers`
-  (`SELECT count(*) … WHERE NOT (<conditions des CHECK de V10>)`, plus de 0 : `IntegrityFailed`),
-  car `PRAGMA integrity_check` sur la connexion `read_only` ne contrôle pas les `CHECK` (S12
-  infirmée en AL2) ; un test par `CHECK` de V10 garde la requête alignée sur la migration. Une
-  ligne forgée mais bien formée reste protégée par le sceau.
-- Reste ouvert : aucun `CHECK` des autres tables (V1 à V9) n'est revérifié à la restauration
-  (même cause, jamais exploité ici car l'archive est choisie par Marius). Tâche ROADMAP phase 3,
-  « Sauvegardes : contraintes `CHECK` non revérifiées à la restauration ».
+- Restauration : tous les `CHECK` de toutes les tables sont revérifiés par SQLite (`quick_check`
+  sur une copie privée en écriture ; spec backup-restore-checks) ; une ligne forgée mais bien
+  formée reste protégée par le sceau.
 - Risques acceptés :
   - R5 : surface résiduelle d'un XSS (lancer, renommer ou retirer des programmes déjà autorisés,
     ouvrir des dialogues refusables), bornée par la fenêtre active exigée, l'anti-rafale et les
@@ -149,17 +144,15 @@ Le front n'a **aucune** permission `sql:*` : il lit et écrit les données par d
   32, unité 24), entiers 0 à 10¹² (cible 1 à 10¹²), date murale stricte, `delta` borné sans
   débordement, 200 objectifs au plus. Texte sans caractère de contrôle ni de mise en forme (bidi,
   U+200B…U+200F, U+FEFF) refusé à l'écriture, isolé à l'affichage (`<bdi>`, `isolate()`).
-- Ligne forgée : `backup/validate.rs` (étape 5b, version 11 et suivantes) refuse l'archive
-  (`IntegrityFailed`) si une ligne `goals` sort des `CHECK` de V11 ou a un type faux, la condition
-  étant la constante `GOAL_SANE_SQL` de `data/goals.rs`, tenue identique à la migration par des
-  tests. En défense en profondeur, `goal_list` lit chaque ligne séparément : une ligne hors
-  `CHECK`, ou dont un texte n'est pas de l'UTF-8 valide (octets lus par `CAST(… AS BLOB)`, une
-  ligne forgée passe les `CHECK`), est écartée sans faire échouer la liste ; seul le nombre de
-  lignes écartées est journalisé, jamais de contenu. Le front revalide chaque DTO (`goal-wire.ts`).
-- Reste ouvert : les autres tables lues par `sqlx` en texte (V1 à V9) n'ont pas cette tolérance
-  aux lignes d'UTF-8 invalide : une telle ligne forgée ferait échouer la lecture de toute la
-  table. Même tâche ROADMAP phase 3 que les `CHECK` non revérifiés (« Sauvegardes : contraintes
-  `CHECK` non revérifiées à la restauration »).
+- Ligne forgée : la restauration refuse l'archive (`IntegrityFailed`) si une ligne `goals` sort
+  des `CHECK` de V11 (vérification générique de toutes les tables, spec backup-restore-checks) ou
+  a un type faux (`integrity_check`, étape 1). En défense en profondeur, `goal_list` lit chaque
+  ligne séparément : une ligne hors `CHECK`, ou dont un texte n'est pas de l'UTF-8 valide
+  (octets lus par `CAST(… AS BLOB)`, une ligne forgée passe les `CHECK`), est écartée sans
+  faire échouer la liste ; seul le nombre de lignes écartées est journalisé, jamais de contenu.
+  Le front revalide chaque DTO (`goal-wire.ts`).
+- Toute colonne `TEXT` en UTF-8 invalide ou démesurée fait refuser l'archive (spec
+  backup-restore-checks) ; la lecture tolérante ne reste que dans `goal_list` (C2).
 - Risque accepté : un XSS peut modifier ou supprimer des objectifs (`goal_update`, `goal_delete`,
   `goal_add_progress`), sans sauvegarde préalable, comme pour les tâches et les habitudes. Aucune
   donnée secrète ; les objectifs sont absents de l'export JSON de configuration.
