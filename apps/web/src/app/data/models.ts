@@ -288,6 +288,34 @@ export interface HabitCheck {
 /** Mirrors MAX_HABITS, TITLE_MAX_CHARS and HABIT_RANGE_MAX_DAYS of `schedule/mod.rs`. */
 export const HABIT_LIMITS = { maxHabits: 100, titleMaxChars: 200, historyDays: 400 } as const;
 
+/** Fields of a goal the user edits (spec goals-widget 5.1). Counts are whole numbers. */
+export interface GoalInput {
+  readonly title: string;
+  readonly tag: string | null;
+  readonly unit: string | null;
+  readonly currentValue: number;
+  readonly targetValue: number;
+  readonly dueOn: LocalDateIso | null;
+}
+
+export interface Goal extends GoalInput {
+  readonly id: string;
+  /** Set by Rust if and only if `currentValue >= targetValue`. */
+  readonly completedAt: InstantIso | null;
+  readonly archivedAt: InstantIso | null;
+  readonly createdAt: InstantIso;
+  readonly updatedAt: InstantIso;
+}
+
+/** Mirrors the bounds of `data/goals.rs` and V11 (texts in code points). */
+export const GOAL_LIMITS = {
+  maxGoals: 200,
+  titleMaxChars: 200,
+  tagMaxChars: 32,
+  unitMaxChars: 24,
+  maxValue: 1_000_000_000_000,
+} as const;
+
 /**
  * Bounds enforced by the Rust scheduler; they MUST stay equal to the constants of
  * `apps/desktop/src-tauri/src/schedule/mod.rs` (the Rust is authoritative, the front only mirrors

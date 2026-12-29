@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 // Spec timers-reminders D2: the front never writes SQL on the tables owned by the Rust scheduler.
 // An optional identifier delimiter is accepted: "habits", 'habits', `habits`, [habits].
 const SQL_ON_TABLE =
-  /\b(from|into|update|join|table)\s+["'`[]?(reminders|reminder_deliveries|time_sessions|habits|habit_checks)\b/i;
+  /\b(from|into|update|join|table)\s+["'`[]?(reminders|reminder_deliveries|time_sessions|habits|habit_checks|goals)\b/i;
 const RUST_ONLY_TABLE = /\b(reminder_deliveries|time_sessions|habit_checks)\b/i;
 // `habit_checks` is also the name of a Tauri command: the only file allowed to contain the word.
 const COMMAND_NAME_FILES = ['data/tauri/tauri-habit.repository.ts'];
@@ -93,6 +93,8 @@ describe('front SQL guard', () => {
     expect(SQL_ON_TABLE.test('FROM `habits`')).toBe(true);
     expect(SQL_ON_TABLE.test('JOIN [habit_checks] c')).toBe(true);
     expect(RUST_ONLY_TABLE.test('SELECT day_on FROM habit_checks')).toBe(true);
+    expect(SQL_ON_TABLE.test('DELETE FROM goals')).toBe(true);
+    expect(SQL_ON_TABLE.test('const goals = []')).toBe(false);
     expect(SQL_ON_TABLE.test('const habits = []')).toBe(false);
     expect(SQL_ON_TABLE.test('const reminders = []')).toBe(false);
   });
