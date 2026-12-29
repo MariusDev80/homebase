@@ -1,6 +1,7 @@
 # Mini-spec : widget Objectifs
 
 - **Statut** : acceptée (2026-12-29). GD1 à GD6 validées par Marius le 2026-12-29 telles que recommandées (§2.1) ; Marius confirme le besoin du filtre par étiquette propre à chaque widget (un tableau Hypixel n'affiche que « SkyBlock »). Revue indépendante « OK avec réserves », toutes appliquées (§14).
+- **Amendement (spec backup-restore-checks, 2026-12-29)** : l'« étape 5b » de `backup/validate.rs` citée dans cette spec (V16, GT1, GT3, §4.4, §9, §14.17) est remplacée par la vérification générique de toutes les tables (`quick_check` sur une copie privée jetable). `GOAL_SANE_SQL` et `COUNT_INVALID_SQL` ne servent plus qu'à `goal_list`.
 - **Date** : 2026-12-29
 - **Auteur** : architect (Opus)
 - **Destinataire** : `implementer` (Sonnet), en **trois lots** (§10) : G1 (Rust : V11, commandes `goal_*`, contrôle à la restauration), G2 (front : données, store, logique pure, configuration, source calendrier), G3 (widget). Chaque lot lit aussi `CLAUDE.md` (Sécurité, Conventions), `docs/DESIGN.md` (§3 « Panneau dans une carte », « Ligne de tâche », §5), ADR-001 §3.2 et §3.4, ADR-002 (O3), ADR-003 §3.1, ADR-004 §3.2, `docs/specs/habits.md` §4.4 et §4.7 (modèle du store, de la fiche et de la liste), `docs/specs/app-launchers.md` §16.6 à §16.8 (lecture tolérante, contrôle à la restauration, isolation bidi).
