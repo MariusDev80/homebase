@@ -58,7 +58,7 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
 - [ ] (S) Tests Playwright des parcours critiques (navigation, ajout de widget, géométrie de la grille), tâche séparée après cette refonte (décision de Marius) ; y inclure `Ctrl+K` vers un autre tableau, le clic sur un résultat de recherche d'un autre tableau, la suppression du tableau courant, une tâche répétée cochée puis annulée
 
 ## Phase 2 : Temps
-- [x] (S) Audit des dépendances Rust (reliquat phase 1 bis) : tokio 1.54.1 ; RUSTSEC-2026-0459 (libsqlite3-sys, correctif seulement via tauri-plugin-sql 3 alpha) et RUSTSEC-2023-0071 (rsa, absent du binaire) ignorés dans `.cargo/audit.toml` avec justification et condition de levée
+- [x] (S) Audit des dépendances Rust (reliquat phase 1 bis) : tokio 1.54.1 ; RUSTSEC-2026-0459 (libsqlite3-sys, correctif seulement via tauri-plugin-sql 3 alpha) et RUSTSEC-2023-0071 (rsa, absent du binaire) ignorés dans `.cargo/audit.toml` avec justification et condition de levée ; résolu par le lot dépendances de la revue de fin de phase 3 (2026-12-29)
 - [x] (S) ADR-003 lot B : module Rust `time` (jiff + rrule), codec RRULE TS, moteur d'expansion, commandes Tauri `time_expand`/`time_validate`, `CalendarSource` ; vecteurs `dateNext` (spec todo-details) exécutés aussi côté Rust ; `parseDateRule` rebasé sur le codec (vérification manuelle CA-B7 à faire par Marius)
 - [x] (O) Spec timers/pomodoro et planificateur de rappels (Rust, rattrapage au démarrage) (`docs/specs/timers-reminders.md`, décisions M1 à M12 validées par Marius le 2026-11-16)
 - [x] (S) Lot R1 (spec timers-reminders) : migration V7, stockage et planification pure (revu ; texte de V7 figé le 2026-11-16, index unique « un seul pomodoro » ajouté à la revue)
@@ -121,30 +121,47 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
 - [x] (O) Mini-spec `docs/specs/backup-restore-checks.md` : vérification des lignes à la restauration (`CHECK` de toutes les tables revérifiés par `quick_check` sur une copie privée jetable, encodage UTF-8 exigé, plafond de texte par ligne, balayage UTF-8 des colonnes `TEXT`) ; C1 = a et C2 = a validées par Marius le 2026-12-29
 - [x] (S) Lot RC1 : CHECK revérifiés sur copie privée, encodage UTF-8, plafond de taille (colonnes `TEXT` et `BLOB`), retrait de l'étape 5b (revu, avec RC2)
 - [x] (S) Lot RC2 : balayage UTF-8 des colonnes TEXT à la restauration (revu : étapes vérifiées par mutation)
-- [ ] Vérifications manuelles M-RC-1 (choisir la dernière vraie sauvegarde par « Restaurer depuis un fichier » : acceptée, puis annuler) et M-RC-2 (restaurer jusqu'au bout la sauvegarde quotidienne la plus récente : données intactes, validation en quelques secondes)
+- [x] Vérifications manuelles M-RC-1 (choisir la dernière vraie sauvegarde par « Restaurer depuis un fichier » : acceptée, puis annuler) et M-RC-2 (restaurer jusqu'au bout la sauvegarde quotidienne la plus récente : données intactes, validation en quelques secondes) : validées par Marius le 2026-12-29 (en mode dev, la relance qui suit la restauration sort de `npm run dev` : quitter cette instance avant de relancer, sinon `ng serve` est arrêté et `cargo` ne peut plus remplacer l'exe)
 - [x] (S) Bundle (arbitrage R5, option 3) : avertissement initial relevé de 500 à 525 kB ; référence enregistrée dans `apps/web/bundle-baseline.json` (482,83 kB, brut) que la CI fait respecter à 2 kB près (`check-initial-size.mjs`, mise à jour : `npm run web:bundle-baseline` après un build) ; réserve toujours disponible : PrimeIcons réduit aux icônes utilisées et palette Aura minimale (≈ −14 kB)
 - [x] (S) Rappels : retirer des `exdates` les dates déjà passées (sinon un rappel quotidien souvent ignoré atteint la limite de 366 et « Ignorer » est refusé) — fait côté Rust : élagage paresseux (`prune_past_exdates`, create/update) au-delà de 366 seulement, des entrées antérieures à `now - CATCHUP_WINDOW` (7 j), les plus anciennes d’abord ; sinon les exdates sont conservées (historique du calendrier)
+- [x] (O) Revue de fin de phase 3 (3 volets : Rust et sécurité, front, transversal docs/CI/dépendances ; 2026-12-29) : OK avec réserves, aucun point bloquant. Points importants : un accord retiré (application, cible réseau) peut revenir par une restauration interne lancée par un front compromis ; message « hors application Windows » affiché pour une restauration en attente (Objectifs) ; marge du bundle initial ≈ 0,4 kB ; PR Dependabot #47 et #50 rouges, ignores de `.cargo/audit.toml` levables (tauri-plugin-sql 2.7 stable sur sqlx 0.9). Décisions de Marius (2026-12-29) : R1 a (risque documenté et confirmation native avant toute restauration), R2 a (référence du bundle relevée délibérément au prochain widget, cible < 1 kB au démarrage par widget), R3 a (lot dépendances avant la phase suivante) ; #41 fusionnée, PR de versions majeures #3, #29 à #31, #33 à #35 fermées (passe dédiée en phase 6)
+- [x] (O) Suivis de la revue, docs : ROADMAP, formulations périmées (MC1 à MC8, étape 4c et BLOB, goals-widget §14), exceptions de V9 à la règle UUID + horodatages, risque « accord retiré ressuscité par une restauration » dans SECURITY-NOTES, mention « (revu) » d'OH2 à OH4 précisée
+- [x] (S) Suivis de la revue, front : erreur `unavailable` des Objectifs (et Applications, Statut) avec le texte nuancé ; focus clavier d'« Actualiser » (RSS) ; `core/text` (`isolate`, `hbTrim`, caractères cachés) et aide de retour du focus ; dépôt RSS en lecture seule ; dédoublonnage de la config RSS ; formats d'âge et de nombre partagés ; `data-focus-key` au lieu de `data-testid` ; test des timers du Statut
+- [x] (S) Suivis de la revue, Rust : confirmation native (`TaskDialogIndirect`, « Annuler » par défaut) avant toute restauration (R1) ; test planificateur/habitudes fiabilisé (compteur de progression, moins d'itérations, délai 120 s) ; listes `generate_handler!` debug et release garanties identiques ; filtre unique des caractères interdits ; libellé retiré du dialogue natif de modification d'accès ; `cargo update -p serde` ; code mort (confirmation : spec `docs/specs/restore-native-confirm.md`, DM1 a et DM2 a ; vérifications M-RN-1 à M-RN-8 par Marius)
+- [x] (S, revue O) Dépendances : tauri-plugin-sql 2.7 et sqlx 0.9 en direct (`libsqlite3-sys` ≥ 0.39), retrait des deux ignores de `.cargo/audit.toml` et de l'ignore Dependabot `sqlx`, DDL de `_sqlx_migrations` et ACL revérifiés ; Dependabot : groupes réparés, `feed-rs` ignoré (à adapter avec jiff 1.x), #47 régénérée, #50 fermée ; fait : tauri-plugin-sql 2.7.0, sqlx 0.9.1, libsqlite3-sys 0.40.0 (SQLite 3.54.1), Tauri 2.13 (Rust et npm), `cargo audit` sans exception
+- [ ] Vérifications manuelles M-RN-1 à M-RN-8 (confirmation Windows avant restauration) et démarrage sur la vraie base après le passage à sqlx 0.9 (aucune migration rejouée)
+- [ ] Nettoyage de fin de phase : dossiers et branches devenus inutiles dans `F:\Marius\Projects` (copies de travail fusionnées, anciens dossiers), puis dépôt principal (à lister et valider par Marius)
 **Sortie** : informations externes et lancement d'applications, sans surface d'attaque inutile.
 
-## Phase 4 : Budget et comptes
-- [ ] (O) ADR-005 : modèle financier (comptes, catégories, historique, chiffrement au repos ?)
-- [ ] (S) Saisie manuelle, import CSV, graphiques
-- [ ] (H, scout) Réévaluer les agrégateurs bancaires (Bridge, Enable Banking, Powens)
-
-## Phase 5 : Page « Ressources » (blog perso)
-- [ ] (O) ADR-006 : modèle (article Markdown, catégories hiérarchiques, tags, images), index de recherche (images : png, jpg, jpeg, webp, gif, avif avec signature binaire, écriture temporaire puis renommage — voir spec backup-restore §10.7)
+## Phase 4 : Page « Ressources » (blog perso)
+*Réordonné le 2026-12-29 par Marius : l'ancienne phase 5 devient la phase 4 ; Budget et comptes est mis en attente (voir plus bas).*
+- [ ] (O) ADR-005 : modèle (article Markdown, catégories hiérarchiques, tags, images), index de recherche (images : png, jpg, jpeg, webp, gif, avif avec signature binaire, écriture temporaire puis renommage — voir spec backup-restore §10.7)
 - [ ] (S) CRUD articles : éditeur Markdown avec aperçu, rendu assaini
 - [ ] (S) Catégories en arbre + tags, navigation et filtres
 - [ ] (S) Images : ajout/collage, redimensionnement, fichiers dans le dossier de données
 - [ ] (S) Indexation plein texte (MiniSearch) branchée dans la barre de recherche globale
 - [ ] (O) Revue : XSS (Markdown, images, liens), poids de la sauvegarde
 
+## Phase 5 : Documentation utilisateur
+*Ajoutée le 2026-12-29 à la demande de Marius.*
+- [ ] (O) Plan de la documentation : public (Marius), forme (pages dans l'application, éventuellement dans les Ressources de la phase 4, ou fichiers Markdown), structure, captures
+- [ ] (S) Une page par fonctionnalité : dashboards et grille, chaque widget (tâches, notes, raccourcis, minuteurs et Pomodoro, rappels, habitudes, calendrier, RSS, Statut des services, Applications, Objectifs…)
+- [ ] (S) Réglages de l'application : thème, accès réseau, applications, sauvegardes et restauration (y rappeler que la réserve de sécurité de 5 archives, `pre-delete` comprises, évince les plus anciennes), import et export de configuration, démarrage automatique
+- [ ] (O) Relecture : exactitude par rapport au comportement réel, aucun secret ni chemin personnel
+
 ## Phase 6 : Finitions Windows
 - [ ] (S) Installateur (NSIS/MSI) et mises à jour signées (`tauri-plugin-updater`)
 - [ ] (S) GitHub stats (jeton dans le coffre du système), ressources système (basse priorité)
-- [ ] (S) Accessibilité, raccourcis clavier, tests E2E des parcours critiques
-- [ ] (O) Audit sécurité global (capacités Tauri, CSP, dépendances Rust et npm)
-- [ ] (S) Sauvegardes automatiques (base + images, copie vers le NAS ; rétention configurable, emplacement secondaire, écran d'erreur natif complet), documentation d'utilisation (y rappeler que la réserve de sécurité de 5 archives, `pre-delete` comprises, évince les plus anciennes)
+- [ ] (S) Accessibilité, raccourcis clavier, tests E2E des parcours critiques (dont RSS, Statut, Applications et Objectifs, hors dialogues natifs)
+- [ ] (O) Audit sécurité global (capacités Tauri, CSP, dépendances Rust et npm ; pistes de `SECURITY-NOTES.md` et risque R-S1 de `service-status-widget.md`)
+- [ ] (S) Sauvegardes automatiques (base + images, copie vers le NAS ; rétention configurable, emplacement secondaire, écran d'erreur natif complet)
+- [ ] (S, revue O) Passe dépendances : versions majeures une par une (TypeScript 7, vitest 5, jsdom 31, @types/node 26, jiff 1.x avec feed-rs 3.1, sha2 0.11, rfd 0.17), tri des PR Dependabot en attente
+
+## En attente : Budget et comptes
+*Mis de côté le 2026-12-29 par Marius, le temps de juger de son utilité réelle dans le projet. À reprendre seulement sur sa demande.*
+- [ ] (O) ADR : modèle financier (comptes, catégories, historique, chiffrement au repos ?)
+- [ ] (S) Saisie manuelle, import CSV, graphiques
+- [ ] (H, scout) Réévaluer les agrégateurs bancaires (Bridge, Enable Banking, Powens)
 
 ## Hors périmètre (volontairement)
 Serveur, Spring Boot, PostgreSQL/Flyway, Docker, synchronisation multi-appareils, mobile : l'application n'est utilisée que sur le PC de Marius. À rouvrir uniquement si ce besoin change (ADR dédié).

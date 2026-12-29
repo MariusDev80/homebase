@@ -96,9 +96,12 @@ describe('formToInput', () => {
     expect(errorsOf(valid({ title: '😀'.repeat(201) }))['title']).toBeDefined();
   });
 
-  it.each(['', '   ', 'a\u0000b', 'a\u202Eb'])('refuses the title %j', (title) => {
-    expect(errorsOf(valid({ title }))['title']).toBe('widgets.habits.errors.title');
-  });
+  it.each(['', '   ', 'a\u0000b', 'a\u202Eb', 'a\u2028b', 'a\u2060b', 'a\u061Cb', 'a\u180Eb'])(
+    'refuses the title %j',
+    (title) => {
+      expect(errorsOf(valid({ title }))['title']).toBe('widgets.habits.errors.title');
+    },
+  );
 
   it('refuses a daily habit without a day', () => {
     expect(errorsOf(valid({ days: [] }))['days']).toBe('widgets.habits.errors.days');

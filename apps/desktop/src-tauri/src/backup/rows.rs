@@ -228,8 +228,8 @@ pub(super) async fn scan_text(
         let mut last: Option<i64> = None;
         loop {
             let query = match last {
-                None => sqlx::query(&first),
-                Some(rowid) => sqlx::query(&next).bind(rowid),
+                None => sqlx::query(sqlx::AssertSqlSafe(first.as_str())),
+                Some(rowid) => sqlx::query(sqlx::AssertSqlSafe(next.as_str())).bind(rowid),
             };
             let rows = query
                 .fetch_all(&mut *conn)
@@ -277,7 +277,7 @@ pub(super) async fn check_row_sizes(
             quote(&t.table),
             sum.join(" + ")
         );
-        let too_large: i64 = sqlx::query_scalar(&sql)
+        let too_large: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.as_str()))
             .bind(MAX_ROW_BYTES)
             .fetch_one(&mut *conn)
             .await

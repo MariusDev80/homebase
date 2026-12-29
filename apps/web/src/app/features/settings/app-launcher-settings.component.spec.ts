@@ -282,6 +282,22 @@ describe('AppLauncherSettingsComponent', () => {
     expect(q('app-rename-form')).toBeNull();
   });
 
+  it.each(['\u2028', '\u2060', '\u061C', '\u180E'])(
+    'refuses a name with U+%s without a call',
+    async (c) => {
+      const { repo, q, row, click } = await setup((r) => {
+        r.seed({ label: 'Ancien' });
+      });
+      await click('app-rename', row(fakeAppId(1)));
+      const input = q<HTMLInputElement>('app-rename-input');
+      input!.value = `a${c}b`;
+      input!.dispatchEvent(new Event('input'));
+      await click('app-rename-save');
+      expect(q('app-name-error')?.textContent).toContain('caractère de contrôle');
+      expect(repo.calls.some((c2) => c2.method === 'rename')).toBe(false);
+    },
+  );
+
   it('isolates the label in the remove confirmation and the aria-labels (U+202E)', async () => {
     const { q, row, click } = await setup((r) => {
       r.seed({ label: 'a\u202Eb' });

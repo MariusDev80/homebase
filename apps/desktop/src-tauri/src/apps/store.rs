@@ -75,7 +75,10 @@ fn row_of(row: &sqlx::sqlite::SqliteRow) -> Result<AppRow, DataError> {
 
 async fn fetch_one(conn: &mut SqliteConnection, id: &str) -> Result<Option<AppRow>, DataError> {
     let sql = format!("SELECT {COLUMNS} FROM app_launchers WHERE id = ?1");
-    let row = sqlx::query(&sql).bind(id).fetch_optional(conn).await?;
+    let row = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+        .bind(id)
+        .fetch_optional(conn)
+        .await?;
     row.as_ref().map(row_of).transpose()
 }
 
@@ -83,7 +86,7 @@ async fn fetch_one(conn: &mut SqliteConnection, id: &str) -> Result<Option<AppRo
 pub(crate) async fn list(ctx: &DataCtx) -> Result<Vec<AppRow>, DataError> {
     with_conn!(ctx, conn => {
         let sql = format!("SELECT {COLUMNS} FROM app_launchers ORDER BY created_at, id");
-        let rows = sqlx::query(&sql).fetch_all(&mut conn).await?;
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql.as_str())).fetch_all(&mut conn).await?;
         rows.iter().map(row_of).collect()
     })
 }

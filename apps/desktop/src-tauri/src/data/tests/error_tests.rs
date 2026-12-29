@@ -38,7 +38,9 @@ fn error_of(sql: &str) -> DataError {
             .execute(&mut conn)
             .await
             .expect("tables");
-        let result = sqlx::raw_sql(sql).execute(&mut conn).await;
+        let result = sqlx::raw_sql(sqlx::AssertSqlSafe(sql.to_string()))
+            .execute(&mut conn)
+            .await;
         close(conn).await;
         DataError::from(result.expect_err("the statement must fail"))
     })

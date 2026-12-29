@@ -167,21 +167,10 @@ impl PendingTarget {
     }
 }
 
-/// Same characters as `clean_text` removes (§9.4): control, bidirectional formatting, zero-width.
-fn is_forbidden_label_char(c: char) -> bool {
-    c.is_control()
-        || matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200B}'..='\u{200F}'
-            | '\u{2028}' | '\u{2029}' | '\u{FEFF}' | '\u{061C}' | '\u{180E}'
-            | '\u{2060}'..='\u{2064}')
-}
-
-/// 1 to 100 UTF-16 units after `hb_trim`, no control or bidirectional character.
+/// 1 to 100 UTF-16 units after `hb_trim`, no control, bidirectional or zero-width character (the
+/// single filter of `validate::has_hidden_char`).
 pub fn validate_label(raw: &str) -> Result<String, NetCommandError> {
-    let label = validate::trimmed_text(raw, LABEL_MAX_UTF16, "label")?;
-    if label.chars().any(is_forbidden_label_char) {
-        return Err(NetCommandError::invalid("label"));
-    }
-    Ok(label.to_owned())
+    Ok(validate::label_text(raw, LABEL_MAX_UTF16, "label")?.to_owned())
 }
 
 fn bare_host(url: &reqwest::Url) -> String {

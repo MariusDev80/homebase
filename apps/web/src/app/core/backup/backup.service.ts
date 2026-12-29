@@ -33,6 +33,10 @@ const rustErrorSchema = v.variant('kind', [
   v.object({ kind: v.literal('invalid_import'), problem: v.picklist(IMPORT_PROBLEMS) }),
   v.object({ kind: v.literal('io'), code: v.pipe(v.string(), v.maxLength(64)) }),
   v.object({ kind: v.literal('database'), code: v.pipe(v.string(), v.maxLength(64)) }),
+  v.object({ kind: v.literal('declined') }),
+  v.object({ kind: v.literal('dialog_busy'), retryAfterMs: count }),
+  v.object({ kind: v.literal('window_hidden') }),
+  v.object({ kind: v.literal('invalid_time_zone') }),
 ]);
 
 const kindSchema = v.picklist(BACKUP_KINDS);
@@ -166,13 +170,17 @@ export class BackupService {
     return this.call('backup_pick_external', undefined, v.nullable(archiveSummarySchema));
   }
 
-  /** Stages the restoration; the application then restarts, so the answer may never arrive. */
-  async restore(source: RestoreSource): Promise<void> {
+  /**
+   * Validates the archive, then Rust asks for the native confirmation and stages the restoration;
+   * the application then restarts, so the answer may never arrive. `timeZone` (IANA) only shapes
+   * the date shown in the Windows dialog.
+   */
+  async restore(source: RestoreSource, timeZone: string): Promise<void> {
     const payload =
       source.kind === 'internal'
         ? { kind: 'internal', id: source.id }
         : { kind: 'external', token: source.token };
-    await this.call('backup_restore', { source: payload }, voidSchema);
+    await this.call('backup_restore', { source: payload, timeZone }, voidSchema);
   }
 
   /** Backs up (pre-delete) then deletes; refused for the last dashboard. */

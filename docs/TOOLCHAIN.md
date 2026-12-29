@@ -19,5 +19,8 @@ Vérifiée le 2026-10-20 sur le PC de Marius (Windows 11 Pro 10.0.26200).
 3. Node.js LTS (≥ 24).
 4. WebView2 : déjà présent sur Windows 11 ; sinon runtime Evergreen.
 
+## Mode dev et restauration
+Une restauration relance Homebase immédiatement. En `npm run dev`, cette nouvelle instance sort de `tauri dev` : `ng serve` s'arrête (un widget chargé à la demande affiche alors « Impossible de charger ce widget ») et `homebase.exe` reste verrouillé (`cargo` échoue avec « Accès refusé »). Quitter cette instance (zone de notification › Quitter) avant de relancer `npm run dev`. L'application installée n'est pas concernée.
+
 ## Bundle initial (build / CI)
 `npm run web:check-bundle` (après `npm run web:build`) compare le total initial brut (JS + CSS, comme la ligne « Initial total » d'Angular) à la référence `apps/web/bundle-baseline.json` : échec au-delà de ±2 kB. Après un changement délibéré (ajout ou réduction), relancer le build puis `npm run web:bundle-baseline` et commiter la nouvelle référence.

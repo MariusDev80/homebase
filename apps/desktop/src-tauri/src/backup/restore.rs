@@ -211,26 +211,31 @@ pub fn write_report(
 // Staging (async, under the backup lock)
 // ---------------------------------------------------------------------------------------------
 
-/// Validates and extracts `archive` into `restore-staging.tmp\`, takes the `pre-restore` backup
-/// (the source stays protected from retention through `protect`), then publishes the result as
-/// `restore-pending\`. The caller then marks the restart pending and requests the restart.
+/// Removes `restore-staging.tmp\`, then validates and extracts `archive` into it (spec 4.7).
+/// Nothing irreversible happens here: a failure leaves no staging folder behind.
+pub(super) async fn prepare_restore(
+    root: DataRoot,
+    archive: PathBuf,
+) -> Result<Manifest, BackupError> {
+    let staging = root.restore_staging();
+    blocking(move || remove_with_retry(&staging)).await??;
+    extract_validated(&archive, &root.restore_staging()).await
+}
+
+/// Takes the `pre-restore` backup (the source stays protected from retention through `protect`),
+/// then publishes `restore-staging.tmp\` as `restore-pending\`. The caller then marks the restart
+/// pending and requests the restart. On failure the staging folder is removed.
 ///
 /// Gap in the spec (4.8, step 2): with no database at all (R6), there is nothing to back up and
 /// `create_backup` answers `NoDatabase`; that case continues without `pre-restore` instead of
 /// making the recovery impossible.
-pub async fn stage_restore(
+pub(super) async fn commit_restore(
     root: DataRoot,
     clock: Arc<dyn Clock>,
-    archive: PathBuf,
     protect: Vec<String>,
 ) -> Result<(), BackupError> {
     let staging = root.restore_staging();
     let pending = root.restore_pending();
-    {
-        let staging = staging.clone();
-        blocking(move || remove_with_retry(&staging)).await??;
-    }
-    extract_validated(&archive, &staging).await?;
 
     let protect_refs: Vec<&str> = protect.iter().map(String::as_str).collect();
     match create_backup(&root, clock.as_ref(), BackupKind::PreRestore, &protect_refs).await {
@@ -282,14 +287,9 @@ pub async fn stage_restore(
     Ok(())
 }
 
-/// Stages the archive previously copied by `backup_pick_external` (`.incoming\picked.zip`), then
-/// removes that private copy. `NotFound` when there is none, `Io("token_mismatch")` when its
-/// SHA-256 differs from `token` (the one returned by the pick). The caller holds the backup lock.
-pub async fn stage_restore_external(
-    root: DataRoot,
-    clock: Arc<dyn Clock>,
-    token: String,
-) -> Result<(), BackupError> {
+/// `picked.zip` must exist (`NotFound`) and hash to `token` (`Io("token_mismatch")`), the one
+/// returned by the pick: the archive shown to the user must be the one restored. Returns its path.
+pub async fn check_external_token(root: &DataRoot, token: &str) -> Result<PathBuf, BackupError> {
     let picked = root.incoming_picked();
     {
         let picked = picked.clone();
@@ -297,8 +297,6 @@ pub async fn stage_restore_external(
             return Err(BackupError::NotFound);
         }
     }
-    // The archive shown to the user must be the one restored: `picked.zip` may have been replaced
-    // by another pick since.
     {
         let picked = picked.clone();
         let (_, actual) = blocking(move || sha256_of(&picked)).await??;
@@ -308,11 +306,47 @@ pub async fn stage_restore_external(
             });
         }
     }
-    stage_restore(root, clock, picked.clone(), Vec::new()).await?;
-    // Spec 4.8 step 4. The restoration is staged: a leftover would only be emptied at startup.
+    Ok(picked)
+}
+
+/// Best effort removal of `restore-staging.tmp\` (failure logged with its kind only).
+pub async fn discard_staging(root: &DataRoot) {
+    remove_staging(&root.restore_staging()).await;
+}
+
+/// Best effort removal of `.incoming\picked.zip` (spec 4.8 step 4): a leftover would only be
+/// emptied at startup.
+pub async fn remove_picked(root: &DataRoot) {
+    let picked = root.incoming_picked();
     if let Ok(Err(e)) = blocking(move || remove_with_retry(&picked)).await {
         eprintln!("restore: cannot remove picked.zip: {:?}", e.kind());
     }
+}
+
+/// Validation, `pre-restore` and publication in one go, without any confirmation. Tests only: the
+/// command goes through `restore_with_consent`.
+#[cfg(test)]
+pub async fn stage_restore(
+    root: DataRoot,
+    clock: Arc<dyn Clock>,
+    archive: PathBuf,
+    protect: Vec<String>,
+) -> Result<(), BackupError> {
+    prepare_restore(root.clone(), archive).await?;
+    commit_restore(root, clock, protect).await
+}
+
+/// Stages the archive previously copied by `backup_pick_external`, then removes that private
+/// copy. Tests only.
+#[cfg(test)]
+pub async fn stage_restore_external(
+    root: DataRoot,
+    clock: Arc<dyn Clock>,
+    token: String,
+) -> Result<(), BackupError> {
+    let picked = check_external_token(&root, &token).await?;
+    stage_restore(root.clone(), clock, picked, Vec::new()).await?;
+    remove_picked(&root).await;
     Ok(())
 }
 

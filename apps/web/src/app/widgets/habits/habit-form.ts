@@ -1,3 +1,4 @@
+import { HIDDEN_CHARS } from '../../core/text';
 import { WEEKDAYS } from '../../core/time';
 import { commandErrorDetails } from '../../core/schedule';
 import {
@@ -55,8 +56,6 @@ export type HabitFormResult = { readonly input: HabitInput } | { readonly errors
 const ERR = 'widgets.habits.errors.';
 const TIME_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const TARGET_PATTERN = /^\d$/;
-// Control, zero-width and bidirectional-formatting characters (aligned on `schedule/text.rs`).
-const FORBIDDEN_TITLE = /[\p{Cc}\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/u;
 
 export function isTime(text: string): boolean {
   return TIME_PATTERN.test(text);
@@ -132,11 +131,7 @@ export function fieldShown(state: HabitFormState, field: HabitField): boolean {
 export function formToInput(state: HabitFormState, today: LocalDateIso): HabitFormResult {
   const errors: Partial<Record<HabitField, string>> = {};
   const title = state.title.trim();
-  if (
-    title === '' ||
-    [...title].length > HABIT_LIMITS.titleMaxChars ||
-    FORBIDDEN_TITLE.test(title)
-  ) {
+  if (title === '' || [...title].length > HABIT_LIMITS.titleMaxChars || HIDDEN_CHARS.test(title)) {
     errors.title = ERR + 'title';
   }
 

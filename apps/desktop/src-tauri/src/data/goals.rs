@@ -38,8 +38,9 @@ macro_rules! instant_check {
 /// Conjunction of the expressions of every `CHECK` of `migrations/V11__goals.sql` (copied as is,
 /// to keep identical to it: the tests of `goals_tests` and `backup/validate_tests` forge one
 /// row per `CHECK`) and of the storage types. The source of truth for `goal_list` (the
-/// restoration checks the rows generically). Always used between parentheses; its negation is
-/// `NOT COALESCE((GOAL_SANE_SQL), 0)` (a `NULL` expression counts as false).
+/// restoration checks the rows generically, in `backup/rows.rs`). Defence in depth for
+/// `goal_list` only: it drops a forged row instead of failing the whole list. Always used
+/// between parentheses; its negation is `NOT COALESCE((GOAL_SANE_SQL), 0)` (a `NULL` expression counts as false).
 macro_rules! goal_sane {
     () => {
         concat!(

@@ -1,4 +1,5 @@
 import * as v from 'valibot';
+import { snakeToCamel } from '../text';
 
 export type ProbeErrorKind =
   // From the Rust command (spec http-client §11.4).
@@ -79,11 +80,11 @@ export function toProbeError(error: unknown): ProbeError {
 /** i18n key (`probes.errors.…`, camelCase of the kind) of an error; `unknown` for anything else. */
 export function probeErrorKey(error: unknown): string {
   const kind = error instanceof ProbeError ? error.kind : 'unknown';
-  const camel = kind.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase());
+  const camel = snakeToCamel(kind);
   return `probes.errors.${camel}`;
 }
 
 /** i18n key (`probes.failure.…`) of the `failure` of an unreachable result. */
 export function probeFailureKey(failure: string): string {
-  return `probes.failure.${failure.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase())}`;
+  return `probes.failure.${snakeToCamel(failure)}`;
 }

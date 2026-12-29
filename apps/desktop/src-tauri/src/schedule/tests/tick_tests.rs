@@ -755,11 +755,11 @@ fn a_line_in_error_after_a_delivery_does_not_fail_the_pass() {
         fx.add(1, "2026-11-16T09:00:00", None, "[]").await;
         fx.add(2, "2026-11-16T09:01:00", None, "[]").await;
         let mut conn = fx.conn().await;
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "CREATE TRIGGER boom BEFORE UPDATE ON reminders WHEN NEW.id = '{}' \
              BEGIN SELECT RAISE(ABORT, 'x'); END",
             uuid(2)
-        ))
+        )))
         .execute(&mut conn)
         .await
         .expect("trigger");
@@ -784,18 +784,18 @@ fn toasts_of_committed_deliveries_survive_a_later_error() {
         // Not due at the pass, with a stale cache that only the startup refresh rewrites.
         fx.add(2, "2026-11-16T12:00:00", None, "[]").await;
         let mut conn = fx.conn().await;
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE reminders SET next_fire_at = '2026-11-16T10:30:00.000Z' WHERE id = '{}'",
             uuid(2)
-        ))
+        )))
         .execute(&mut conn)
         .await
         .expect("stale cache");
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "CREATE TRIGGER boom BEFORE UPDATE ON reminders WHEN NEW.id = '{}' \
              BEGIN SELECT RAISE(ABORT, 'x'); END",
             uuid(2)
-        ))
+        )))
         .execute(&mut conn)
         .await
         .expect("trigger");
@@ -845,11 +845,11 @@ fn a_failing_reminder_does_not_block_the_next_ones() {
         fx.add(1, "2026-11-16T09:00:00", None, "[]").await;
         fx.add(2, "2026-11-16T09:01:00", None, "[]").await;
         let mut conn = fx.conn().await;
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "CREATE TRIGGER boom BEFORE UPDATE ON reminders WHEN NEW.id = '{}' \
              BEGIN SELECT RAISE(ABORT, 'x'); END",
             uuid(1)
-        ))
+        )))
         .execute(&mut conn)
         .await
         .expect("trigger");

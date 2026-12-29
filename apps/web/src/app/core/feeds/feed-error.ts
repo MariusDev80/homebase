@@ -1,4 +1,5 @@
 import * as v from 'valibot';
+import { snakeToCamel } from '../text';
 
 export type FeedErrorKind =
   // From the Rust commands (spec http-client §11.4).
@@ -108,7 +109,7 @@ export function toFeedError(error: unknown): FeedError {
 /** i18n key (`feeds.errors.…`, camelCase of the kind) of an error; `unknown` for anything else. */
 export function feedErrorKey(error: unknown): string {
   const kind = error instanceof FeedError ? error.kind : 'unknown';
-  const camel = kind.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase());
+  const camel = snakeToCamel(kind);
   return `feeds.errors.${camel}`;
 }
 

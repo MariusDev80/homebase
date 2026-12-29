@@ -64,7 +64,7 @@ pub(crate) async fn fetch_one(
     id: &str,
 ) -> Result<Option<NetTarget>, DataError> {
     let sql = format!("SELECT {COLUMNS} FROM net_targets WHERE id = ?1");
-    let raw = sqlx::query_as::<_, Raw>(&sql)
+    let raw = sqlx::query_as::<_, Raw>(sqlx::AssertSqlSafe(sql.as_str()))
         .bind(id)
         .fetch_optional(conn)
         .await?;
@@ -75,7 +75,7 @@ pub(crate) async fn fetch_one(
 pub(crate) async fn list(ctx: &DataCtx) -> Result<Vec<NetTarget>, DataError> {
     with_conn!(ctx, conn => {
         let sql = format!("SELECT {COLUMNS} FROM net_targets ORDER BY created_at, id");
-        let rows = sqlx::query_as::<_, Raw>(&sql).fetch_all(&mut conn).await?;
+        let rows = sqlx::query_as::<_, Raw>(sqlx::AssertSqlSafe(sql.as_str())).fetch_all(&mut conn).await?;
         Ok(rows.into_iter().filter_map(checked).collect())
     })
 }

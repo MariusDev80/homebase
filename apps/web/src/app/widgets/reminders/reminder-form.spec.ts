@@ -99,6 +99,11 @@ describe('formToInput', () => {
     expect('input' in result && result.input.exdates).toEqual(['2026-11-19T09:00:00']);
   });
 
+  it.each(['\u2028', '\u2029', '\u2060', '\u061C', '\u180E'])('refuses U+%s in the title', (c) => {
+    const result = formToInput(state({ title: `a${c}b` }), ZONE, NOW);
+    expect('errors' in result && result.errors.title).toBe('widgets.reminders.errors.title');
+  });
+
   it('refuses each invalid field on that field', () => {
     const result = formToInput(
       state({

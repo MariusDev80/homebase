@@ -132,10 +132,10 @@ fn check_new(input: &DashboardNewDto) -> Result<Checked<'_>, DataError> {
 }
 
 fn bind_insert<'q>(
-    sql: &'q str,
+    sql: &'static str,
     c: &'q Checked<'q>,
     now: &'q str,
-) -> sqlx::query::Query<'q, sqlx::Sqlite, sqlx::sqlite::SqliteArguments<'q>> {
+) -> sqlx::query::Query<'q, sqlx::Sqlite, sqlx::sqlite::SqliteArguments> {
     sqlx::query(sql)
         .bind(c.id)
         .bind(c.name)

@@ -64,7 +64,10 @@ fn exec(root: &DataRoot, statements: &[String]) {
             .await
             .expect("open");
         for s in statements {
-            sqlx::query(s).execute(&mut conn).await.expect(s);
+            sqlx::query(sqlx::AssertSqlSafe(s.to_string()))
+                .execute(&mut conn)
+                .await
+                .expect(s);
         }
         conn.close().await.expect("close");
     });
@@ -75,10 +78,11 @@ fn count(root: &DataRoot, table: &str) -> i64 {
         let mut conn = SqliteConnection::connect_with(&options(root))
             .await
             .expect("open");
-        let n: (i64,) = sqlx::query_as(&format!("SELECT COUNT(*) FROM {table}"))
-            .fetch_one(&mut conn)
-            .await
-            .expect("count");
+        let n: (i64,) =
+            sqlx::query_as(sqlx::AssertSqlSafe(format!("SELECT COUNT(*) FROM {table}")))
+                .fetch_one(&mut conn)
+                .await
+                .expect("count");
         conn.close().await.expect("close");
         n.0
     })
@@ -253,9 +257,9 @@ fn archive_snapshot_still_holds_the_deleted_rows() {
         let mut conn = SqliteConnection::connect_with(&options)
             .await
             .expect("open");
-        let row = sqlx::query_as(&format!(
+        let row = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT (SELECT COUNT(*) FROM dashboards WHERE id = '{OTHER}'), (SELECT COUNT(*) FROM todos WHERE id = '{TODO}')"
-        ))
+        )))
         .fetch_one(&mut conn)
         .await
         .expect("row");

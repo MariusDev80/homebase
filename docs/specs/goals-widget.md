@@ -508,7 +508,7 @@ Commandes de chaque lot : `npm run format:check`, `npm run lint`, `npm run test`
 
 ## 13. Amendements
 *Appliqués le 2026-12-29* (PLAN, ADR-001 à ADR-004, DESIGN, SECURITY-NOTES, ROADMAP, puis `docs/specs/calendar-occurrences.md` §3.7 en fin de G3).
-- **`docs/ROADMAP.md`, phase 3** : *appliqué le 2026-12-29* (spec cochée, lots G1 à G3 et vérifications M-GO-1 à M-GO-8). Reste, en fin de lots : à la ligne « Sauvegardes : contraintes CHECK non revérifiées… », ajouter « `goals` : contrôle explicite à la restauration (étape 5b) et lecture tolérante (spec goals-widget GT3) ».
+- **`docs/ROADMAP.md`, phase 3** : *appliqué le 2026-12-29* (spec cochée, lots G1 à G3 et vérifications M-GO-1 à M-GO-8). *Reste, en fin de lots : à la ligne « Sauvegardes : contraintes CHECK non revérifiées… », ajouter « `goals` : contrôle explicite à la restauration (étape 5b) et lecture tolérante (spec goals-widget GT3) ».* **Sans objet** (spec backup-restore-checks, 2026-12-29) : cette ligne de la ROADMAP et l'étape 5b n'existent plus.
 - **`docs/PLAN.md` §5 « Objectifs »** : « *Amendement (spec goals-widget)* : valeur actuelle / cible entières avec unité libre, atteint à la cible ; échéance facultative (date murale) affichée dans le Calendrier ; une étiquette libre, filtre par widget ; objectifs globaux, archivables ; sans historique ; table `goals` (V11) en commandes Rust ; sauvegarde seulement (`docs/specs/goals-widget.md`). »
 - **ADR-001 §3.2** (`loadCalendarSource`) : « *Amendement (spec goals-widget)* : source `goals`. »
 - **ADR-002**, O3 avancement : « `goals` (V11) : commandes Rust typées seulement, longueurs en points de code, archive refusée si une ligne sort des `CHECK`, lecture tolérante en défense ».

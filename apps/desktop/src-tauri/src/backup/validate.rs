@@ -23,7 +23,7 @@ use std::str::FromStr;
 
 const COPY_BLOCK: usize = 64 * 1024;
 
-/// Exact DDL of `_sqlx_migrations` as created by sqlx-sqlite 0.8.6 (`migrate.rs`).
+/// Exact DDL of `_sqlx_migrations` as created by sqlx-sqlite 0.8.6 and 0.9.1 (`migrate.rs`, identical).
 pub const SQLX_MIGRATIONS_DDL: &str = "
 CREATE TABLE IF NOT EXISTS _sqlx_migrations (
     version BIGINT PRIMARY KEY,

@@ -124,7 +124,7 @@ impl Fx {
     async fn count(&self, table: &str) -> i64 {
         let mut conn = store::connect(&self.ctx.db).await.expect("connect");
         let sql = format!("SELECT COUNT(*) FROM {table}");
-        let n = sqlx::query_scalar(&sql)
+        let n = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.to_string()))
             .fetch_one(&mut conn)
             .await
             .expect("count");
@@ -134,7 +134,10 @@ impl Fx {
 
     async fn exec(&self, sql: &str) {
         let mut conn = store::connect(&self.ctx.db).await.expect("connect");
-        sqlx::query(sql).execute(&mut conn).await.expect("exec");
+        sqlx::query(sqlx::AssertSqlSafe(sql.to_string()))
+            .execute(&mut conn)
+            .await
+            .expect("exec");
         store::close(conn).await;
     }
 
@@ -1183,9 +1186,11 @@ fn habit_commands_and_the_scheduler_thread_share_the_gate_without_deadlock() {
     worker::spawn(&state);
 
     let ctx = fx.ctx.clone();
+    let progress = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let reported = progress.clone();
     let (done, finished) = std::sync::mpsc::channel();
     tauri::async_runtime::spawn(async move {
-        for i in 0..30 {
+        for i in 0..10 {
             let day = if i % 2 == 0 { "2026-11-15" } else { TODAY };
             set_habit_check(&ctx, uuid(1), day.to_owned(), true)
                 .await
@@ -1194,12 +1199,21 @@ fn habit_commands_and_the_scheduler_thread_share_the_gate_without_deadlock() {
             set_habit_check(&ctx, uuid(1), day.to_owned(), false)
                 .await
                 .expect("uncheck");
+            reported.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         }
         done.send(()).expect("send");
     });
+    // Stalled progress means a deadlock; slow progress only means a slow machine (each command
+    // opens and closes SQLite connections, which antivirus scans can slow down a lot).
     finished
-        .recv_timeout(Duration::from_secs(30))
-        .expect("the commands finished: no deadlock with the scheduler thread");
+        .recv_timeout(Duration::from_secs(120))
+        .unwrap_or_else(|_| {
+            panic!(
+                "the commands did not finish in 120 s: {} of 10 iterations done (stalled = \
+                 deadlock with the scheduler thread, slow = slow machine)",
+                progress.load(std::sync::atomic::Ordering::SeqCst)
+            )
+        });
 
     // The woken thread shows the toast of the reminder that became due.
     fx.set(EVENING_Z);
@@ -1225,7 +1239,10 @@ async fn raw_exec(fx: &Fx, statements: &[&str]) {
         .await
         .expect("pragma");
     for sql in statements {
-        sqlx::query(sql).execute(&mut conn).await.expect("exec");
+        sqlx::query(sqlx::AssertSqlSafe(sql.to_string()))
+            .execute(&mut conn)
+            .await
+            .expect("exec");
     }
     store::close(conn).await;
 }

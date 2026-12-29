@@ -83,7 +83,10 @@ async fn connect(path: &std::path::Path) -> SqliteConnection {
 
 /// Runs raw SQL and returns whether the database refused it with a constraint error.
 async fn refused(conn: &mut SqliteConnection, sql: &str) -> bool {
-    match sqlx::query(sql).execute(conn).await {
+    match sqlx::query(sqlx::AssertSqlSafe(sql.to_string()))
+        .execute(conn)
+        .await
+    {
         Ok(_) => false,
         Err(e) => e.as_database_error().is_some_and(|d| {
             d.code()
@@ -902,7 +905,7 @@ fn a_busy_database_maps_to_busy() {
             .filename(&path)
             .create_if_missing(false)
             .busy_timeout(std::time::Duration::from_millis(50));
-        let mut other = sqlx::Connection::connect_with(&options)
+        let mut other = <sqlx::SqliteConnection as sqlx::Connection>::connect_with(&options)
             .await
             .expect("open");
         let result = store::record_firing(&mut other, &uuid(1), None, None, None).await;

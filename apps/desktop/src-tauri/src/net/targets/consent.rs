@@ -314,8 +314,7 @@ pub fn update_consent_text(current: &NetTarget, next: &PendingTarget) -> (String
     (
         DIALOG_TITLE.to_owned(),
         format!(
-            "Modifier l'accès « {} » ?\n\nAvant : {}\n\nAprès :\n{}",
-            current.label,
+            "Modifier l'accès ?\n\nAvant : {}\n\nAprès :\n{}",
             identity_line(current),
             consent_body(next)
         ),

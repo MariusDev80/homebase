@@ -326,6 +326,7 @@ const BACKUP_KEYS = [
   'backup.title',
   'backup.create',
   'backup.restore.confirm',
+  'backup.restore.declined',
   'backup.restore.inProgress',
   'backup.alert.dismiss',
   'backup.alert.restore.applied',
@@ -358,6 +359,10 @@ const ERROR_KINDS = [
   'invalid_import',
   'io',
   'database',
+  'declined',
+  'dialog_busy',
+  'window_hidden',
+  'invalid_time_zone',
   'unavailable',
   'unknown',
 ];
@@ -399,7 +404,7 @@ describe('fr.json', () => {
     ...['http', 'httpProtected', 'httpLimited', 'reachable', 'mcPlayers'].map((k) => `detail.${k}`),
     ...['mcPlayersOnline', 'mcVersion'].map((k) => `detail.${k}`),
     ...['subMs', 'ms', 's'].map((k) => `latency.${k}`),
-    ...['justNow', 'minutes', 'hours', 'date'].map((k) => `age.${k}`),
+    'age',
     ...['label', 'notFound', 'wrongKind', 'remove', 'removeLabel'].map((k) => `missing.${k}`),
     ...['change', 'more'].map((k) => `announce.${k}`),
     ...['back', 'title', 'available', 'order', 'none', 'manage', 'hint', 'moveUp'].map(

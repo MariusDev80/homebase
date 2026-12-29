@@ -1,6 +1,7 @@
 import * as v from 'valibot';
 import { hasInstantShape } from '../../data';
 import { parseWebUrl } from '../system/web-url';
+import { REMOVED_TEXT_CHARS } from '../text';
 import { FeedError } from './feed-error';
 import type { FeedFilter, FeedSnapshot } from './feed.types';
 
@@ -15,13 +16,7 @@ export const FEED_FILTER_ENTRY_MAX = 100;
 
 const ITEM_ID = /^[0-9a-f]{32}$/;
 
-/**
- * Characters the Rust side removes from every text (`is_removed` in feed/text.rs): control
- * characters, bidirectional formatting, zero-width and invisible formatting characters, tag
- * characters.
- */
-export const REMOVED_TEXT_CHARS =
-  /[\p{Cc}\u202A-\u202E\u2066-\u2069\u200B-\u200F\u2028\u2029\uFEFF\u061C\u00AD\u2060-\u2064\uFFF9-\uFFFB\u{E0000}-\u{E007F}]/u;
+export { REMOVED_TEXT_CHARS };
 
 /** 1 to `max` code points (Rust counts characters, not UTF-16 units), no removed character. */
 const text = (max: number) =>

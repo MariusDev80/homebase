@@ -5,7 +5,6 @@ import {
   DestroyRef,
   ElementRef,
   Injector,
-  afterNextRender,
   computed,
   effect,
   inject,
@@ -13,10 +12,12 @@ import {
   untracked,
 } from '@angular/core';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
+import { focusByKey } from '../../core/focus';
 import { ProbeIntervalSetting, ProbeService, probeErrorKey } from '../../core/probes';
 import { CLOCK, TimeDisplay, createNowSignal, durationBetween } from '../../core/time';
 import { injectWidgetContext } from '../../core/widgets';
 import type { InstantIso } from '../../data';
+import { unavailableTextKey } from '../../tauri-runtime';
 import { NetAccessError } from '../../data/net-access';
 import type { NetTarget } from '../../data/net-access';
 import { NET_ACCESS_REPOSITORY } from '../../data/net.tokens';
@@ -25,7 +26,7 @@ import { ServiceStatusPanelComponent } from './service-status-panel.component';
 import type { ServiceStatusConfig } from './service-status.config';
 import { classifyResult } from './status-classify';
 import type { StatusLevel, StatusText } from './status-classify';
-import { ageText, formatCount, isStale, latencyText, levelChanges } from './status-format';
+import { formatCount, isStale, latencyText, levelChanges } from './status-format';
 import { StatusPoller } from './status-poller';
 import type { TargetProbeState } from './status-poller';
 
@@ -44,6 +45,8 @@ const LEVEL_VIEW: Readonly<Record<RowLevel, { icon: string; tone: string }>> = {
 };
 
 const MINUTE_MS = 60_000;
+/** Same limit as `TimeDisplay.formatRelative` (30 days): beyond it, it returns a bare date. */
+const RELATIVE_MAX_MS = 30 * 24 * 60 * MINUTE_MS;
 const ANNOUNCE_DELAY_MS = 1000;
 const ANNOUNCE_MAX_NAMED = 3;
 const KNOWN_LEVELS: readonly RowLevel[] = ['online', 'degraded', 'offline'];
@@ -107,6 +110,7 @@ export class ServiceStatusComponent {
 
   protected readonly targets = signal<readonly NetTarget[] | null>(null);
   protected readonly loadState = signal<LoadState>('loading');
+  protected readonly unavailableKey = unavailableTextKey;
   protected readonly refreshing = signal(false);
   protected readonly panelOpen = signal(false);
   protected readonly actionError = signal(false);
@@ -194,17 +198,7 @@ export class ServiceStatusComponent {
   protected closePanel(): void {
     if (!this.panelOpen()) return;
     this.panelOpen.set(false);
-    afterNextRender(
-      () => {
-        const host = this.host.nativeElement;
-        const target =
-          host.querySelector<HTMLElement>(`[data-focus-key="${this.opener}"]`) ??
-          host.querySelector<HTMLElement>('[data-focus-key="settings"]') ??
-          host;
-        target.focus();
-      },
-      { injector: this.injector },
-    );
+    focusByKey(this.host.nativeElement, this.injector, this.opener, 'settings');
   }
 
   protected async onRefresh(): Promise<void> {
@@ -376,9 +370,8 @@ export class ServiceStatusComponent {
         const mc = result.minecraft;
         const latency =
           result.latencyMs !== null && (view.level === 'online' || view.level === 'degraded')
-            ? this.statusText(latencyText(result.latencyMs))
+            ? this.statusText(latencyText(result.latencyMs, this.locale()))
             : null;
-        const age = ageText(result.checkedAt, now);
         return finish(view.level, {
           detail: view.detail === null ? null : this.statusText(view.detail),
           latency,
@@ -390,25 +383,41 @@ export class ServiceStatusComponent {
               ? null
               : this.t('widgets.serviceStatus.detail.mcVersion', { version: mc.versionName }),
           motd: mc?.motdLines ?? [],
-          age: this.t(age.key, {
-            minutes: age.minutes,
-            hours: age.hours,
-            date: this.timeDisplay.formatInstant(result.checkedAt, 'date-time'),
-          }),
+          age: this.ageText(result.checkedAt, now),
           stale: isStale(result.checkedAt, now, intervalMs),
         });
       }
     }
   }
 
+  /** « Vérifié il y a … », or « Vérifié le … » once the relative form gives way to a bare date. */
+  private ageText(checkedAt: InstantIso, now: InstantIso): string {
+    const elapsed = durationBetween(checkedAt, now);
+    if (elapsed < -MINUTE_MS || elapsed >= RELATIVE_MAX_MS) {
+      return this.t('widgets.serviceStatus.ageDate', {
+        date: this.timeDisplay.formatInstant(checkedAt, 'date'),
+      });
+    }
+    return this.t('widgets.serviceStatus.age', {
+      when: this.timeDisplay.formatRelative(checkedAt, now),
+    });
+  }
+
   private players(online: number | null, max: number | null): string | null {
     if (online === null) return null;
     return max === null
-      ? this.t('widgets.serviceStatus.detail.mcPlayersOnline', { online: formatCount(online) })
+      ? this.t('widgets.serviceStatus.detail.mcPlayersOnline', {
+          online: formatCount(online, this.locale()),
+        })
       : this.t('widgets.serviceStatus.detail.mcPlayers', {
-          online: formatCount(online),
-          max: formatCount(max),
+          online: formatCount(online, this.locale()),
+          max: formatCount(max, this.locale()),
         });
+  }
+
+  /** Number formats follow the active language. */
+  private locale(): string {
+    return this.transloco.getActiveLang();
   }
 
   private statusText(text: StatusText): string {

@@ -46,7 +46,7 @@ fn db_conn(root: &DataRoot) -> SqliteConnection {
 }
 
 fn exec(conn: &mut SqliteConnection, sql: &str, binds: &[&str]) {
-    let mut q = sqlx::query(sql);
+    let mut q = sqlx::query(sqlx::AssertSqlSafe(sql.to_string()));
     for b in binds {
         q = q.bind(*b);
     }
@@ -55,7 +55,7 @@ fn exec(conn: &mut SqliteConnection, sql: &str, binds: &[&str]) {
 
 fn count(conn: &mut SqliteConnection, table: &str) -> i64 {
     let sql = format!("SELECT COUNT(*) FROM {table}");
-    run(sqlx::query(&sql).fetch_one(conn))
+    run(sqlx::query(sqlx::AssertSqlSafe(sql.to_string())).fetch_one(conn))
         .expect("count")
         .get(0)
 }
@@ -600,7 +600,8 @@ fn dump(root: &DataRoot) -> Vec<String> {
             "SELECT json_group_array(json_array({})) FROM (SELECT * FROM {table} ORDER BY {order})",
             cols.join(", ")
         );
-        let row = run(sqlx::query(&sql).fetch_one(&mut c)).expect("dump");
+        let row =
+            run(sqlx::query(sqlx::AssertSqlSafe(sql.to_string())).fetch_one(&mut c)).expect("dump");
         out.push(format!("{table}:{}", row.get::<String, _>(0)));
     }
     run(c.close()).expect("close");

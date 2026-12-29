@@ -176,6 +176,19 @@ describe('GoalsComponent', () => {
       expect(view.q('goals-list')).toBeNull();
     });
 
+    it('inside Tauri, unavailable is not worded as outside Homebase and offers a retry', async () => {
+      vi.stubGlobal('__TAURI_INTERNALS__', {});
+      try {
+        const view = await render({ failList: new DataError('unavailable', 'restore pending') });
+        expect(view.text('goals-unavailable')).toContain('restauration en attente');
+        expect(view.text('goals-unavailable')).not.toContain('application Windows');
+        await view.click(view.q('goals-retry'));
+        expect(view.q('goals-empty')).not.toBeNull();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
     it('shows a load error and retries', async () => {
       const view = await render({ failList: new DataError('unknown', 'boom') });
       expect(view.text('goals-load-error')).toContain('Impossible de lire les objectifs.');

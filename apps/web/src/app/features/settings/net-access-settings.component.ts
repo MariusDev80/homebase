@@ -17,6 +17,7 @@ import { TimeDisplay, TimeError } from '../../core/time';
 import { FEED_INTERVAL_MINUTES, NET_TARGET_LABEL_MAX, NetAccessError } from '../../data/net-access';
 import type { FeedIntervalMinutes, NetTarget, NetTargetKind } from '../../data/net-access';
 import { NET_ACCESS_REPOSITORY } from '../../data/net.tokens';
+import { flashClass } from './flash-class';
 import {
   DEFAULT_LAN_PORT,
   DEFAULT_MINECRAFT_PORT,
@@ -175,6 +176,7 @@ interface TargetRow {
                       type="button"
                       class="btn btn-compact"
                       data-testid="net-target-edit"
+                      data-focus-key="net-target-edit"
                       [disabled]="saving()"
                       [attr.aria-label]="
                         'netAccess.editLabel' | transloco: { label: row.target.label }
@@ -187,6 +189,7 @@ interface TargetRow {
                       type="button"
                       class="btn btn-compact"
                       data-testid="net-target-remove"
+                      data-focus-key="net-target-remove"
                       [disabled]="removing()"
                       [attr.aria-label]="
                         'netAccess.removeLabel' | transloco: { label: row.target.label }
@@ -217,6 +220,7 @@ interface TargetRow {
                         type="button"
                         class="btn btn-compact"
                         data-testid="net-remove-no"
+                        data-focus-key="net-remove-no"
                         (click)="cancelRemove()"
                       >
                         {{ 'netAccess.cancel' | transloco }}
@@ -244,6 +248,7 @@ interface TargetRow {
                 id="net-interval"
                 class="field"
                 data-testid="net-interval"
+                data-focus-key="net-interval"
                 [disabled]="intervalSaving()"
                 [attr.aria-invalid]="intervalError() !== null"
                 [attr.aria-describedby]="
@@ -298,6 +303,7 @@ interface TargetRow {
               id="net-probe-interval"
               class="field"
               data-testid="net-probe-interval"
+              data-focus-key="net-probe-interval"
               [disabled]="probeIntervalSaving()"
               [attr.aria-invalid]="probeIntervalFailed()"
               [attr.aria-describedby]="
@@ -336,6 +342,7 @@ interface TargetRow {
             <form
               class="flex w-full flex-col items-start gap-3 border-t border-muted pt-3"
               data-testid="net-form"
+              data-focus-key="net-form"
               novalidate
               (submit)="submit($event)"
             >
@@ -546,7 +553,13 @@ interface TargetRow {
               </div>
             </form>
           } @else {
-            <button type="button" class="btn" data-testid="net-add" (click)="openAdd()">
+            <button
+              type="button"
+              class="btn"
+              data-testid="net-add"
+              data-focus-key="net-add"
+              (click)="openAdd()"
+            >
               {{ 'netAccess.add' | transloco }}
             </button>
           }
@@ -708,12 +721,7 @@ export class NetAccessSettingsComponent implements OnInit {
   }
 
   protected flashClass(error: unknown): string {
-    const severity = netAccessErrorSeverity(error);
-    return severity === 'danger'
-      ? 'flash flash-danger'
-      : severity === 'attention'
-        ? 'flash flash-attention'
-        : 'flash';
+    return flashClass(netAccessErrorSeverity(error));
   }
 
   protected formValue(field: TextField): string {
@@ -922,17 +930,17 @@ export class NetAccessSettingsComponent implements OnInit {
     afterNextRender(() => find()?.focus(), { injector: this.injector });
   }
 
-  private element(testId: string): HTMLElement | null {
-    return this.host.nativeElement.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+  private element(focusKey: string): HTMLElement | null {
+    return this.host.nativeElement.querySelector<HTMLElement>(`[data-focus-key="${focusKey}"]`);
   }
 
   /** A control of the row of target `id`. */
-  private control(testId: string, id: string | null): HTMLElement | null {
-    if (id === null) return this.element(testId);
+  private control(focusKey: string, id: string | null): HTMLElement | null {
+    if (id === null) return this.element(focusKey);
     const row = Array.from(
-      this.host.nativeElement.querySelectorAll<HTMLElement>('[data-testid="net-target-row"]'),
+      this.host.nativeElement.querySelectorAll<HTMLElement>('[data-target-id]'),
     ).find((li) => li.dataset['targetId'] === id);
-    return row?.querySelector<HTMLElement>(`[data-testid="${testId}"]`) ?? null;
+    return row?.querySelector<HTMLElement>(`[data-focus-key="${focusKey}"]`) ?? null;
   }
 
   private focusFirstField(): void {

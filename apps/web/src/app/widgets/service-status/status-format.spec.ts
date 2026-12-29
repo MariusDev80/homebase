@@ -1,6 +1,6 @@
 import fr from '../../core/i18n/fr.json';
 import type { StatusLevel } from './status-classify';
-import { ageText, formatCount, isStale, latencyText, levelChanges } from './status-format';
+import { formatCount, isStale, latencyText, levelChanges } from './status-format';
 
 const T0 = '2026-01-01T12:00:00.000Z';
 const at = (offsetMs: number): string => new Date(Date.parse(T0) + offsetMs).toISOString();
@@ -48,20 +48,6 @@ describe('formatCount', () => {
     expect(formatCount(31245)).toBe(new Intl.NumberFormat('fr-FR').format(31245));
     expect(formatCount(200000)).toBe(new Intl.NumberFormat('fr-FR').format(200000));
     expect(formatCount(12.6)).toBe(new Intl.NumberFormat('fr-FR').format(13));
-  });
-});
-
-describe('ageText', () => {
-  it.each([
-    [-5_000, 'justNow', {}],
-    [59_000, 'justNow', {}],
-    [60_000, 'minutes', { minutes: 1 }],
-    [59 * 60_000, 'minutes', { minutes: 59 }],
-    [60 * 60_000, 'hours', { hours: 1 }],
-    [23 * 3_600_000, 'hours', { hours: 23 }],
-    [24 * 3_600_000, 'date', {}],
-  ])('%i ms', (age, key, extra) => {
-    expect(ageText(T0, at(age))).toEqual({ key: `widgets.serviceStatus.age.${key}`, ...extra });
   });
 });
 

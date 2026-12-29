@@ -1,5 +1,5 @@
 import type { Goal, LocalDateIso } from '../../data';
-import { hbTrim } from '../../core/backup/hb-trim';
+import { hbTrim, isolate } from '../../core/text';
 import { compareLocalDates, daysBetween } from '../../core/time';
 import type { GoalsConfig } from './goals.config';
 
@@ -133,7 +133,4 @@ export function parseCount(input: string): CountParse {
   return value > MAX_COUNT ? { kind: 'tooLarge' } : { kind: 'ok', value };
 }
 
-/** Wraps user text so that bidi characters cannot reorder what surrounds it. */
-export function isolate(value: string): string {
-  return '\u2068' + value + '\u2069';
-}
+export { isolate };

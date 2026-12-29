@@ -200,6 +200,18 @@ describe('AppsComponent', () => {
     expect(t.q('apps-desktop-only')).not.toBeNull();
   });
 
+  it('inside Tauri, unavailable shows the restore-or-outside wording', async () => {
+    vi.stubGlobal('__TAURI_INTERNALS__', {});
+    try {
+      const repo = new FakeAppLauncherRepository();
+      repo.nextFailure = new AppLauncherError('unavailable', 'restore pending');
+      const t = await renderWith(repo);
+      expect(t.q('apps-desktop-only')?.textContent).toContain('restauration en attente');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('shows a retryable error when the list fails', async () => {
     const repo = new FakeAppLauncherRepository();
     repo.nextFailure = new AppLauncherError('storage', 'boom');

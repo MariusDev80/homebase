@@ -59,7 +59,9 @@
         type="button"
         class="btn btn-invisible btn-icon btn-compact"
         data-testid="rss-refresh"
-        [disabled]="refreshing()"
+        [attr.aria-disabled]="refreshing()"
+        [attr.aria-busy]="refreshing()"
+        [class.opacity-50]="refreshing()"
         [attr.aria-label]="'widgets.rss.refresh' | transloco"
         (click)="onRefresh()"
       >
@@ -71,7 +73,6 @@
         data-testid="rss-settings"
         data-focus-key="settings"
         [attr.aria-label]="'widgets.rss.settings' | transloco"
-        [attr.aria-expanded]="panelOpen()"
         (click)="openPanel('settings')"
       >
         <i class="pi pi-cog" aria-hidden="true"></i>
@@ -124,7 +125,9 @@
           type="button"
           class="btn"
           data-testid="rss-retry"
-          [disabled]="refreshing()"
+          [attr.aria-disabled]="refreshing()"
+          [attr.aria-busy]="refreshing()"
+          [class.opacity-50]="refreshing()"
           (click)="onRefresh()"
         >
           {{ 'widgets.rss.retry' | transloco }}

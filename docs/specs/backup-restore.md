@@ -23,7 +23,7 @@ Cette spec tient aussi lieu d'ADR pour la sauvegarde : contexte, options, décis
   - `build.rs` déclare `AppManifest::commands` (5 commandes). `capability_tests.rs` fige les 7 permissions de la fenêtre `main`, dont `allow-weather-forecast` et `allow-weather-geocode`, et vérifie aussi l'absence de `http:*`, la CSP et la liste des fichiers de capabilities.
   - Pas de `jiff`, de `sqlx` direct, de `zip` ni de `clippy.toml`. Déjà présents dans `Cargo.lock` en dépendances transitives : `jiff` 0.2.38, `sqlx` 0.8.6, `sha2` 0.10.9, `tempfile` 3.27.
   - **Chaque lot conserve** les commandes `weather_*` dans `build.rs`, dans les **deux** listes `invoke_handler` et dans `capability_tests.rs`, ainsi que `.manage(net::NetClient::new())`.
-- **Base** : `%APPDATA%\fr.mariusdev.homebase\homebase.db`, en mode WAL. Tables : `settings`, `dashboards`, `widget_instances`, `notes`, `shortcuts`, `todo_lists`, `todos`, `_sqlx_migrations`. Pas encore d'images (phase 5).
+- **Base** : `%APPDATA%\fr.mariusdev.homebase\homebase.db`, en mode WAL. Tables : `settings`, `dashboards`, `widget_instances`, `notes`, `shortcuts`, `todo_lists`, `todos`, `_sqlx_migrations`. Pas encore d'images (phase 4 depuis le 2026-12-29, Ressources).
 - **Front** : `data/` (repositories SQLite via `tauri-plugin-sql`), `core/time` (`TimeDisplay`, `CLOCK`), `core/widgets` (`WidgetRegistry`, `resolveConfig`, `serializeConfig`, `MAX_CONFIG_CHARS`), `features/settings/settings.page.ts`. Les invocations Tauri passent par des services de `core/` (ex. `SystemService`).
 
 Périmètre :
@@ -53,7 +53,7 @@ Hors périmètre (phase 6) :
 | V5 | `ZipWriter::start_file` refuse un nom en double et ne normalise rien. `finish()` doit être appelé explicitement (un `drop` peut échouer en silence). `large_file(false)` par défaut. Sans la feature `time`, la date est le 1980-01-01 | docs.rs zip 9.0.5 |
 | V6 | SQLite : « VACUUM (but not VACUUM INTO) is a write operation ». La cible ne doit pas exister ; elle peut être une expression (donc un paramètre lié). Le résultat est un instantané cohérent, synchronisé sur disque si `synchronous` vaut NORMAL ou FULL | https://www.sqlite.org/lang_vacuum.html |
 | V7 | WAL : lecture seule possible si `-shm` et `-wal` existent, s'ils peuvent être créés, ou avec `immutable`. Séparer une base de son `-wal` peut perdre des transactions ou corrompre la base | https://www.sqlite.org/wal.html |
-| V8 | `sqlx` 0.8.6 `SqliteConnectOptions` : `filename`, `read_only`, `immutable`, `create_if_missing` (désactivé par défaut), `foreign_keys` (ON), `busy_timeout` (5 s), `pragma(k, v)`, `connect()` | docs.rs sqlx 0.8.6 |
+| V8 | `sqlx` 0.8.6 (identique en sqlx 0.9.1) `SqliteConnectOptions` : `filename`, `read_only`, `immutable`, `create_if_missing` (désactivé par défaut), `foreign_keys` (ON), `busy_timeout` (5 s), `pragma(k, v)`, `connect()` | docs.rs sqlx 0.8.6 |
 | V9 | `tauri-plugin-sql` v2 : le `preload` (connexion puis `migrate`) s'exécute dans le `setup` du plugin ; en cas d'erreur, ce setup échoue | source v2 |
 | V10 | Tauri 2.12.4 : plugins initialisés dans l'ordre d'enregistrement, avec un `try_for_each` qui **s'arrête à la première erreur** (le `preload` SQL ne s'exécute donc jamais après un plugin en échec). Le `setup` de l'app s'exécute ensuite, à `Ready` | source tauri ; revue |
 | V11 | `AppHandle::request_restart()` déclenche `ExitRequested` puis `Exit`. Les plugins reçoivent `Exit` et les pools SQL se ferment. `process::restart` lance le nouveau processus avant `exit(0)` | docs.rs tauri 2.12.4 ; revue |
@@ -70,7 +70,7 @@ Hors périmètre (phase 6) :
 | V22 | `VACUUM INTO` produit un fichier en journal DELETE. Les migrations sur une base restaurée tournent donc en mode rollback-journal, et un `-journal` chaud peut rester sur disque | revue |
 | V23 | `rfd` exige common-controls v6. Un binaire `cargo test` sans manifeste plante en `0xc0000139` dès qu'un test fait référence au code des dialogues | revue (reproduit) |
 | V24 | `sqlx` 0.9.0 existe (MSRV 1.94), alors que `tauri-plugin-sql` reste en 0.8. Le groupe Dependabot `tauri*` existe déjà | revue ; dépôt |
-| V25 | `_sqlx_migrations` (sqlx 0.8.6), `pragma_table_xinfo` dans l'ordre `cid` (name, type, notnull, pk, hidden) : `(version, BIGINT, 0, 1, 0)`, `(description, TEXT, 1, 0, 0)`, `(installed_on, TIMESTAMP, 1, 0, 0)`, `(success, BOOLEAN, 1, 0, 0)`, `(checksum, BLOB, 1, 0, 0)`, `(execution_time, BIGINT, 1, 0, 0)`. `version` a bien `notnull = 0` | source `sqlx-sqlite-0.8.6/src/migrate.rs` ; revue |
+| V25 | `_sqlx_migrations` (sqlx 0.8.6 ; identique en sqlx 0.9.1), `pragma_table_xinfo` dans l'ordre `cid` (name, type, notnull, pk, hidden) : `(version, BIGINT, 0, 1, 0)`, `(description, TEXT, 1, 0, 0)`, `(installed_on, TIMESTAMP, 1, 0, 0)`, `(success, BOOLEAN, 1, 0, 0)`, `(checksum, BLOB, 1, 0, 0)`, `(execution_time, BIGINT, 1, 0, 0)`. `version` a bien `notnull = 0` | source `sqlx-sqlite-0.8.6/src/migrate.rs` ; revue |
 
 ### 2.2 Supposés (vérifier pendant l'implémentation ; si faux : s'arrêter et rapporter)
 
@@ -87,7 +87,7 @@ Hors périmètre (phase 6) :
 | S9 | `filename()` + `immutable(true)` accepte un chemin contenant espaces et accents | Test B2a |
 | S10 | `tauri_plugin_opener::open_path(<dossier>, None::<&str>)` ouvre l'Explorateur (adapter à la signature exacte, sans autre chemin) | M2 |
 | S11 | Un module `dialogs` `#[cfg(not(test))]` + un **bouchon** `#[cfg(test)]` de mêmes signatures sans référence à `rfd`, plus un enregistrement du plugin hors `cfg(test)`, suffisent pour que `cargo test` ne plante pas (V23) | `rust:test` en B3. **Sinon**, repli décrit en B3 (manifeste embarqué). Si le repli échoue : s'arrêter |
-| S13 | `sqlx::Connection::begin_with("BEGIN IMMEDIATE")` existe en 0.8.6 | Compilation B4a. Sinon : `BEGIN IMMEDIATE`, puis `COMMIT`/`ROLLBACK` à la main sur la connexion dédiée |
+| S13 | `sqlx::Connection::begin_with("BEGIN IMMEDIATE")` existe en 0.8.6 | Compilation B4a. *Amendement (lot dépendances, 2026-12-29)* : toujours présent en 0.9.1. Sinon : `BEGIN IMMEDIATE`, puis `COMMIT`/`ROLLBACK` à la main sur la connexion dédiée |
 | S14 | Un `rfd::MessageDialog` synchrone (même version de `rfd` que celle tirée par `tauri-plugin-dialog`) peut s'afficher depuis le `setup` d'un plugin, avant la boucle d'événements | M11. Si l'appel bloque ou plante : s'arrêter et rapporter (garder seulement journal + marqueur) |
 
 ---
@@ -100,7 +100,7 @@ Hors périmètre (phase 6) :
 |---|---|---|
 | A. Pool du plugin (`DbInstances`) | Pas de nouvelle connexion | Repose sur des types internes du plugin ; indisponible avant son initialisation |
 | B. `rusqlite` | API synchrone | `libsqlite3-sys` est `links = "sqlite3"` : rusqlite serait figé en ancienne version et Dependabot casserait le build |
-| **C. `sqlx = { version = "0.8", default-features = false, features = ["sqlite", "runtime-tokio"] }`** | Partage `libsqlite3-sys` avec le plugin ; utilisable avant le plugin et en test | API async (fichiers via `spawn_blocking`) |
+| **C. `sqlx = { version = "0.8", default-features = false, features = ["sqlite", "runtime-tokio"] }`** | Partage `libsqlite3-sys` avec le plugin ; utilisable avant le plugin et en test | API async (fichiers via `spawn_blocking`). *Amendement (lot dépendances, 2026-12-29)* : version passée à `0.9` avec tauri-plugin-sql 2.7 |
 
 **Retenu : C.** Dependabot ignore `sqlx >= 0.9` (§10.6).
 
@@ -121,7 +121,7 @@ Contenu fixe de l'archive :
 
 Pas d'entrée de dossier, pas de zip64. Date fixée au 1980-01-01, ce qui rend les archives reproductibles.
 
-**Formats d'image figés** (contrainte pour l'ADR-006, §10.7). Seuls `png`, `jpg`, `jpeg`, `webp`, `gif` et `avif` sont acceptés, et la signature des premiers octets doit correspondre :
+**Formats d'image figés** (contrainte pour l'ADR-005, §10.7 ; Ressources passe en phase 4 depuis le 2026-12-29). Seuls `png`, `jpg`, `jpeg`, `webp`, `gif` et `avif` sont acceptés, et la signature des premiers octets doit correspondre :
 
 | Extension | Signature |
 |---|---|
@@ -170,6 +170,7 @@ On reprend exactement les formes de l'ADR-003 §8.9 : `src/time/{clock,formats,e
 
 - **Dépôt** : un **dossier** `<racine>\restore-pending\` (amendement de l'ADR-002 §2.7), validé entièrement avant (§4.7).
 - **Sauvegarde de sécurité** `pre-restore` avant le dépôt, l'archive source étant protégée de la rétention.
+- *Amendement (spec restore-native-confirm, 2026-12-29)* : **confirmation Windows avant tout effet**. Entre la validation (§4.7) et la sauvegarde `pre-restore`, le Rust prend le verrou de dialogue partagé, exige la fenêtre active, puis ouvre une fenêtre Windows (« Autoriser » / « Annuler », « Annuler » par défaut). La validation précède donc le dialogue, et le texte affiché ne vient que de l'archive validée. Un refus supprime la préparation (`declined`) et ne change rien d'autre.
 - **Redémarrage** : `backup_restore` appelle lui-même `request_restart()`. Le drapeau `restart_pending` refuse ensuite toute autre opération de sauvegarde, y compris le fil quotidien. Ni commande `app_restart`, ni `tauri-plugin-process`.
 - **Échange au démarrage** : il est fait par le plugin interne `homebase-backup`, enregistré **avant** `tauri_plugin_sql`. Les originaux (la base et ses compagnons `-wal`, `-shm`, `-journal`, puis `images\`) sont déplacés dans `restore-rollback\`.
 - **Confirmation en deux temps**, dans le `setup` de l'app et seulement si l'échange a eu lieu **dans ce processus** :
@@ -207,7 +208,7 @@ Détecté avant le plugin SQL : marqueur `db-missing.json`, bandeau d'alerte et 
 ### D10. UI
 
 - Réglages : cartes « Sauvegardes » et « Configuration ».
-- Restauration : dialogue avec case à cocher obligatoire, focus initial sur « Annuler ».
+- Restauration : dialogue avec case à cocher obligatoire, focus initial sur « Annuler ». *Amendement (spec restore-native-confirm, 2026-12-29)* : la case à cocher est retirée (DM1 = a) ; la vraie confirmation est la fenêtre Windows ouverte par le Rust.
 - Bandeau global d'alerte.
 - `formatRelative` avec `numeric: 'always'`.
 - ESLint : `no-alert` en erreur.
@@ -221,7 +222,7 @@ Détecté avant le plugin SQL : marqueur `db-missing.json`, bandeau d'alerte et 
 ```
 homebase.db                                             base vivante
 homebase.db-wal, homebase.db-shm, homebase.db-journal   COMPAGNONS : toujours traités ensemble
-images\<uuid>.<ext>                                     phase 5
+images\<uuid>.<ext>                                     phase 4
 backups\homebase-<stamp>-<kind>.zip                     archives (seuls fichiers listés)
 backups\.tmp\                                           temporaires de création (vidé au démarrage)
 backups\.incoming\picked.zip, check\                    archive externe et sa validation (vidé au démarrage)
@@ -367,7 +368,7 @@ Entrées directes de `backups\` avec un nom valide, triées par `stamp` décrois
 
       Toute autre différence → `unexpected_schema`, y compris un déclencheur nommé `sqlite_*` (V21) et toute variante de `_sqlx_migrations` aux mêmes colonnes (`CHECK`, `DEFAULT`, `ON CONFLICT`, `COLLATE`, `PRIMARY KEY DESC`, `REFERENCES … ON DELETE CASCADE` : pièges persistants qui casseraient les migrations suivantes). *Amendement (revue B2a, 2026-10-21)* : la vérification par préfixe et colonnes (9.2) ne sert plus qu'à la priorité des erreurs. Toute lecture de `sqlite_schema` ou de `_sqlx_migrations` utilise `try_get` (un `sql` stocké en BLOB via `writable_schema` est chargé par SQLite) → `unexpected_schema`, jamais de panique. Les erreurs SQLite sont classées par code primaire (`code & 0xFF` = 11 ou 26 → `integrity_failed`). L'ouverture de l'archive appelle `validate_header_consistency()` (en-tête local ≠ répertoire central → `corrupt_entry`).
    4b. *Amendement (spec backup-restore-checks, 2026-12-29)* : `PRAGMA encoding` doit valoir `UTF-8`, sinon `unexpected_schema`.
-   4c. *Amendement (idem)* : aucune ligne d'une table du schéma de confiance n'a plus de 1 Mio de texte (somme des `octet_length` de ses colonnes `TEXT`, mesurée sans charger les valeurs), sinon `integrity_failed`.
+   4c. *Amendement (idem)* : aucune ligne d'une table du schéma de confiance n'a plus de 1 Mio de texte (somme des `octet_length` de ses colonnes `TEXT` et `BLOB`, mesurée sans charger les valeurs ; *Amendement (revue de fin de phase 3, 2026-12-29)* : les `BLOB` sont couverts aussi, `trusted_sized_columns`), sinon `integrity_failed`.
    5. `PRAGMA foreign_key_check` doit être vide, sinon `foreign_key_violation`.
    5b. *Amendement (idem)* : `PRAGMA quick_check` sur une copie privée jetable `dest\.inspect\homebase.db` (réglage « copie de contrôle » de D1), supprimée ensuite ; SQLite y vérifie tous les `CHECK` de toutes les tables. Résultat différent de `ok` → `integrity_failed`. Les erreurs d'E/S restent `disk_full`/`io`.
    5c. *Amendement (idem)* : chaque colonne `TEXT` du schéma de confiance est lue en octets, par pages de 32 lignes, et doit être de l'UTF-8 valide, sinon `integrity_failed`. Les codes SQLite 11, 18 et 26 donnent `integrity_failed` à toutes les étapes.
@@ -377,7 +378,8 @@ Entrées directes de `backups\` avec un nom valide, triées par `stamp` décrois
 ### 4.8 Restauration : machine à états
 
 **Préparation** (`stage_restore(root, clock, archive, protect)`, sous verrou, depuis `backup_restore`) :
-1. Supprimer `restore-staging.tmp\`, puis `extract_validated(archive, restore-staging.tmp\)`.
+1. Supprimer `restore-staging.tmp\`, puis `extract_validated(archive, restore-staging.tmp\)`. La validation précède tout dialogue.
+   - *Amendement (spec restore-native-confirm, 2026-12-29)* : verrou de dialogue partagé, fenêtre active, puis confirmation Windows (refus : préparation supprimée, `declined`).
 2. `create_backup(PreRestore, protect)` ; `protect` contient l'id de la source si elle est interne. En cas d'échec : supprimer la préparation et propager l'erreur.
 3. Supprimer un éventuel `restore-pending\`, puis renommer `restore-staging.tmp` → `restore-pending`.
 4. Si la source est externe : supprimer `picked.zip`.
@@ -499,7 +501,7 @@ Toutes les commandes sont `async`, en camelCase, et renvoient `BackupError` en c
 | `backup_list` | — | `BackupOverview` | non | B1b (statut complété en B3) |
 | `backup_create` | — | `BackupInfo` (`manual`) | oui | B1b |
 | `backup_open_folder` | — | `()` | non | B1b |
-| `backup_restore` | `source: RestoreSource` | `()`, puis redémarrage | oui | B2b (interne), B3 (externe) |
+| `backup_restore` | `source: RestoreSource`, `timeZone: String` (amendement restore-native-confirm, 2026-12-29) | `()`, puis redémarrage | oui | B2b (interne), B3 (externe) |
 | `backup_export` | `id: String` | `bool` | non | B3 |
 | `backup_pick_external` | — | `Option<ArchiveSummary>` | oui, après le dialogue | B3 |
 | `backup_acknowledge` | — | `()` (supprime `last-restore`, `db-missing`, `pre-migration-failed`) | non | B3 |
@@ -526,7 +528,7 @@ pub struct RestoreReport { pub outcome: RestoreOutcome, pub at: String, pub back
 pub struct BackupStatus { pub last_restore: Option<RestoreReport>, pub db_missing_alert: bool, pub pre_migration_failed: bool, pub last_auto_error: Option<BackupError> }
 pub struct BackupOverview { pub backups: Vec<BackupInfo>, pub status: BackupStatus, pub supported_schema_version: i64 }
 #[derive(Deserialize)] #[serde(tag = "kind", rename_all = "kebab-case")]
-pub enum RestoreSource { Internal { id: String }, External }
+pub enum RestoreSource { Internal { id: String }, External { token: String } } // amendement restore-native-confirm, 2026-12-29 : External porte le jeton de backup_pick_external
 pub struct ImportOutcome { pub dashboards: u32, pub widgets: u32, pub settings: u32 } // lignes écrites
 ```
 Les nombres de suppressions viennent de l'aperçu côté front (§4.12), pas de Rust.
@@ -626,7 +628,7 @@ interface ConfigImportPlan {
 
 ```rust
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(tag = "kind", rename_all = "snake_case", rename_all_fields = "camelCase")]
 pub enum BackupError {
     Busy, RestartPending, NotFound, LastDashboard, InvalidId, NoDatabase, TooLarge, DiskFull,
     InvalidArchive { problem: ArchiveProblem },
@@ -634,6 +636,11 @@ pub enum BackupError {
     InvalidImport { problem: ImportProblem },
     Io { code: String },        // io::ErrorKind ou code interne ; jamais de chemin
     Database { code: String },  // code SQLite étendu ou "other"
+    // Amendement (spec restore-native-confirm, 2026-12-29) : confirmation Windows de la restauration
+    Declined,                   // refus ou fermeture de la fenêtre
+    DialogBusy { retry_after_ms: u64 }, // dialogue déjà ouvert ou refus récent (10 s)
+    WindowHidden,               // fenêtre principale non active
+    InvalidTimeZone,            // fuseau fourni par le front inconnu
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)] #[serde(rename_all = "snake_case")]
 pub enum ArchiveProblem { NotZip, Zip64, TooManyEntries, OverlappingEntries, UnexpectedEntry, DuplicateEntry,
@@ -651,6 +658,7 @@ pub enum ImportProblem { NotConfig, NotUtf8, NoDashboard, TooManyDashboards, Too
 - `ImportProblem::InvalidTheme` (`invalid_theme`), renvoyé par `validate_plan` pour un thème de tableau qui n'est pas un objet, trop long ou de version hors 1 à 10 000 (spec dashboard-theme).
 - `StorageFull` → `DiskFull` (S6) ; `sqlx::Error` → `Database`.
 - Messages bruts : seulement dans `eprintln!`.
+- *Amendement (spec restore-native-confirm, 2026-12-29)* : quatre variantes ajoutées (`Declined`, `DialogBusy`, `WindowHidden`, `InvalidTimeZone`), sérialisées avec `rename_all_fields = "camelCase"` (`retryAfterMs`).
 - TS : `BackupErrorDto` reprend ces variantes, plus `{ kind: 'unavailable' }`.
 
 ### 4.14 Capabilities, `build.rs`, ESLint
@@ -697,6 +705,8 @@ Seuls les tokens et classes de `docs/DESIGN.md` sont autorisés ; aucun texte en
 **Accessibilité** : boutons réels, focus visible, `aria-busy`, annonces vocales, focus piégé dans le dialogue.
 
 ### 4.16 i18n FR (`core/i18n/fr.json`, à ajouter)
+
+*Amendement (spec restore-native-confirm, 2026-12-29)* : les clés `backup.restore.*` et `backup.errors.*` de la restauration sont celles de la spec restore-native-confirm §4.3 (`restore.header`, `restore.warning`, `restore.confirm`, `restore.declined`, `restore.inProgress`, `errors.declined`, `errors.dialog_busy`, `errors.window_hidden`, `errors.invalid_time_zone`). `backup.restore.acknowledge` et `backup.restore.title` sont retirées ; la liste ci-dessous est antérieure.
 
 ```
 time.justNow                    à l'instant
@@ -815,7 +825,7 @@ configTransfer.issues.<chaque code d'issue>      message court
 
 - **Surface IPC** : 10 commandes, sans aucun argument de chemin, et aucune permission de plugin côté JS.
 - **XSS** (même realm JavaScript) :
-  - elle peut restaurer, importer ou créer des sauvegardes. Ces actions sont récupérables via `pre-restore` / `pre-import`, et la rotation est bornée ;
+  - elle peut demander une restauration, que Marius doit confirmer dans une fenêtre Windows (*Amendement (spec restore-native-confirm, 2026-12-29)*), importer ou créer des sauvegardes. Ces actions sont récupérables via `pre-restore` / `pre-import`, et la rotation est bornée ;
   - elle ne peut lire que des fichiers de configuration Homebase choisis par l'utilisateur ;
   - elle n'a accès à aucun chemin arbitraire ;
   - risque résiduel accepté, inférieur à `sql:allow-execute` (ADR-002 R1).
@@ -855,7 +865,7 @@ configTransfer.issues.<chaque code d'issue>      message court
 | Risque | Impact | Mitigation |
 |---|---|---|
 | R-B1. Démarrage bloqué | L'application ne démarre pas tant que la cause persiste | Rien n'est supprimé en cas de doute. Le message natif donne la marche à suivre ; `startup-blocked.json` sert au diagnostic ; machine à états testée à chaque point de panne (échange, retour arrière, confirmation). Récupération manuelle : remettre ensemble à la racine la base et ses compagnons depuis `restore-rollback\` ; sauvegarde `pre-restore` dans `backups\` |
-| R-B2. Images volumineuses | Limite de 3 Gio atteinte | Images stockées sans compression, `too_large`, revue en phase 5 |
+| R-B2. Images volumineuses | Limite de 3 Gio atteinte | Images stockées sans compression, `too_large`, revue en phase 4 (Ressources) |
 | R-B3. Profil itinérant | Synchronisation des archives | Sans objet sur ce PC |
 | R-B4. Horloge reculée | Rotation inattendue | Archives créées et protégées épargnées ; dates futures ignorées |
 | R-B5. Deux instances | Échange impossible | Réessais puis `failed` ; single-instance en phase 2 |
@@ -869,10 +879,10 @@ configTransfer.issues.<chaque code d'issue>      message court
 
 - **M1** Console sans erreur liée au plugin dialog. La carte « Sauvegardes » est visible. 2 minutes après le démarrage, une sauvegarde « Quotidienne » apparaît s'il n'y en avait aucune.
 - **M2** « Créer une sauvegarde » ajoute une ligne « Manuelle, à l'instant ». « Ouvrir le dossier » ouvre `…\backups`. Le zip s'ouvre dans l'Explorateur.
-- **M3** Créer une sauvegarde, ajouter une tâche, puis restaurer : l'application redémarre, la tâche a disparu, le bandeau indique « Restauration effectuée », et une sauvegarde « Avant restauration » existe. Restaurer cette dernière fait revenir la tâche.
+- **M3** (*Amendement (spec restore-native-confirm, 2026-12-29)* : voir aussi M-RN-1 à M-RN-4 de `docs/specs/restore-native-confirm.md`, la fenêtre Windows s'ouvre avant le redémarrage) Créer une sauvegarde, ajouter une tâche, puis restaurer : l'application redémarre, la tâche a disparu, le bandeau indique « Restauration effectuée », et une sauvegarde « Avant restauration » existe. Restaurer cette dernière fait revenir la tâche.
 - **M4** Application quittée : déposer une archive altérée (1 octet modifié) dans `restore-pending\`, puis relancer. L'état est intact et le bandeau indique « échoué ».
 - **M5** « Exporter… » vers le Bureau : le fichier est créé et l'application ne se fige pas.
-- **M6** « Restaurer depuis un fichier… » avec ce fichier : le résumé s'affiche, puis la restauration fonctionne. Avec un `.zip` quelconque : message d'archive invalide.
+- **M6** (*Amendement (spec restore-native-confirm, 2026-12-29)* : voir aussi M-RN-1 à M-RN-4 de `docs/specs/restore-native-confirm.md`) « Restaurer depuis un fichier… » avec ce fichier : le résumé s'affiche, puis la restauration fonctionne. Avec un `.zip` quelconque : message d'archive invalide.
 - **M7** Après M3, un seul processus Homebase (Gestionnaire des tâches) et une seule icône dans la zone de notification. Refaire M3 après avoir masqué la fenêtre dans la zone de notification puis l'avoir rouverte : le comportement est identique.
 - **M8** Quitter, renommer `homebase.db` en `homebase.db.bak`, relancer : le bandeau « Aucune base… » s'affiche, et le lien mène à la carte. Restaurer la dernière sauvegarde.
 - **M9** Exporter la configuration (le JSON ne contient aucune clé de jeton), déplacer un widget, puis importer : la position d'origine revient et les tâches sont conservées. `"formatVersion": 4` est refusé. Un `.json` quelconque est refusé (`not_config`) et son contenu n'est pas affiché.
@@ -921,7 +931,11 @@ Dans la section `cargo` de `.github/dependabot.yml` :
         versions: ['>=0.9']
 ```
 
-### 10.7 ADR-006 (phase 5)
+*Amendement (lot dépendances, 2026-12-29)* : cet ignore Dependabot sur `sqlx` est retiré (sqlx 0.9 et tauri-plugin-sql 2.7 partagent une seule `libsqlite3-sys`). `feed-rs` y est ignoré à la place, à traiter avec le passage jiff 1.x en phase 6.
+
+### 10.7 ADR-005 (phase 4)
+
+*Amendement (ROADMAP du 2026-12-29)* : Ressources devient la phase 4 et son ADR l'ADR-005 ; la documentation utilisateur est la phase 5. Cette section portait « ADR-006 (phase 5) ».
 
 Seuls les formats `png`, `jpg`, `jpeg`, `webp`, `gif` et `avif` sont acceptés, avec une signature binaire conforme. Toute écriture passe par un fichier temporaire au nom non conforme, puis un renommage.
 
@@ -1007,7 +1021,7 @@ pub fn apply_retention(root: &DataRoot, keep: &str, protect: &[&str]) -> Vec<Str
 
 ### Lot B1b : instantané, archive, création, liste, commandes de base
 
-**Cargo.toml** : ajouter `sha2 = "0.10"`, `sqlx = { version = "0.8", default-features = false, features = ["sqlite", "runtime-tokio"] }` et `zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2-zlib-rs"] }`. Vérifier ensuite qu'il n'existe qu'un seul `libsqlite3-sys` et un seul `sqlx`.
+**Cargo.toml** : ajouter `sha2 = "0.10"`, `sqlx = { version = "0.8", default-features = false, features = ["sqlite", "runtime-tokio"] }` (*Amendement (lot dépendances, 2026-12-29)* : `0.9` aujourd'hui) et `zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2-zlib-rs"] }`. Vérifier ensuite qu'il n'existe qu'un seul `libsqlite3-sys` et un seul `sqlx`.
 
 **Créer** : `src/backup/sqlite.rs` (`supported_schema_version`, `snapshot_into`, `read_schema_version`), `archive.rs` (`write_archive`, `read_manifest`), `manifest.rs`, `create.rs` (`create_backup`, async ; tout le travail sur les fichiers dans un seul `spawn_blocking`, §4.4), `list.rs` (`list_backups`, `newest_full_backup`), `commands.rs` (`backup_list`, `backup_create`, `backup_open_folder`), `test_support.rs` (`#[cfg(test)]`).
 
@@ -1031,7 +1045,7 @@ pub fn apply_retention(root: &DataRoot, keep: &str, protect: &[&str]) -> Vec<Str
 
 **Critères**
 - **CA-B1b.1** Les tests et les commandes de vérification passent.
-- **CA-B1b.2** Un seul `libsqlite3-sys` et un seul `sqlx`. `zip` est compilé sans zstd, bzip2, aes ni lzma (sortie de `cargo tree -e features -i zip` jointe au rapport). Dependabot est à jour.
+- **CA-B1b.2** Un seul `libsqlite3-sys` et un seul `sqlx` (*Amendement (lot dépendances, 2026-12-29)* : 0.40.0 et 0.9.1). `zip` est compilé sans zstd, bzip2, aes ni lzma (sortie de `cargo tree -e features -i zip` jointe au rapport). Dependabot est à jour.
 - **CA-B1b.3** Aucune commande n'a d'argument de chemin. `rename_with_retry` n'est jamais appelé hors d'un `spawn_blocking` dans du code async (revue de code).
 
 **Arrêt** : S1 (sans repli possible), S3, ou un DDL de `_sqlx_migrations` différent de V25.

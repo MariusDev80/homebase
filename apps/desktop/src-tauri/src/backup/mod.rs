@@ -24,6 +24,9 @@ pub mod manifest;
 pub mod names;
 pub mod paths;
 pub mod restore;
+pub mod restore_consent;
+#[cfg(test)]
+mod restore_consent_tests;
 #[cfg(test)]
 mod restore_tests;
 pub mod retention;

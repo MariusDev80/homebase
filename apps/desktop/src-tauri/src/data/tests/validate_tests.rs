@@ -323,6 +323,8 @@ fn hidden_characters_are_the_control_and_bidi_set() {
     for c in [
         '\u{0000}', '\u{0009}', '\u{000A}', '\u{001F}', '\u{007F}', '\u{0085}', '\u{009F}',
         '\u{200B}', '\u{200F}', '\u{202A}', '\u{202E}', '\u{2066}', '\u{2069}', '\u{FEFF}',
+        '\u{2028}', '\u{2029}', '\u{2060}', '\u{2061}', '\u{2062}', '\u{2063}', '\u{2064}',
+        '\u{061C}', '\u{180E}',
     ] {
         assert!(has_hidden_char(&format!("a{c}b")), "U+{:04X}", c as u32);
     }
@@ -332,6 +334,7 @@ fn hidden_characters_are_the_control_and_bidi_set() {
         '\u{202F}',
         '\u{2010}',
         '\u{206A}',
+        '\u{2065}',
         '\u{200A}',
         '\u{2070}',
         '\u{00E9}',

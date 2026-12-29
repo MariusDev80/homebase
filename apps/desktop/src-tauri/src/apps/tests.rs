@@ -1134,6 +1134,14 @@ fn rename_refuses_control_and_bidirectional_characters() {
         "a\u{200F}b",
         "a\u{2066}b",
         "a\u{61C}b",
+        "a\u{200B}b",
+        "a\u{200C}b",
+        "a\u{200D}b",
+        "a\u{FEFF}b",
+        "a\u{2028}b",
+        "a\u{2029}b",
+        "a\u{2060}b",
+        "a\u{180E}b",
     ] {
         assert_eq!(
             run(rename(&rig.env(), &id, label)),
