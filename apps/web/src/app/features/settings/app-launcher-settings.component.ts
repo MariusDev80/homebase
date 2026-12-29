@@ -116,6 +116,8 @@ interface AppRow {
                           data-testid="app-rename-input"
                           [id]="'app-name-' + row.app.id"
                           [attr.maxlength]="labelMax"
+                          [attr.aria-invalid]="renameEmpty()"
+                          [attr.aria-describedby]="renameEmpty() ? 'app-name-error' : null"
                           [value]="renameValue()"
                           (input)="onRenameInput($event)"
                         />
@@ -127,6 +129,16 @@ interface AppRow {
                         >
                           {{ 'apps.save' | transloco }}
                         </button>
+                        @if (renameEmpty()) {
+                          <p
+                            id="app-name-error"
+                            role="alert"
+                            class="w-full text-xs text-danger"
+                            data-testid="app-name-error"
+                          >
+                            {{ 'apps.errors.nameEmpty' | transloco }}
+                          </p>
+                        }
                         <button
                           type="button"
                           class="btn btn-compact"
@@ -163,9 +175,10 @@ interface AppRow {
                       class="flash flash-attention flex w-full flex-wrap items-center gap-2"
                       role="group"
                       data-testid="app-remove-confirm"
+                      [attr.aria-labelledby]="'app-remove-msg-' + row.app.id"
                     >
-                      <p class="min-w-0 flex-1">
-                        {{ 'apps.removeConfirm' | transloco: { label: row.app.label } }}
+                      <p class="min-w-0 flex-1" [id]="'app-remove-msg-' + row.app.id">
+                        {{ 'apps.removeConfirm' | transloco: { label: iso(row.app.label) } }}
                       </p>
                       <button
                         type="button"
@@ -193,7 +206,7 @@ interface AppRow {
                         data-testid="app-reconfirm"
                         [disabled]="dialogPending()"
                         [attr.aria-label]="
-                          'apps.reconfirmLabel' | transloco: { label: row.app.label }
+                          'apps.reconfirmLabel' | transloco: { label: iso(row.app.label) }
                         "
                         (click)="reconfirm(row.app)"
                       >
@@ -204,7 +217,10 @@ interface AppRow {
                       type="button"
                       class="btn btn-compact"
                       data-testid="app-rename"
-                      [attr.aria-label]="'apps.renameLabel' | transloco: { label: row.app.label }"
+                      [disabled]="renaming()"
+                      [attr.aria-label]="
+                        'apps.renameLabel' | transloco: { label: iso(row.app.label) }
+                      "
                       (click)="openRename(row.app)"
                     >
                       {{ 'apps.rename' | transloco }}
@@ -214,7 +230,9 @@ interface AppRow {
                       class="btn btn-compact"
                       data-testid="app-remove"
                       [disabled]="removing()"
-                      [attr.aria-label]="'apps.removeLabel' | transloco: { label: row.app.label }"
+                      [attr.aria-label]="
+                        'apps.removeLabel' | transloco: { label: iso(row.app.label) }
+                      "
                       (click)="askRemove(row.app)"
                     >
                       {{ 'apps.remove' | transloco }}
@@ -285,6 +303,8 @@ export class AppLauncherSettingsComponent implements OnInit {
   protected readonly renamingId = signal<string | null>(null);
   protected readonly renameValue = signal('');
   protected readonly renaming = signal(false);
+  protected readonly renameEmpty = signal(false);
+  private readonly errorContext = signal<'request' | 'reconfirm'>('request');
   private readonly error = signal<unknown>(null);
 
   /** At most one native dialog at a time: Rust refuses the second one anyway. */
@@ -305,7 +325,7 @@ export class AppLauncherSettingsComponent implements OnInit {
   protected readonly failure = computed(() => {
     const error = this.error();
     if (error === null) return null;
-    const message = appLauncherMessage(error);
+    const message = appLauncherMessage(error, this.errorContext());
     if (message === null) return null;
     const severity = appLauncherMessageSeverity(error);
     const className =
@@ -371,6 +391,7 @@ export class AppLauncherSettingsComponent implements OnInit {
   protected async add(): Promise<void> {
     if (this.dialogPending() || this.limitReached()) return;
     this.error.set(null);
+    this.errorContext.set('request');
     this.requesting.set(true);
     try {
       const created = await this.repo.request(this.zone.id());
@@ -386,6 +407,7 @@ export class AppLauncherSettingsComponent implements OnInit {
   protected async reconfirm(app: AppLauncher): Promise<void> {
     if (this.dialogPending()) return;
     this.error.set(null);
+    this.errorContext.set('reconfirm');
     this.reconfirmingId.set(app.id);
     try {
       this.replace(await this.repo.reconfirm(app.id, this.zone.id()));
@@ -397,8 +419,15 @@ export class AppLauncherSettingsComponent implements OnInit {
     }
   }
 
+  /** Isolates the label from the surrounding text (FSI ... PDI): a bidi override cannot leak out. */
+  protected iso(label: string): string {
+    return '\u2068' + label + '\u2069';
+  }
+
   protected openRename(app: AppLauncher): void {
+    if (this.renaming()) return;
     this.error.set(null);
+    this.renameEmpty.set(false);
     this.confirmingId.set(null);
     this.renameValue.set(app.label);
     this.renamingId.set(app.id);
@@ -407,6 +436,7 @@ export class AppLauncherSettingsComponent implements OnInit {
 
   protected onRenameInput(event: Event): void {
     this.renameValue.set((event.target as HTMLInputElement).value);
+    this.renameEmpty.set(false);
   }
 
   protected cancelRename(app: AppLauncher): void {
@@ -420,7 +450,7 @@ export class AppLauncherSettingsComponent implements OnInit {
     if (this.renaming()) return;
     const label = this.renameValue().trim();
     if (label === '') {
-      this.error.set(new AppLauncherError('invalid_input', 'Empty label', { field: 'label' }));
+      this.renameEmpty.set(true);
       return;
     }
     if (label === app.label) {
@@ -431,8 +461,10 @@ export class AppLauncherSettingsComponent implements OnInit {
     this.renaming.set(true);
     try {
       this.replace(await this.repo.rename(app.id, label));
-      this.renamingId.set(null);
-      this.afterRender(() => this.control('app-rename', app.id));
+      if (this.renamingId() === app.id) {
+        this.renamingId.set(null);
+        this.afterRender(() => this.control('app-rename', app.id));
+      }
     } catch (cause) {
       this.fail(cause);
     } finally {

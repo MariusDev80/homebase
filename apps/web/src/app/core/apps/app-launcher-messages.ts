@@ -48,9 +48,15 @@ function seconds(error: AppLauncherError): number {
  * Message of a command failure, or null when nothing must be shown (`cancelled`: the user closed
  * the file picker). Anything that is not an AppLauncherError reads as `unknown`.
  */
-export function appLauncherMessage(error: unknown): AppLauncherMessage | null {
+export function appLauncherMessage(
+  error: unknown,
+  action: 'request' | 'reconfirm' = 'request',
+): AppLauncherMessage | null {
   if (!(error instanceof AppLauncherError)) return { key: KEYS.unknown, params: {} };
   if (error.kind === 'cancelled') return null;
+  if (error.kind === 'declined' && action === 'reconfirm') {
+    return { key: 'apps.errors.declinedReconfirm', params: {} };
+  }
   if (error.kind === 'unsupported_file') {
     return {
       key: `apps.errors.unsupportedFile.${REASON_KEYS[error.reason ?? 'path']}`,

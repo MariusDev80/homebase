@@ -92,6 +92,7 @@ describe('parseAppLauncher', () => {
     ['uppercase id', { id: '11111111-1111-4111-8111-11111111111A' }],
     ['empty label', { label: '' }],
     ['long label', { label: 'x'.repeat(81) }],
+    ['81 code points', { label: '\u{1F600}'.repeat(81) }],
     ['long path', { path: 'C'.repeat(1025) }],
     ['empty file name', { fileName: '' }],
     ['instant', { createdAt: 'yesterday' }],
@@ -99,6 +100,11 @@ describe('parseAppLauncher', () => {
     ['missing icon key', { iconPng: undefined }],
   ])('refuses a bad %s (corrupt_data)', (_name, patch) => {
     expect(kindOf(() => parseAppLauncher({ ...DTO, ...patch }))).toBe('corrupt_data');
+  });
+
+  it('accepts 80 astral characters (the bound is code points, V10)', () => {
+    const label = '\u{1F600}'.repeat(80);
+    expect(parseAppLauncher({ ...DTO, label }).label).toBe(label);
   });
 
   it('refuses a payload that is not an object or a list', () => {

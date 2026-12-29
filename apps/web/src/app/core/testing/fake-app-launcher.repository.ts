@@ -20,6 +20,8 @@ export class FakeAppLauncherRepository implements AppLauncherRepository {
   nextFailure: AppLauncherError | null = null;
   /** When set, `request` and `reconfirm` wait for it first: simulates the open native dialog. */
   dialog: Promise<void> | null = null;
+  /** When set, `rename` waits for it first. */
+  renameGate: Promise<void> | null = null;
   private counter = 0;
 
   constructor(private readonly now = '2026-12-10T10:00:00.000Z') {}
@@ -67,6 +69,7 @@ export class FakeAppLauncherRepository implements AppLauncherRepository {
   async rename(id: string, label: string): Promise<AppLauncher> {
     this.record('rename', id, label);
     this.failIfAsked();
+    await this.renameGate;
     const index = this.indexOf(id);
     this.apps[index] = { ...this.apps[index], label };
     return this.apps[index];

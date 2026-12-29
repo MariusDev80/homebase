@@ -36,7 +36,10 @@ const MESSAGES: readonly (readonly [AppLauncherErrorKind, string, UnsupportedFil
   ['throttled', 'Lancement déjà demandé'],
   ['elevation_required', 'Homebase ne lance pas de programme en administrateur'],
   ['launch_failed', "Windows n'a pas pu lancer ce programme."],
-  ['unavailable', "Disponible seulement dans l'application Homebase."],
+  [
+    'unavailable',
+    'Indisponible (restauration en attente de redémarrage, ou application lancée hors Homebase).',
+  ],
   ['not_found', "Ce programme n'est plus dans la liste."],
   ['busy', 'Base occupée, réessayez.'],
   ['storage', 'Enregistrement impossible.'],
@@ -266,7 +269,9 @@ describe('AppLauncherSettingsComponent', () => {
     input!.value = '   ';
     input!.dispatchEvent(new Event('input'));
     await click('app-rename-save');
-    expect(q('app-error')?.textContent).toContain('Valeur refusée.');
+    expect(q('app-name-error')?.textContent).toContain('Le nom ne peut pas être vide.');
+    expect(q('app-rename-input')?.getAttribute('aria-invalid')).toBe('true');
+    expect(q('app-rename-input')?.getAttribute('aria-describedby')).toBe('app-name-error');
     expect(repo.calls.some((c) => c.method === 'rename')).toBe(false);
     input!.value = ' Nouveau ';
     input!.dispatchEvent(new Event('input'));
@@ -275,6 +280,55 @@ describe('AppLauncherSettingsComponent', () => {
     expect(repo.calls.at(-1)).toEqual({ method: 'rename', args: [fakeAppId(1), 'Nouveau'] });
     expect(q('app-label')?.textContent).toBe('Nouveau');
     expect(q('app-rename-form')).toBeNull();
+  });
+
+  it('isolates the label in the remove confirmation and the aria-labels (U+202E)', async () => {
+    const { q, row, click } = await setup((r) => {
+      r.seed({ label: 'a\u202Eb' });
+    });
+    const r = row(fakeAppId(1));
+    const labels = ['app-rename', 'app-remove'].map((id) =>
+      r.querySelector(`[data-testid="${id}"]`)?.getAttribute('aria-label'),
+    );
+    for (const l of labels) expect(l).toContain('\u2068a\u202Eb\u2069');
+    await click('app-remove', r);
+    const group = q('app-remove-confirm');
+    expect(group?.textContent).toContain('\u2068a\u202Eb\u2069');
+    const named = group?.getAttribute('aria-labelledby');
+    expect(named).not.toBeNull();
+    expect(document.getElementById(named ?? '')?.textContent).toContain('Retirer');
+  });
+
+  it('keeps the form of row B when the rename of row A completes', async () => {
+    let release: () => void = () => undefined;
+    const { repo, q, all, row, click, settle } = await setup((r) => {
+      r.seed({ label: 'A' });
+      r.seed({ label: 'B' });
+      r.renameGate = new Promise<void>((resolve) => (release = resolve));
+    });
+    await click('app-rename', row(fakeAppId(1)));
+    const input = q<HTMLInputElement>('app-rename-input')!;
+    input.value = 'A2';
+    input.dispatchEvent(new Event('input'));
+    const pending = click('app-rename-save');
+    await settle();
+    const other = row(fakeAppId(2)).querySelector<HTMLButtonElement>('[data-testid="app-rename"]');
+    expect(other?.disabled).toBe(true);
+    other?.click();
+    release();
+    await pending;
+    await settle();
+    expect(repo.apps[0].label).toBe('A2');
+    expect(all('app-rename-form').length).toBe(0);
+  });
+
+  it('shows "Autorisation non renouvelée." when a reconfirmation is declined', async () => {
+    const { repo, text, row, click } = await setup((r) => {
+      r.seed({ status: 'changed' });
+    });
+    repo.nextFailure = new AppLauncherError('declined', '');
+    await click('app-reconfirm', row(fakeAppId(1)));
+    expect(text('app-error')).toContain('Autorisation non renouvelée.');
   });
 
   it('cancels a rename without a call', async () => {
@@ -308,7 +362,9 @@ describe('AppLauncherSettingsComponent', () => {
     const { q, text } = await setup((repo) => {
       repo.nextFailure = new AppLauncherError('unavailable', '');
     });
-    expect(text('apps-load-error')).toContain("Disponible seulement dans l'application Homebase.");
+    expect(text('apps-load-error')).toContain(
+      'Indisponible (restauration en attente de redémarrage, ou application lancée hors Homebase).',
+    );
     expect(q('app-add')).toBeNull();
   });
 

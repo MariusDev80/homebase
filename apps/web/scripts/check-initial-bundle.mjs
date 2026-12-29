@@ -20,6 +20,10 @@ const FORBIDDEN = [
   'feed_fetch',
   'app_launcher_launch',
   'app_launcher_list',
+  'app_launcher_request',
+  'app_launcher_reconfirm',
+  'app_launcher_rename',
+  'app_launcher_delete',
 ];
 // Must appear in no .js file of the dist at all (no relevance guard: absence is the goal).
 const FORBIDDEN_EVERYWHERE = ['plugin:sql'];

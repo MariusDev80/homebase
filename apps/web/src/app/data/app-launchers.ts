@@ -200,6 +200,20 @@ const between = (min: number, max: number) =>
     v.check((value) => value.length >= min && value.length <= max),
   );
 
+/**
+ * 1 to `max` code points: the V10 bound, which is what a restored archive is checked against. Rust
+ * writes at most 80 UTF-16 units; a forged label of 41 to 80 astral characters must not take the whole
+ * list down (spec §16.8).
+ */
+const codePoints = (min: number, max: number) =>
+  v.pipe(
+    v.string(),
+    v.check((value) => {
+      const length = [...value].length;
+      return length >= min && length <= max;
+    }),
+  );
+
 const iconSchema = v.nullable(
   v.pipe(
     v.string(),
@@ -217,7 +231,7 @@ const instant = () => v.pipe(v.string(), v.check(hasInstantShape));
 
 const appLauncherSchema = v.strictObject({
   id: v.pipe(v.string(), v.regex(UUID)),
-  label: between(1, APP_LAUNCHER_LABEL_MAX),
+  label: codePoints(1, APP_LAUNCHER_LABEL_MAX),
   path: between(1, APP_LAUNCHER_PATH_MAX),
   fileName: between(1, APP_LAUNCHER_FILE_NAME_MAX),
   status: v.picklist(APP_LAUNCHER_STATUSES),

@@ -1204,6 +1204,8 @@
     },
     "errors": {
       "declined": "Ajout annulé.",
+      "declinedReconfirm": "Autorisation non renouvelée.",
+      "nameEmpty": "Le nom ne peut pas être vide.",
       "dialogBusy": "Une fenêtre de confirmation est déjà ouverte ou vient d'être refusée. Réessayez dans {{ s }} s.",
       "windowHidden": "Affichez la fenêtre de Homebase pour lancer un programme.",
       "unsupportedFile": {
@@ -1223,7 +1225,7 @@
       "throttled": "Lancement déjà demandé, patientez un instant.",
       "elevationRequired": "Ce programme demande les droits administrateur ; Homebase ne lance pas de programme en administrateur.",
       "launchFailed": "Windows n'a pas pu lancer ce programme.",
-      "unavailable": "Disponible seulement dans l'application Homebase.",
+      "unavailable": "Indisponible (restauration en attente de redémarrage, ou application lancée hors Homebase).",
       "notFound": "Ce programme n'est plus dans la liste.",
       "busy": "Base occupée, réessayez.",
       "storage": "Enregistrement impossible.",
