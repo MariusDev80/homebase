@@ -132,4 +132,42 @@ describe('GoalStore (CA-G2-3)', () => {
     expect(repo.calls.list).toBe(1);
     expect(store.goals()).toEqual([]);
   });
+
+  it('re-reads after a write when a read is in flight, and ignores the stale answer', async () => {
+    const store = await create();
+    const created = await store.create(INPUT);
+    const stale = [created];
+    let release!: (rows: typeof stale) => void;
+    vi.spyOn(repo, 'list').mockImplementationOnce(
+      () => new Promise((resolve) => (release = resolve)),
+    );
+    void store.refresh();
+    const listCalls = vi.mocked(repo.list).mock.calls.length;
+    await store.addProgress(created.id, 2);
+    await flush();
+    expect(vi.mocked(repo.list).mock.calls.length).toBe(listCalls + 1);
+    release(stale);
+    await flush();
+    expect(store.goals()[0]?.currentValue).toBe(25);
+  });
+
+  it('never replaces a row with an older answer (out-of-order writes)', async () => {
+    const store = await create();
+    const created = await store.create(INPUT);
+    let releaseFirst!: () => void;
+    const original = repo.addProgress.bind(repo);
+    vi.spyOn(repo, 'addProgress').mockImplementationOnce(async (id, delta) => {
+      const row = await original(id, delta);
+      await new Promise<void>((resolve) => (releaseFirst = resolve));
+      return row;
+    });
+    const first = store.addProgress(created.id, 1);
+    await flush();
+    clock.advance(1000);
+    const second = await store.addProgress(created.id, 1);
+    expect(store.goals()[0]?.currentValue).toBe(25);
+    releaseFirst();
+    await first;
+    expect(store.goals()[0]).toEqual(second);
+  });
 });

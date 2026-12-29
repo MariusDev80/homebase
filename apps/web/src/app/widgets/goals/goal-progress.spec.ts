@@ -27,7 +27,7 @@ function goal(patch: Partial<Goal> = {}): Goal {
     dueOn: null,
     completedAt: currentValue >= targetValue ? '2026-12-01T00:00:00.000Z' : null,
     archivedAt: null,
-    createdAt: `2026-11-${String(10 + n).padStart(2, '0')}T00:00:00.000Z`,
+    createdAt: `2026-11-10T${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}:00.000Z`,
     updatedAt: '2026-11-10T00:00:00.000Z',
     ...patch,
   };
@@ -191,6 +191,11 @@ describe('parseCount', () => {
     expect(parseCount('1000000000000')).toEqual({ kind: 'ok', value: 1_000_000_000_000 });
   });
 
+  it('strips leading zeros before counting digits (pinned)', () => {
+    expect(parseCount('000000000000001')).toEqual({ kind: 'ok', value: 1 });
+    expect(parseCount('0000000000000')).toEqual({ kind: 'ok', value: 0 });
+  });
+
   it('refuses anything else', () => {
     for (const text of ['', '  ', '-1', '1e3', '1,5', '1.5', 'abc', '\u0661\u0662']) {
       expect(parseCount(text), text).toEqual({ kind: 'notANumber' });
@@ -200,6 +205,17 @@ describe('parseCount', () => {
   it('flags values above 10^12', () => {
     expect(parseCount('1000000000001')).toEqual({ kind: 'tooLarge' });
     expect(parseCount('99999999999999999999')).toEqual({ kind: 'tooLarge' });
+  });
+});
+
+describe('exact comparison', () => {
+  it('ranks ratios that doubles cannot tell apart', () => {
+    const t = 1_000_000_000_000;
+    const higher = goal({ title: 'higher', currentValue: t - 1, targetValue: t });
+    const lower = goal({ title: 'lower', currentValue: t - 2, targetValue: t - 1 });
+    expect((t - 1) / t).toBe((t - 2) / (t - 1));
+    expect(ids(sortGoals([lower, higher], 'progress'))).toEqual(['higher', 'lower']);
+    expect(ids(sortGoals([higher, lower], 'progress'))).toEqual(['higher', 'lower']);
   });
 });
 

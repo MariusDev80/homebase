@@ -13,6 +13,7 @@ import { ManualClock } from '../time/testing/manual-clock';
 // Same set as `has_hidden_char` (Rust): control characters, then the bidi and format characters.
 // eslint-disable-next-line no-control-regex
 const HIDDEN = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/u;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const FIRST_DAY = '1900-01-01';
 const LAST_DAY = '2199-12-31';
 
@@ -79,6 +80,7 @@ export class FakeGoalRepository implements GoalRepository {
     this.calls.create++;
     this.check();
     const id = input.id ?? fakeGoalId(++this.counter);
+    if (!UUID.test(id)) throw invalid('id');
     const clean = this.validate(input);
     if (this.items.some((g) => g.id === id)) throw rustError('conflict', 'conflict');
     if (this.items.length >= GOAL_LIMITS.maxGoals) throw rustError('forbidden', 'limit_reached');

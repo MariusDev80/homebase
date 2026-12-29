@@ -100,12 +100,14 @@ export class GoalStore {
     );
   }
 
+  /** Answers of two writes can land out of order: an older row never replaces a newer one. */
   private upsert(goal: Goal): void {
-    this.goalsState.update((all) =>
-      all.some((g) => g.id === goal.id)
-        ? all.map((g) => (g.id === goal.id ? goal : g))
-        : [...all, goal],
-    );
+    this.goalsState.update((all) => {
+      const current = all.find((g) => g.id === goal.id);
+      if (current === undefined) return [...all, goal];
+      if (goal.updatedAt < current.updatedAt) return all;
+      return all.map((g) => (g.id === goal.id ? goal : g));
+    });
   }
 
   /**

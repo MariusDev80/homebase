@@ -61,6 +61,13 @@ describe('parseGoal (CA-G2-1)', () => {
     expect(parseGoal({ ...GOAL, title: 'a\u202Eb' }).title).toBe('a\u202Eb');
   });
 
+  it('accepts the boundary vectors SANE lets through', () => {
+    expect(parseGoal({ ...GOAL, unit: 'u'.repeat(24) }).unit).toHaveLength(24);
+    expect(parseGoal({ ...GOAL, tag: '\u{1F600}'.repeat(32) }).tag).toHaveLength(64);
+    expect(parseGoal({ ...GOAL, title: 'a\u0000b' }).title).toBe('a\u0000b');
+    expect(parseGoal({ ...GOAL, title: '\u00A0\u00A0' }).title).toBe('\u00A0\u00A0');
+  });
+
   it('bounds tag and unit', () => {
     expect(parseGoal({ ...GOAL, tag: 'x'.repeat(32) }).tag).toHaveLength(32);
     corrupt({ ...GOAL, tag: 'x'.repeat(33) });

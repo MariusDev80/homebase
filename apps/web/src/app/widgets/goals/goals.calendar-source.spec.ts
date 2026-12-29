@@ -56,6 +56,19 @@ describe('GoalsCalendarSource', () => {
     });
   });
 
+  it('rolls an overdue goal over to the local day, not the UTC one', async () => {
+    const s = source();
+    (TestBed.inject(CLOCK) as ManualClock).set('2026-12-10T23:30:00.000Z');
+    window.dispatchEvent(new Event('focus'));
+    await repo.create({ ...input, title: 'Due the 10th', dueOn: '2026-12-10' });
+    const [event] = await s.listEvents(RANGE);
+    expect(event).toMatchObject({
+      status: 'overdue',
+      originalOn: '2026-12-10',
+      time: { kind: 'all-day', startOn: '2026-12-11', lastOn: '2026-12-11' },
+    });
+  });
+
   it('rejects when the read rejects', async () => {
     const s = source();
     repo.failNext(new DataError('unavailable', 'no'));
