@@ -109,6 +109,7 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
 - [x] Vérifications manuelles M-RW-1 à M-RW-9 et M-SW-1 à M-SW-12 : validées par Marius le 2026-12-29
 - [ ] (O→S) Raccourcis vers applications locales (liste autorisée, capacités Tauri)
 - [ ] (S) Widget objectifs (édition manuelle, durées, étiquettes)
+- [ ] (O→S) Sauvegardes : contraintes `CHECK` non revérifiées à la restauration (`PRAGMA integrity_check` sur la connexion `read_only` de `backup/validate.rs` ne les contrôle pas, constaté en AL2 des raccourcis d'applications) ; concevoir une vérification explicite sans ouvrir l'archive en écriture
 - [x] (S) Bundle (arbitrage R5, option 3) : avertissement initial relevé de 500 à 525 kB ; référence enregistrée dans `apps/web/bundle-baseline.json` (482,83 kB, brut) que la CI fait respecter à 2 kB près (`check-initial-size.mjs`, mise à jour : `npm run web:bundle-baseline` après un build) ; réserve toujours disponible : PrimeIcons réduit aux icônes utilisées et palette Aura minimale (≈ −14 kB)
 - [x] (S) Rappels : retirer des `exdates` les dates déjà passées (sinon un rappel quotidien souvent ignoré atteint la limite de 366 et « Ignorer » est refusé) — fait côté Rust : élagage paresseux (`prune_past_exdates`, create/update) au-delà de 366 seulement, des entrées antérieures à `now - CATCHUP_WINDOW` (7 j), les plus anciennes d’abord ; sinon les exdates sont conservées (historique du calendrier)
 **Sortie** : informations externes et lancement d'applications, sans surface d'attaque inutile.
