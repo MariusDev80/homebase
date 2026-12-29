@@ -22,7 +22,7 @@
 
 ## 0. En bref
 1. **Contraintes** : après la comparaison de schéma, la base de l'archive est **copiée octet pour octet** dans `<dest>\.inspect\homebase.db`. Cette copie est ouverte **en écriture** (`query_only=ON`, `trusted_schema=OFF`, `ignore_check_constraints=OFF`), on y lance `PRAGMA quick_check`, puis elle est supprimée. SQLite vérifie lui-même **tous** les `CHECK` de toutes les tables, à toutes les versions de schéma, sans liste recopiée à tenir à jour. Ni l'archive ni la base préparée (`dest\homebase.db`) ne sont jamais ouvertes en écriture.
-2. **Taille** : avant toute évaluation de contrainte, un agrégat `octet_length` par table refuse toute ligne de plus de 1 Mio de texte. `octet_length` lit la taille dans l'en-tête de l'enregistrement, sans charger la valeur.
+2. **Taille** : avant toute évaluation de contrainte, un agrégat `octet_length` par table refuse toute ligne de plus de 1 Mio (colonnes `TEXT` et `BLOB`, *Amendement (revue de fin de phase 3, 2026-12-29)*). `octet_length` lit la taille dans l'en-tête de l'enregistrement, sans charger la valeur.
 3. **UTF-8** : chaque colonne déclarée `TEXT` dans le schéma de confiance est lue en octets (`CAST(… AS BLOB)`) par pages de 32 lignes, puis validée par `std::str::from_utf8`, le même décodage que sqlx.
 4. **Encodage** : `PRAGMA encoding` doit valoir `UTF-8`. Aujourd'hui, une base UTF-16 passe la validation (V8).
 5. L'étape 5b actuelle (`app_launchers`, `goals`) est **retirée**, car la vérification générique la couvre. Les exemptions correspondantes de `capability_tests.rs` sont retirées aussi. Les tests de lignes forgées restent et passent par le nouveau chemin.
@@ -70,7 +70,7 @@
 | **C2** | Lecture tolérante ligne par ligne pour les autres tables | a) hors périmètre ; b) l'étendre | **a** (validée) | **Marius** |
 | C3 | Comment vérifier les `CHECK` | a) requêtes explicites générées depuis le DDL ; b) **copie privée en écriture + `quick_check`** ; b′) mémoire ; b″) base préparée en `rw` + `query_only` ; c) réinsertion dans une base de confiance | **b** (§3) | architecte |
 | C4 | Étape 5b (`app_launchers`, `goals`) | garder ou **retirer** | **Retirer** l'appel de `validate.rs` et les exemptions de `capability_tests.rs` (V15) : c'est une copie manuelle de V10 qui peut diverger. `COUNT_INVALID_SQL` reste pour `goal_list`, les tests forgés restent | architecte |
-| C5 | Bornes du texte | Plafond de 1 Mio par ligne par `octet_length` (étape 4c, avant toute évaluation de contrainte) ; pages UTF-8 de 32 lignes (5c) | Au pire 32 Mio en mémoire ; aucune dépendance ajoutée. Plafond très au-dessus du maximum légitime (V11) | architecte |
+| C5 | Bornes du texte | Plafond de 1 Mio par ligne par `octet_length`, colonnes `TEXT` et `BLOB` (étape 4c, avant toute évaluation de contrainte) ; pages UTF-8 de 32 lignes (5c) | Au pire 32 Mio en mémoire ; aucune dépendance ajoutée. Plafond très au-dessus du maximum légitime (V11) | architecte |
 | C6 | Encodage | `PRAGMA encoding` ≠ `UTF-8` → `unexpected_schema` | Homebase ne crée que des bases UTF-8 (`VACUUM INTO` conserve l'encodage) | architecte |
 | C7 | Copie de fichier | Réutiliser `copy_raw_file` (V16) ou écrire une copie locale | **Copie locale dans `rows.rs`** (`create_new` + `io::copy`, **sans** `sync_all`) : la copie est jetable et n'a pas besoin d'être durable, contrairement à `copy_raw_file`, qui reste telle quelle | architecte |
 | C8 | Erreurs SQLite des nouvelles étapes | Passer toutes les erreurs par `corruption()`, rendue `pub(super)` et étendue au code primaire **18** (`SQLITE_TOOBIG`) | Les codes 11, 18 et 26 donnent `integrity_failed`. Une valeur trop grande est forcément forgée et doit être refusée, jamais remonter en `database` | architecte |
@@ -99,7 +99,7 @@ Pour toutes les nouvelles étapes :
 
 1. **Étapes 1 à 4** : inchangées.
 2. **4b** : `PRAGMA encoding`, lu sur la connexion d'inspection. Une valeur autre que `UTF-8` → `unexpected_schema`.
-3. **4c** : `check_row_sizes`. Une ligne de plus de `MAX_ROW_BYTES` → `integrity_failed`. Cette étape passe **avant** 5 et 5b, pour qu'aucune contrainte (`json_valid(theme)`, `length(body)`…) ne s'évalue sur une valeur énorme.
+3. **4c** : `check_row_sizes`. Une ligne de plus de `MAX_ROW_BYTES` → `integrity_failed`. Cette étape couvre les colonnes `TEXT` et `BLOB` (`trusted_sized_columns`, *Amendement (revue de fin de phase 3, 2026-12-29)*). Elle passe **avant** 5 et 5b, pour qu'aucune contrainte (`json_valid(theme)`, `length(body)`…) ne s'évalue sur une valeur énorme.
 4. **5** : inchangée (`foreign_key_check`).
 5. **5b** (remplace l'actuelle) : `check_constraints_on_copy`. Un résultat de `quick_check` autre que `ok` → `integrity_failed`.
 6. **5c** : `scan_text`, sur la connexion d'inspection. Texte invalide → `integrity_failed`.
@@ -178,7 +178,7 @@ pub(super) async fn scan_text(conn: &mut SqliteConnection, tables: &[TextColumns
 ## 6. Cas limites
 | # | Cas | Comportement |
 |---|---|---|
-| CL1 | Archive v1 à v10 | La copie porte `expected_schema(v)`. 4c et 5c suivent `trusted_text_columns(v)` |
+| CL1 | Archive v1 à v10 | La copie porte `expected_schema(v)`. 4c suit `trusted_sized_columns(v)` (`TEXT` et `BLOB`), 5c suit `trusted_text_columns(v)` (`TEXT` seul) |
 | CL2 | `CHECK` qui vaut `NULL` | Accepté, comme pour un `INSERT` chez nous. `GOAL_SANE_SQL`, plus strict, ne sert plus qu'à `goal_list` |
 | CL3 | Base d'archive en mode WAL (en-tête) | La copie en écriture crée `-wal`/`-shm` dans `.inspect\`, qui est supprimé. La base préparée n'est jamais touchée |
 | CL4 | Disque plein pendant la copie | `disk_full` ; `dest` supprimé |
@@ -188,7 +188,7 @@ pub(super) async fn scan_text(conn: &mut SqliteConnection, tables: &[TextColumns
 | CL8 | Base UTF-16 | `unexpected_schema` (4b) |
 | CL9 | Texte valide avec NUL, emoji ou caractères astraux | Accepté par 5c ; les `CHECK` traitent NUL là où il est interdit |
 | CL10 | Texte invalide dans une colonne `TEXT` : `X'C3'`, surrogat `X'EDA080'`, surlong `X'C080'`, > U+10FFFF `X'F4908080'`, continuation seule `X'80'` | `integrity_failed` (5c) |
-| CL11 | Ligne de plus de 1 Mio de texte (octets de continuation qui passent `length()`, V10) | `integrity_failed` en 4c. `octet_length` ne charge pas la valeur (S6), et aucune contrainte ne l'a encore évaluée |
+| CL11 | Ligne de plus de 1 Mio de texte (octets de continuation qui passent `length()`, V10) | `integrity_failed` en 4c (colonnes `TEXT` ou `BLOB`). `octet_length` ne charge pas la valeur (S6), et aucune contrainte ne l'a encore évaluée |
 | CL12 | Valeur au-delà de `SQLITE_MAX_LENGTH` (`SQLITE_TOOBIG`) à n'importe quelle étape | `integrity_failed` par `corruption()` (C8) |
 | CL13 | `rowid` négatifs, jusqu'à `i64::MIN` | Lus : la première page n'a pas de borne basse |
 | CL14 | Colonnes `BLOB` (`icon_png`, `checksum`) | Non balayées ; un type faux est refusé en étape 1 (V2) |
@@ -206,7 +206,7 @@ pub(super) async fn scan_text(conn: &mut SqliteConnection, tables: &[TextColumns
   - par `MAX_DB_BYTES` ;
   - par le plafond par ligne, vérifié sans charger les valeurs et avant les contraintes ;
   - par les pages de 32 lignes ;
-  - par le nombre de parcours de chaque table : deux pour le texte (agrégat 4c, pages 5c), plus `integrity_check`, `foreign_key_check` et `quick_check` sur la copie.
+  - par le nombre de parcours de chaque table : deux pour le texte et les `BLOB` (agrégat 4c, pages 5c), plus `integrity_check`, `foreign_key_check` et `quick_check` sur la copie.
 - Journal : noms et nombres seulement, aucun contenu ni chemin.
 - Moins de SQL recopié à la main (C4) ; les gardes de `capability_tests.rs` se resserrent (V15).
 - Hors modèle (inchangé) : un logiciel local qui modifierait `dest` pendant l'inspection.
@@ -334,7 +334,7 @@ Rapport attendu à chaque lot : fichiers, résultats des commandes, S3 à S6 con
 - **`docs/specs/backup-restore.md`** :
   - **D1 (l. 107-110)** : « Trois réglages » devient « Quatre réglages ». Ajouter : « **Copie de contrôle** (jetable, `<dest>\.inspect\homebase.db`, jamais installée) : `read_only(false)`, `create_if_missing(false)`, `foreign_keys(false)`, pragmas `trusted_schema=OFF`, `ignore_check_constraints=OFF`, `cell_size_check=ON`, `mmap_size=0`, `query_only=ON`. Seulement `PRAGMA quick_check` (spec backup-restore-checks). »
   - **§4.7 étape 9 (l. 356)** : l'en-tête « ne fait que des `SELECT` » vaut pour la connexion d'inspection. Ajouter : « l'étape 5b ouvre en écriture une **copie privée**, jamais `dest\homebase.db` ».
-  - **§4.7 étapes** : ajouter 4b (encodage), 4c (plafond `octet_length`), 5b (copie + `quick_check`) et 5c (UTF-8), avec la mention « *Amendement (spec backup-restore-checks, 2026-12-29)* ».
+  - **§4.7 étapes** : ajouter 4b (encodage), 4c (plafond `octet_length` sur `TEXT` et `BLOB`), 5b (copie + `quick_check`) et 5c (UTF-8), avec la mention « *Amendement (spec backup-restore-checks, 2026-12-29)* ».
   - **§4.7 étape 1** : préciser qu'en lecture seule, `integrity_check` vérifie `NOT NULL` et les types `STRICT`, mais pas les `CHECK` (V1, V2).
 - **`docs/adr/002-data-layer.md` l. 116 (Restauration)** : après « `integrity_check` », ajouter « contraintes `CHECK` revérifiées par `quick_check` sur une copie privée jetable (jamais la base installée), encodage UTF-8 exigé, textes UTF-8 valides et bornés ».
 - **`docs/SECURITY-NOTES.md`** :

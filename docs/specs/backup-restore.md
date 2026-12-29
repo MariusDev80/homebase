@@ -23,7 +23,7 @@ Cette spec tient aussi lieu d'ADR pour la sauvegarde : contexte, options, décis
   - `build.rs` déclare `AppManifest::commands` (5 commandes). `capability_tests.rs` fige les 7 permissions de la fenêtre `main`, dont `allow-weather-forecast` et `allow-weather-geocode`, et vérifie aussi l'absence de `http:*`, la CSP et la liste des fichiers de capabilities.
   - Pas de `jiff`, de `sqlx` direct, de `zip` ni de `clippy.toml`. Déjà présents dans `Cargo.lock` en dépendances transitives : `jiff` 0.2.38, `sqlx` 0.8.6, `sha2` 0.10.9, `tempfile` 3.27.
   - **Chaque lot conserve** les commandes `weather_*` dans `build.rs`, dans les **deux** listes `invoke_handler` et dans `capability_tests.rs`, ainsi que `.manage(net::NetClient::new())`.
-- **Base** : `%APPDATA%\fr.mariusdev.homebase\homebase.db`, en mode WAL. Tables : `settings`, `dashboards`, `widget_instances`, `notes`, `shortcuts`, `todo_lists`, `todos`, `_sqlx_migrations`. Pas encore d'images (phase 5).
+- **Base** : `%APPDATA%\fr.mariusdev.homebase\homebase.db`, en mode WAL. Tables : `settings`, `dashboards`, `widget_instances`, `notes`, `shortcuts`, `todo_lists`, `todos`, `_sqlx_migrations`. Pas encore d'images (phase 4 depuis le 2026-12-29, Ressources).
 - **Front** : `data/` (repositories SQLite via `tauri-plugin-sql`), `core/time` (`TimeDisplay`, `CLOCK`), `core/widgets` (`WidgetRegistry`, `resolveConfig`, `serializeConfig`, `MAX_CONFIG_CHARS`), `features/settings/settings.page.ts`. Les invocations Tauri passent par des services de `core/` (ex. `SystemService`).
 
 Périmètre :
@@ -121,7 +121,7 @@ Contenu fixe de l'archive :
 
 Pas d'entrée de dossier, pas de zip64. Date fixée au 1980-01-01, ce qui rend les archives reproductibles.
 
-**Formats d'image figés** (contrainte pour l'ADR-006, §10.7). Seuls `png`, `jpg`, `jpeg`, `webp`, `gif` et `avif` sont acceptés, et la signature des premiers octets doit correspondre :
+**Formats d'image figés** (contrainte pour l'ADR-005, §10.7 ; Ressources passe en phase 4 depuis le 2026-12-29). Seuls `png`, `jpg`, `jpeg`, `webp`, `gif` et `avif` sont acceptés, et la signature des premiers octets doit correspondre :
 
 | Extension | Signature |
 |---|---|
@@ -221,7 +221,7 @@ Détecté avant le plugin SQL : marqueur `db-missing.json`, bandeau d'alerte et 
 ```
 homebase.db                                             base vivante
 homebase.db-wal, homebase.db-shm, homebase.db-journal   COMPAGNONS : toujours traités ensemble
-images\<uuid>.<ext>                                     phase 5
+images\<uuid>.<ext>                                     phase 4
 backups\homebase-<stamp>-<kind>.zip                     archives (seuls fichiers listés)
 backups\.tmp\                                           temporaires de création (vidé au démarrage)
 backups\.incoming\picked.zip, check\                    archive externe et sa validation (vidé au démarrage)
@@ -367,7 +367,7 @@ Entrées directes de `backups\` avec un nom valide, triées par `stamp` décrois
 
       Toute autre différence → `unexpected_schema`, y compris un déclencheur nommé `sqlite_*` (V21) et toute variante de `_sqlx_migrations` aux mêmes colonnes (`CHECK`, `DEFAULT`, `ON CONFLICT`, `COLLATE`, `PRIMARY KEY DESC`, `REFERENCES … ON DELETE CASCADE` : pièges persistants qui casseraient les migrations suivantes). *Amendement (revue B2a, 2026-10-21)* : la vérification par préfixe et colonnes (9.2) ne sert plus qu'à la priorité des erreurs. Toute lecture de `sqlite_schema` ou de `_sqlx_migrations` utilise `try_get` (un `sql` stocké en BLOB via `writable_schema` est chargé par SQLite) → `unexpected_schema`, jamais de panique. Les erreurs SQLite sont classées par code primaire (`code & 0xFF` = 11 ou 26 → `integrity_failed`). L'ouverture de l'archive appelle `validate_header_consistency()` (en-tête local ≠ répertoire central → `corrupt_entry`).
    4b. *Amendement (spec backup-restore-checks, 2026-12-29)* : `PRAGMA encoding` doit valoir `UTF-8`, sinon `unexpected_schema`.
-   4c. *Amendement (idem)* : aucune ligne d'une table du schéma de confiance n'a plus de 1 Mio de texte (somme des `octet_length` de ses colonnes `TEXT`, mesurée sans charger les valeurs), sinon `integrity_failed`.
+   4c. *Amendement (idem)* : aucune ligne d'une table du schéma de confiance n'a plus de 1 Mio de texte (somme des `octet_length` de ses colonnes `TEXT` et `BLOB`, mesurée sans charger les valeurs ; *Amendement (revue de fin de phase 3, 2026-12-29)* : les `BLOB` sont couverts aussi, `trusted_sized_columns`), sinon `integrity_failed`.
    5. `PRAGMA foreign_key_check` doit être vide, sinon `foreign_key_violation`.
    5b. *Amendement (idem)* : `PRAGMA quick_check` sur une copie privée jetable `dest\.inspect\homebase.db` (réglage « copie de contrôle » de D1), supprimée ensuite ; SQLite y vérifie tous les `CHECK` de toutes les tables. Résultat différent de `ok` → `integrity_failed`. Les erreurs d'E/S restent `disk_full`/`io`.
    5c. *Amendement (idem)* : chaque colonne `TEXT` du schéma de confiance est lue en octets, par pages de 32 lignes, et doit être de l'UTF-8 valide, sinon `integrity_failed`. Les codes SQLite 11, 18 et 26 donnent `integrity_failed` à toutes les étapes.
@@ -855,7 +855,7 @@ configTransfer.issues.<chaque code d'issue>      message court
 | Risque | Impact | Mitigation |
 |---|---|---|
 | R-B1. Démarrage bloqué | L'application ne démarre pas tant que la cause persiste | Rien n'est supprimé en cas de doute. Le message natif donne la marche à suivre ; `startup-blocked.json` sert au diagnostic ; machine à états testée à chaque point de panne (échange, retour arrière, confirmation). Récupération manuelle : remettre ensemble à la racine la base et ses compagnons depuis `restore-rollback\` ; sauvegarde `pre-restore` dans `backups\` |
-| R-B2. Images volumineuses | Limite de 3 Gio atteinte | Images stockées sans compression, `too_large`, revue en phase 5 |
+| R-B2. Images volumineuses | Limite de 3 Gio atteinte | Images stockées sans compression, `too_large`, revue en phase 4 (Ressources) |
 | R-B3. Profil itinérant | Synchronisation des archives | Sans objet sur ce PC |
 | R-B4. Horloge reculée | Rotation inattendue | Archives créées et protégées épargnées ; dates futures ignorées |
 | R-B5. Deux instances | Échange impossible | Réessais puis `failed` ; single-instance en phase 2 |
@@ -921,7 +921,9 @@ Dans la section `cargo` de `.github/dependabot.yml` :
         versions: ['>=0.9']
 ```
 
-### 10.7 ADR-006 (phase 5)
+### 10.7 ADR-005 (phase 4)
+
+*Amendement (ROADMAP du 2026-12-29)* : Ressources devient la phase 4 et son ADR l'ADR-005 ; la documentation utilisateur est la phase 5. Cette section portait « ADR-006 (phase 5) ».
 
 Seuls les formats `png`, `jpg`, `jpeg`, `webp`, `gif` et `avif` sont acceptés, avec une signature binaire conforme. Toute écriture passe par un fichier temporaire au nom non conforme, puis un renommage.
 

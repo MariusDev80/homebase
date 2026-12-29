@@ -15,7 +15,7 @@ CSP définie dans `apps/desktop/src-tauri/tauri.conf.json` (`app.security.csp`) 
 
 ## Accès aux données du front (ADR-002 O3, spec typed-data-commands)
 
-*Amendement (2026-11-25, spec `docs/specs/typed-data-commands.md`, branche `phase-3-typed-sql`)* : cette section remplace « Accès SQL direct du front (ADR-002) ». Jusqu'au lot TC4, le front avait `sql:allow-execute` et `sql:allow-select` : un script injecté pouvait lire et écrire toute la base, y compris les tables du planificateur, et créer des fichiers SQLite par `ATTACH` ou `VACUUM INTO`. Vérifications manuelles MC1 à MC8 à faire par Marius avant la fusion.
+*Amendement (2026-11-25, spec `docs/specs/typed-data-commands.md`, branche `phase-3-typed-sql`)* : cette section remplace « Accès SQL direct du front (ADR-002) ». Jusqu'au lot TC4, le front avait `sql:allow-execute` et `sql:allow-select` : un script injecté pouvait lire et écrire toute la base, y compris les tables du planificateur, et créer des fichiers SQLite par `ATTACH` ou `VACUUM INTO`. Vérifications manuelles MC1 à MC8 validées par Marius le 2026-12-10.
 
 Le front n'a **aucune** permission `sql:*` : il lit et écrit les données par des commandes Rust typées, aux entrées bornées et validées, aux paramètres SQL liés. Aucune commande ne reçoit de SQL, de nom de table ni de chemin : `ATTACH`, `VACUUM INTO` et les `PRAGMA` sont hors d'atteinte. `tauri-plugin-sql` ne sert qu'aux migrations, côté Rust (`preload`).
 
@@ -67,6 +67,7 @@ Le front n'a **aucune** permission `sql:*` : il lit et écrit les données par d
   modifier un filtre, choisir l'intervalle dans la liste, déclencher des requêtes bornées vers
   des cibles consenties) ; cibles restaurées depuis une archive choisie par Marius (revalidées
   à la lecture).
+- Risque connu (revue de fin de phase 3, 2026-12-29) : la restauration interne (`backup_restore { kind: 'internal' }`) n'ouvre aucun dialogue natif. Un front compromis (XSS) peut restaurer l'archive quotidienne de la veille ; les cibles réseau scellées sous la même clé d'installation reviennent « prêtes », donc une cible que Marius avait retirée peut être ressuscitée sans dialogue natif. Décision de Marius (R1 = a, 2026-12-29) : ajouter une confirmation native avant toute restauration ; suivi dans la ROADMAP, phase 3 : « confirmation native avant toute restauration, suivi de la revue de fin de phase 3 ».
 - Widget RSS (spec rss-widget) : texte par interpolation seulement ; articles ouverts par
   `UrlOpener` (liens filtrés par Rust, revalidés au front, plugin opener limité à http(s)), jamais
   par une navigation de la WebView ; la config du widget ne contient que des identifiants de cibles.
@@ -131,6 +132,7 @@ Le front n'a **aucune** permission `sql:*` : il lit et écrit les données par d
   - R8 : défaut dans `object`, `ico`, `png` ou `fdeflate` (dont leur `unsafe` interne) déclenché par
     un exécutable forgé ; l'analyse n'a lieu qu'après l'accord d'exécuter ce même fichier, les
     entrées sont bornées et contrôlées avant chaque appel, `cargo audit` tourne en CI.
+  - Risque connu (revue de fin de phase 3, 2026-12-29) : la restauration interne (`backup_restore { kind: 'internal' }`) n'ouvre aucun dialogue natif. Un front compromis (XSS) peut restaurer l'archive quotidienne de la veille. Les lignes scellées par la même clé d'installation reviennent « prêtes » : un programme que Marius avait retiré peut donc être ressuscité sans dialogue natif. Décision de Marius (R1 = a, 2026-12-29) : ajouter une confirmation native avant toute restauration ; suivi dans la ROADMAP, phase 3 : « confirmation native avant toute restauration, suivi de la revue de fin de phase 3 ».
   - Hors modèle : logiciel malveillant local aux droits de Marius.
 
 ## Objectifs (spec goals-widget)

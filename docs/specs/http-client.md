@@ -993,6 +993,8 @@ CREATE TABLE net_settings (
 | **OH4** | Sondes TCP et HTTP (LAN en clair permis) : client LAN, `probe_run`, `core/probes` | OH2 (OH3 non requis) ; N3, N4, N5, N12 validés | ~35 étapes |
 | **OH5** | Sonde Minecraft : `probe/minecraft.rs`, `probe/minecraft_status.rs`, variante `minecraft_probe` de l'entrée, texte de consentement, option du formulaire, `ProbeResult.minecraft` | OH3 (`clean_text`) et OH4 ; N17 et N18 (validées le 2026-12-10) | ~30 étapes |
 
+*Amendement (revue de fin de phase 3, 2026-12-29)* : les sous-lots front OH2b, OH3b2 et OH4b n'ont pas fait l'objet d'une revue séparée ; ils sont couverts par la revue de fin de phase 3 (2026-12-29, partie front).
+
 OH1 peut démarrer tout de suite (fichiers disjoints : `src/net/**`, `src/weather/open_meteo.rs`, `Cargo.toml`, `Cargo.lock`). OH2 à OH5 modifient tous `default.json` (sauf OH5), `build.rs`, `lib.rs`, `capability_tests.rs` ou `fr.json` : **l'un après l'autre**, dans l'ordre OH2, OH3, OH4, OH5 (OH4 peut précéder OH3 si le coordinateur le décide ; OH5 vient en dernier). Au-delà du budget sans avoir fini : s'arrêter et rapporter.
 
 Tests Rust : **aucun appel réseau sortant**. Les tests de bout en bout utilisent un `TcpListener` local sur `127.0.0.1` ; la logique de requête est testée par un transport factice ; la sonde Minecraft par `tokio::io::duplex`. Tests de stockage : base temporaire `make_database(&path, supported_schema_version(), false)`, `FixedClock`, `DataCtx` construit à la main (modèle `src/data/tests/support.rs`).
