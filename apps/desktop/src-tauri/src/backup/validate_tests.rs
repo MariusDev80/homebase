@@ -1420,3 +1420,28 @@ fn v7_database_with_a_reminder_migrated_to_v8_keeps_it() {
         run(expected_schema(supported_schema_version())).expect("latest")
     );
 }
+
+/// One `app_launchers` row of a forged archive, written with the `CHECK`s switched off.
+fn forged_app_row(icon: &str) -> String {
+    let instant = "2026-01-01T00:00:00.000Z";
+    format!(
+        "PRAGMA ignore_check_constraints = ON; \
+         INSERT INTO app_launchers (id, label, path, file_size, file_write_time, icon_png, \
+           consent_mac, consented_at, created_at, updated_at) \
+         VALUES ('00000000-0000-4000-8000-000000000001', 'App', 'C:\\Apps\\a.exe', 1, 0, {icon}, \
+           '{mac}', '{instant}', '{instant}', '{instant}')",
+        mac = "ab".repeat(32)
+    )
+}
+
+/// CA-AL-6: a valid PNG with a seal computed under another key is accepted by the restoration
+/// (the seal is checked by the launcher, which then lists the row as « to confirm »: see the
+/// tests of `apps`).
+#[test]
+fn an_app_launcher_row_sealed_under_another_key_is_accepted_by_the_validation() {
+    let dir = TempDir::new().expect("tmp");
+    let version = supported_schema_version();
+    let sql = forged_app_row("CAST(X'89504E470D0A1A0A' || zeroblob(60) AS BLOB)");
+    let path = db_archive(&dir, version, &sql);
+    try_extract(&path).expect("accepted");
+}

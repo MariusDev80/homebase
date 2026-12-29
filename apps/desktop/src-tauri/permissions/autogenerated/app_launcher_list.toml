@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-app-launcher-list"
+description = "Enables the app_launcher_list command without any pre-configured scope."
+commands.allow = ["app_launcher_list"]
+
+[[permission]]
+identifier = "deny-app-launcher-list"
+description = "Denies the app_launcher_list command without any pre-configured scope."
+commands.deny = ["app_launcher_list"]

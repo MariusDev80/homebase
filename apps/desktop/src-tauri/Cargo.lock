@@ -1802,6 +1802,7 @@ dependencies = [
 name = "homebase"
 version = "0.0.0"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
  "feed-rs",
  "getrandom 0.3.4",
