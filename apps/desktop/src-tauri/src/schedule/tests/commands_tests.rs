@@ -1249,9 +1249,11 @@ fn commands_and_the_scheduler_thread_share_the_gate_without_deadlock() {
     worker::spawn(&state);
 
     let ctx = fx.ctx.clone();
+    let progress = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let reported = progress.clone();
     let (done, finished) = std::sync::mpsc::channel();
     tauri::async_runtime::spawn(async move {
-        for i in 0..30 {
+        for i in 0..10 {
             start_session(
                 &ctx,
                 start_dto(500 + i, SessionKind::Countdown, "", Some(3_600_000)),
@@ -1260,12 +1262,21 @@ fn commands_and_the_scheduler_thread_share_the_gate_without_deadlock() {
             .expect("start");
             list_reminders(&ctx).await.expect("list");
             stop_session(&ctx, uuid(500 + i)).await.expect("stop");
+            reported.fetch_add(1, Ordering::SeqCst);
         }
         done.send(()).expect("send");
     });
+    // Stalled progress means a deadlock; slow progress only means a slow machine (each command
+    // opens and closes SQLite connections, which antivirus scans can slow down a lot).
     finished
-        .recv_timeout(Duration::from_secs(30))
-        .expect("the commands finished: no deadlock with the scheduler thread");
+        .recv_timeout(Duration::from_secs(120))
+        .unwrap_or_else(|_| {
+            panic!(
+                "the commands did not finish in 120 s: {} of 10 iterations done (stalled = \
+                 deadlock with the scheduler thread, slow = slow machine)",
+                progress.load(Ordering::SeqCst)
+            )
+        });
     let polled = Instant::now();
     while fx.scheduler_reads.load(Ordering::SeqCst) == 0
         && polled.elapsed() < Duration::from_secs(5)

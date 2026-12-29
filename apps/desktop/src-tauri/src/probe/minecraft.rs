@@ -31,9 +31,6 @@ const PONG_PACKET_LENGTH: i32 = 9;
 pub enum McError {
     /// Not a valid answer of a Minecraft server (malformed, too large, closed, not UTF-8...).
     Invalid,
-    /// Nothing complete within the delay (the bound is `query`'s deadline; tests use it in `ping`).
-    #[cfg_attr(not(test), allow(dead_code))]
-    Timeout,
     /// The request could not be written.
     Io,
 }
@@ -42,7 +39,6 @@ impl From<McError> for ProbeFailure {
     fn from(error: McError) -> Self {
         match error {
             McError::Invalid => ProbeFailure::InvalidResponse,
-            McError::Timeout => ProbeFailure::Timeout,
             McError::Io => ProbeFailure::Network,
         }
     }
@@ -372,10 +368,10 @@ mod tests {
         port: u16,
         clock: &dyn Clock,
         status_budget: Duration,
-    ) -> Result<(McStatus, Option<u64>), McError> {
+    ) -> Result<(McStatus, Option<u64>), ProbeFailure> {
         let status = tokio::time::timeout(status_budget, exchange_status(stream, host, port))
             .await
-            .map_err(|_| McError::Timeout)??;
+            .map_err(|_| ProbeFailure::Timeout)??;
         let latency = tokio::time::timeout(MC_PONG_TIMEOUT, pong(stream, clock))
             .await
             .ok()
@@ -383,7 +379,7 @@ mod tests {
         Ok((status, latency))
     }
 
-    async fn run_ping(client: &mut DuplexStream) -> Result<(McStatus, Option<u64>), McError> {
+    async fn run_ping(client: &mut DuplexStream) -> Result<(McStatus, Option<u64>), ProbeFailure> {
         ping(client, "mc.hypixel.net", 25565, &clock(), TOTAL).await
     }
 
@@ -539,7 +535,7 @@ mod tests {
         });
     }
 
-    async fn status_result(script: Vec<u8>) -> Result<(McStatus, Option<u64>), McError> {
+    async fn status_result(script: Vec<u8>) -> Result<(McStatus, Option<u64>), ProbeFailure> {
         let (mut client, server) = duplex(256 * 1024);
         serve(server, script, |server| async move { drop(server) });
         run_ping(&mut client).await
@@ -574,7 +570,7 @@ mod tests {
         ];
         for (name, script) in cases {
             let result = paused(status_result(script));
-            assert_eq!(result, Err(McError::Invalid), "{name}");
+            assert_eq!(result, Err(ProbeFailure::InvalidResponse), "{name}");
         }
     }
 
@@ -598,7 +594,10 @@ mod tests {
                 drop(server);
             });
             let started = Instant::now();
-            assert_eq!(run_ping(&mut client).await, Err(McError::Invalid));
+            assert_eq!(
+                run_ping(&mut client).await,
+                Err(ProbeFailure::InvalidResponse)
+            );
             assert_eq!(started.elapsed(), Duration::ZERO);
         });
     }
@@ -612,7 +611,7 @@ mod tests {
                 drop(server);
             });
             let started = Instant::now();
-            assert_eq!(run_ping(&mut client).await, Err(McError::Timeout));
+            assert_eq!(run_ping(&mut client).await, Err(ProbeFailure::Timeout));
             assert_eq!(started.elapsed(), TOTAL);
         });
         // One byte every second does not get past the delay either (L52).
@@ -629,7 +628,7 @@ mod tests {
                 }
             });
             let started = Instant::now();
-            assert_eq!(run_ping(&mut client).await, Err(McError::Timeout));
+            assert_eq!(run_ping(&mut client).await, Err(ProbeFailure::Timeout));
             assert_eq!(started.elapsed(), TOTAL);
         });
     }

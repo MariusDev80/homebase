@@ -287,12 +287,14 @@ fn update_text_shows_before_and_after() {
     let next = pending(tcp("192.168.0.254", 8080));
     let (title, body) = update_consent_text(&current, &next);
     assert_eq!(title, DIALOG_TITLE);
+    assert!(
+        !body.contains(&current.label),
+        "the label is editable without a dialog: it must not appear in the native text"
+    );
     let (_, next_body) = consent_text(&next);
     assert_eq!(
         body,
-        format!(
-            "Modifier l'accès « NAS » ?\n\nAvant : http://192.168.0.253/\n\nAprès :\n{next_body}"
-        )
+        format!("Modifier l'accès ?\n\nAvant : http://192.168.0.253/\n\nAprès :\n{next_body}")
     );
     let tcp_current = NetTarget {
         kind: TargetKind::TcpProbe,
@@ -652,7 +654,10 @@ fn a_minimised_window_gives_window_hidden_without_dialog() {
 fn invisible_formatting_characters_are_refused_in_labels() {
     let rig = Rig::new(true);
     rig.request(&uid(1), &feed(FEED)).unwrap();
-    for c in ['\u{061C}', '\u{180E}', '\u{2060}', '\u{2062}', '\u{2064}'] {
+    for c in [
+        '\u{061C}', '\u{180E}', '\u{200B}', '\u{200D}', '\u{2028}', '\u{2029}', '\u{2060}',
+        '\u{2062}', '\u{2064}', '\u{FEFF}',
+    ] {
         assert_eq!(
             run(rename(&rig.fx.ctx, &uid(1), &format!("a{c}b"))),
             Err(NetCommandError::invalid("label")),
@@ -1020,9 +1025,7 @@ fn a_new_address_asks_again_and_keeps_the_id() {
     assert_eq!(after.consented_at, "2026-02-03T04:05:06.007Z");
     assert_eq!(after.updated_at, "2026-02-03T04:05:06.007Z");
     let (_, body) = rig.prompt.last.lock().unwrap().clone().unwrap();
-    assert!(body.starts_with(
-        "Modifier l'accès « 192.168.0.253:80 » ?\n\nAvant : http://192.168.0.253/\n\nAprès :\n"
-    ));
+    assert!(body.starts_with("Modifier l'accès ?\n\nAvant : http://192.168.0.253/\n\nAprès :\n"));
     assert_eq!(rig.count(), 1);
 }
 

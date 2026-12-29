@@ -450,14 +450,7 @@ async fn reconfirm(
 /// The seal does not cover the label: the row stays as ready as it was.
 async fn rename(env: &Env<'_>, id: &str, label: &str) -> Result<AppLauncherDto, AppLauncherError> {
     env.ctx.ensure_writable()?;
-    let label = validate::trimmed_text(label, MAX_LABEL_CHARS, "label")?;
-    // Same lists as the path policy: no control nor bidirectional formatting character.
-    if label
-        .chars()
-        .any(|c| path_policy::is_control(c) || path_policy::is_bidi(c))
-    {
-        return Err(AppLauncherError::invalid("label"));
-    }
+    let label = validate::label_text(label, MAX_LABEL_CHARS, "label")?;
     let row = store::set_label(env.ctx, id, label)
         .await?
         .ok_or(AppLauncherError::NotFound)?;

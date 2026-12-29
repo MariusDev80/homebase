@@ -4,13 +4,9 @@ use super::error::ScheduleError;
 use super::{LABEL_MAX_CHARS, TITLE_MAX_CHARS};
 use crate::backup::names::is_uuid_shape;
 
-/// C0 controls, DEL and C1 controls, plus invisible format characters that can spoof the text
-/// direction or hide content in a toast: U+200B..U+200F, U+202A..U+202E, U+2066..U+2069, U+FEFF.
+/// Control and invisible format characters: the single filter of `data::validate`.
 pub(crate) fn has_control(s: &str) -> bool {
-    s.chars().any(|c| {
-        c.is_control()
-            || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}')
-    })
+    crate::data::validate::has_hidden_char(s)
 }
 
 /// Trimmed non-empty, `1..=TITLE_MAX_CHARS` code points, no control character.
@@ -62,7 +58,8 @@ mod tests {
     #[test]
     fn invisible_format_characters_are_refused() {
         for c in [
-            '\u{200B}', '\u{200F}', '\u{202A}', '\u{202E}', '\u{2066}', '\u{2069}', '\u{FEFF}',
+            '\u{200B}', '\u{200F}', '\u{2028}', '\u{2029}', '\u{202A}', '\u{202E}', '\u{2066}',
+            '\u{2069}', '\u{FEFF}',
         ] {
             let s = format!("a{c}b");
             assert_eq!(
@@ -77,9 +74,7 @@ mod tests {
             );
         }
         // Neighbours of the ranges stay allowed.
-        for c in [
-            '\u{2010}', '\u{2029}', '\u{202F}', '\u{2065}', '\u{206A}', '\u{FEFE}',
-        ] {
+        for c in ['\u{2010}', '\u{202F}', '\u{2065}', '\u{206A}', '\u{FEFE}'] {
             let s = format!("a{c}b");
             assert!(check_title(&s).is_ok(), "{c:?}");
         }

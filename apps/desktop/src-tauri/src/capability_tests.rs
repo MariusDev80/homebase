@@ -1092,3 +1092,39 @@ fn goal_sql_guard_detects_each_pattern_and_not_the_module_path() {
     }
     assert!(goal_sql_patterns("data::goals::goal_list,").is_empty());
 }
+
+/// Paths listed in each `generate_handler!` of `lib.rs`, in order.
+fn handler_lists() -> Vec<Vec<String>> {
+    let source = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lib.rs"))
+        .expect("read lib.rs");
+    source
+        .split("tauri::generate_handler![")
+        .skip(1)
+        .map(|rest| {
+            let body = rest.split(']').next().expect("closing bracket");
+            body.split(',')
+                .map(str::trim)
+                .filter(|entry| !entry.is_empty())
+                .map(str::to_owned)
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn debug_and_release_handler_lists_differ_only_by_the_spike_command() {
+    let lists = handler_lists();
+    assert_eq!(lists.len(), 2, "one debug list and one release list");
+    let (debug, release) = (&lists[0], &lists[1]);
+    let debug_without_spike: Vec<&String> = debug
+        .iter()
+        .filter(|entry| *entry != "spike::schedule_test_notification")
+        .collect();
+    assert_eq!(debug.len(), debug_without_spike.len() + 1, "spike in debug");
+    assert!(!release.contains(&"spike::schedule_test_notification".to_owned()));
+    assert_eq!(
+        debug_without_spike,
+        release.iter().collect::<Vec<_>>(),
+        "the debug and release handler lists of lib.rs must stay identical"
+    );
+}

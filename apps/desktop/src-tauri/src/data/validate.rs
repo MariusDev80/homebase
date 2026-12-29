@@ -357,11 +357,28 @@ pub const MAX_GOAL_UNIT_CHARS: usize = 24;
 /// Largest `currentValue` and `targetValue` of a goal, and largest `delta` of a progress step.
 pub const MAX_GOAL_VALUE: i64 = 1_000_000_000_000;
 
-/// Control characters (C0, DEL, C1) and invisible format characters that can spoof the text
-/// direction or hide content: U+200B..U+200F, U+202A..U+202E, U+2066..U+2069, U+FEFF. The same
-/// set as the one of `schedule::text`, which it delegates to.
+/// The single filter of user-entered labels and titles (goals, schedule, network targets, app
+/// launcher): control characters (C0, DEL, C1) and invisible format characters that can spoof the
+/// text direction or hide content: U+061C, U+180E, U+200B..U+200F, U+2028, U+2029,
+/// U+202A..U+202E, U+2060..U+2064, U+2066..U+2069, U+FEFF. Paths have their own policy
+/// (`apps::path_policy`) and external text is sanitised, not refused (`feed`).
 pub fn has_hidden_char(s: &str) -> bool {
-    crate::schedule::text::has_control(s)
+    s.chars().any(|c| {
+        c.is_control()
+            || matches!(c, '\u{061C}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{2028}' | '\u{2029}'
+                | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{2069}'
+                | '\u{FEFF}')
+    })
+}
+
+/// Label or title of 1..=`max` UTF-16 units after [`hb_trim`], with no [`has_hidden_char`]
+/// character. Returns the trimmed text.
+pub fn label_text<'a>(raw: &'a str, max_utf16: usize, field: &str) -> Result<&'a str, DataError> {
+    let trimmed = trimmed_text(raw, max_utf16, field)?;
+    if has_hidden_char(trimmed) {
+        return Err(DataError::invalid(field));
+    }
+    Ok(trimmed)
 }
 
 /// Text of 1..=`max` code points after [`hb_trim`], with no [`has_hidden_char`] character (the

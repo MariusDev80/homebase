@@ -62,7 +62,6 @@ impl HostGate {
         Ok(Duration::from_millis(wait as u64))
     }
 
-    /// Blocks the host until `until`; never shortens an existing block.
     /// Read-only: remaining block time of the host in ms, `None` if it is not blocked. Reserves
     /// nothing (used after a wait, to see whether another call blocked the host meanwhile).
     pub fn blocked_for(&self, host: &str, now: Timestamp) -> Option<u64> {
@@ -73,6 +72,7 @@ impl HostGate {
             .then(|| (state.blocked_until_ms - now_ms).min(MAX_BLOCK_MS) as u64)
     }
 
+    /// Blocks the host until `until`; never shortens an existing block.
     pub fn block(&self, host: &str, until: Timestamp) {
         let mut hosts = self.hosts.lock().unwrap_or_else(|e| e.into_inner());
         let state = hosts.entry(host.to_owned()).or_insert(HostState {
