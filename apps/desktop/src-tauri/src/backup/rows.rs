@@ -18,6 +18,9 @@ use std::str::FromStr;
 /// Largest text, in bytes, of one row (the legitimate maximum is about 410 000 bytes).
 pub(super) const MAX_ROW_TEXT_BYTES: i64 = 1_048_576;
 
+/// Rows read per page by the UTF-8 scan (bounds the memory to a few pages of values).
+pub(super) const TEXT_SCAN_PAGE_ROWS: i64 = 32;
+
 /// Name of the private directory holding the copy, next to the database.
 const INSPECT_DIR: &str = ".inspect";
 
@@ -31,15 +34,8 @@ pub(super) struct TextColumns {
 /// A text anomaly found in a row; the table is journaled, never the content.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum TextFault {
-    RowTooLarge {
-        table: String,
-    },
-    // Built by the UTF-8 scan of lot RC2.
-    #[allow(dead_code)]
-    InvalidUtf8 {
-        table: String,
-        column: String,
-    },
+    RowTooLarge { table: String },
+    InvalidUtf8 { table: String, column: String },
 }
 
 fn invalid(problem: ArchiveProblem) -> BackupError {
@@ -179,6 +175,63 @@ pub(super) async fn text_columns_of(
         }
     }
     Ok(tables)
+}
+
+/// Step 5c: per table, keyset pages. The first page is `SELECT rowid, CAST("c1" AS BLOB), …
+/// FROM "t" ORDER BY rowid LIMIT 32`, without a lower bound (a forged `rowid` can be negative).
+/// The next ones add `WHERE rowid > ?1` (last `rowid` seen). The scan stops after a page of fewer
+/// than 32 rows. Each non-null value goes through `std::str::from_utf8`, the decoding of sqlx.
+/// `Ok(Some(_))` names the first table and column at fault.
+pub(super) async fn scan_text(
+    conn: &mut SqliteConnection,
+    tables: &[TextColumns],
+) -> Result<Option<TextFault>, BackupError> {
+    for t in tables {
+        let casts: Vec<String> = t
+            .columns
+            .iter()
+            .map(|c| format!("CAST({} AS BLOB)", quote(c)))
+            .collect();
+        let select = format!(
+            "SELECT rowid, {} FROM {}",
+            casts.join(", "),
+            quote(&t.table)
+        );
+        let first = format!("{select} ORDER BY rowid LIMIT {TEXT_SCAN_PAGE_ROWS}");
+        let next = format!("{select} WHERE rowid > ?1 ORDER BY rowid LIMIT {TEXT_SCAN_PAGE_ROWS}");
+        let mut last: Option<i64> = None;
+        loop {
+            let query = match last {
+                None => sqlx::query(&first),
+                Some(rowid) => sqlx::query(&next).bind(rowid),
+            };
+            let rows = query
+                .fetch_all(&mut *conn)
+                .await
+                .map_err(|e| corruption(e.into()))?;
+            for row in &rows {
+                for (i, column) in t.columns.iter().enumerate() {
+                    let value: Option<Vec<u8>> =
+                        row.try_get(i + 1).map_err(|e| corruption(e.into()))?;
+                    if value.is_some_and(|bytes| std::str::from_utf8(&bytes).is_err()) {
+                        eprintln!("backup: invalid UTF-8 in {}.{}", t.table, column);
+                        return Ok(Some(TextFault::InvalidUtf8 {
+                            table: t.table.clone(),
+                            column: column.clone(),
+                        }));
+                    }
+                }
+            }
+            if (rows.len() as i64) < TEXT_SCAN_PAGE_ROWS {
+                break;
+            }
+            last = match rows.last() {
+                Some(row) => Some(row.try_get(0).map_err(|e| corruption(e.into()))?),
+                None => break,
+            };
+        }
+    }
+    Ok(None)
 }
 
 /// Step 4c: per table, `SELECT count(*) FROM "t" WHERE coalesce(octet_length("c1"), 0) + … > ?1`.

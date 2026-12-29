@@ -102,7 +102,7 @@ Pour toutes les nouvelles étapes :
 3. **4c** : `check_text_row_sizes`. Une ligne de plus de `MAX_ROW_TEXT_BYTES` → `integrity_failed`. Cette étape passe **avant** 5 et 5b, pour qu'aucune contrainte (`json_valid(theme)`, `length(body)`…) ne s'évalue sur une valeur énorme.
 4. **5** : inchangée (`foreign_key_check`).
 5. **5b** (remplace l'actuelle) : `check_constraints_on_copy`. Un résultat de `quick_check` autre que `ok` → `integrity_failed`.
-6. **5c** : `scan_utf8`, sur la connexion d'inspection. Texte invalide → `integrity_failed`.
+6. **5c** : `scan_text`, sur la connexion d'inspection. Texte invalide → `integrity_failed`.
 7. **6** : inchangée.
 
 ---
@@ -139,7 +139,7 @@ pub(super) async fn check_text_row_sizes(conn: &mut SqliteConnection, tables: &[
 /// FROM "t" ORDER BY rowid LIMIT 32`. The next ones add `WHERE rowid > ?1` (last rowid seen).
 /// The scan stops after a page of fewer than 32 rows. Each non-null value goes through
 /// `std::str::from_utf8`. `Ok(Some(_))` names the first table and column at fault.
-pub(super) async fn scan_utf8(conn: &mut SqliteConnection, tables: &[TextColumns])
+pub(super) async fn scan_text(conn: &mut SqliteConnection, tables: &[TextColumns])
     -> Result<Option<TextFault>, BackupError>;
 ```
 
@@ -274,9 +274,9 @@ Critères :
 - **CA-RC1-6** Aucun `unsafe` ni dépendance ajoutés (`git diff -- apps/desktop/src-tauri/Cargo.toml` vide).
 
 ### RC2 : balayage UTF-8
-Fichiers : `rows.rs` (`scan_utf8`), `rows_tests.rs`, `validate.rs` (5c), `validate_tests.rs`.
+Fichiers : `rows.rs` (`scan_text`), `rows_tests.rs`, `validate.rs` (5c), `validate_tests.rs`.
 
-Tests, dans `rows_tests.rs`. `scan_utf8` est appelé sur une connexion en lecture seule ; le forgeage passe par `forge` :
+Tests, dans `rows_tests.rs`. `scan_text` est appelé sur une connexion en lecture seule ; le forgeage passe par `forge` :
 1. `every_text_column_with_invalid_utf8_is_reported` : pour **chaque** couple (table, colonne) de `trusted_text_columns(supported)`, fixture saine puis `UPDATE … SET "<col>" = CAST(X'41C3' AS TEXT)` → `Some(InvalidUtf8 { table, column })`. Une colonne ajoutée plus tard est couverte d'office.
 2. Les séquences de CL10 dans `goals.title` sont toutes signalées. Les valeurs valides (`'é'`, emoji, `'a' || char(0) || 'b'`) donnent `None`.
 3. **Pagination** (table `shortcuts`, 100 lignes saines) :

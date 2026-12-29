@@ -1799,3 +1799,64 @@ fn an_oversized_text_row_is_refused() {
     let path = healthy_archive(&dir, &oversized_note_sql());
     assert_eq!(refused(&path), ArchiveProblem::IntegrityFailed);
 }
+
+// ---- Spec backup-restore-checks (lot RC2) ----
+
+#[test]
+fn invalid_utf8_in_a_text_column_is_refused() {
+    for sql in [
+        // Both values pass the CHECKs: only the scan of step 5c can see them.
+        "UPDATE goals SET title = CAST(X'41C3' AS TEXT)",
+        "UPDATE notes SET body = CAST(X'41C3' AS TEXT)",
+    ] {
+        let dir = TempDir::new().expect("tmp");
+        let path = healthy_archive(&dir, sql);
+        assert_eq!(refused(&path), ArchiveProblem::IntegrityFailed, "{sql}");
+    }
+}
+
+/// A realistic volume of rows, all valid: accepted, and the time is printed (CA-RC2-5).
+#[test]
+fn a_database_of_realistic_size_is_accepted_in_a_few_seconds() {
+    let at = "2026-01-01T00:00:00.000Z";
+    let list = "00000000-0000-4000-8000-000000000f03";
+    let reminder = "00000000-0000-4000-8000-0000000000b1";
+    let target = "00000000-0000-4000-8000-0000000000e1";
+    let dashboard = "00000000-0000-4000-8000-0000000000d1";
+    let series = |n: usize| {
+        format!("WITH RECURSIVE s(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM s WHERE i < {n}) ")
+    };
+    let sql = format!(
+        "{t} INSERT INTO todos (id, list_id, title, due_on, completed_at, sort_order, created_at, updated_at)
+           SELECT printf('00000000-0000-4000-8000-%012x', i + 100000), '{list}', 'Task ' || i, '2026-06-30', NULL, i, '{at}', '{at}' FROM s;
+         {r} INSERT INTO reminders (id, title, start_local, time_zone, rrule, exdates, enabled, next_fire_at, next_fire_key, created_at, updated_at)
+           SELECT printf('00000000-0000-4000-8000-%012x', i + 200000), 'Remind ' || i, strftime('%Y-%m-%dT%H:%M:%S', '2027-01-01', '+' || i || ' minutes'), 'Europe/Paris', NULL, '[]', 1,
+                  strftime('%Y-%m-%dT%H:%M:%fZ', '2027-01-01', '+' || i || ' minutes'), strftime('%Y-%m-%dT%H:%M:%S', '2027-01-01', '+' || i || ' minutes'), '{at}', '{at}' FROM s;
+         {d} INSERT INTO reminder_deliveries (reminder_id, occurrence_key, due_at, outcome, skipped_count, seen_at, created_at, updated_at)
+           SELECT '{reminder}', strftime('%Y-%m-%dT%H:%M:%S', '2026-07-01', '+' || i || ' minutes'),
+                  strftime('%Y-%m-%dT%H:%M:%fZ', '2026-07-01', '+' || i || ' minutes'), 'on_time', 0, NULL, '{at}', '{at}' FROM s;
+         {f} INSERT INTO feed_items (target_id, item_id, title, url, published_at, excerpt, author, first_seen_at, last_seen_at)
+           SELECT '{target}', printf('%032x', i), 'Title ' || i, 'https://example.com/' || i, '{at}', 'Excerpt', 'Author', '{at}', '{at}' FROM s;
+         {w} INSERT INTO widget_instances (id, dashboard_id, widget_type, grid_x, grid_y, grid_w, grid_h, config, config_version, created_at, updated_at)
+           SELECT printf('00000000-0000-4000-8000-%012x', i + 300000), '{dashboard}', 'notes', 0, i * 4, 4, 3, '{{}}', 1, '{at}', '{at}' FROM s;
+         {n} INSERT INTO notes (id, widget_instance_id, title, body, created_at, updated_at)
+           SELECT printf('00000000-0000-4000-8000-%012x', i + 400000), printf('00000000-0000-4000-8000-%012x', i + 300000), 'Note ' || i, replace(hex(zeroblob(50000)), '00', 'A'), '{at}', '{at}' FROM s;
+         {g} INSERT INTO goals (id, title, tag, unit, current_value, target_value, due_on, completed_at, archived_at, created_at, updated_at)
+           SELECT printf('00000000-0000-4000-8000-%012x', i + 4096), 'Goal ' || i, 'Tag', 'u', 1, 30, '2026-06-30', NULL, NULL, '{at}', '{at}' FROM s;",
+        t = series(5000),
+        r = series(5000),
+        d = series(10_000),
+        f = series(500),
+        w = series(20),
+        n = series(20),
+        g = series(200),
+    );
+    // One `WITH` per statement: each series has its own count, hence the separate statements.
+    let dir = TempDir::new().expect("tmp");
+    let path = healthy_archive(&dir, &sql);
+    let started = std::time::Instant::now();
+    try_extract(&path).expect("accepted");
+    let elapsed = started.elapsed();
+    println!("load test: validation took {elapsed:?}");
+    assert!(elapsed.as_secs() < 10, "too slow: {elapsed:?}");
+}

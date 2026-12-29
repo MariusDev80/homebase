@@ -8,7 +8,9 @@ use super::create::blocking;
 use super::error::{ArchiveProblem, BackupError};
 use super::fsutil::{image_signature_matches, remove_with_retry, write_json_atomic};
 use super::manifest::{Manifest, DB_ENTRY, IMAGES_PREFIX, MANIFEST_ENTRY};
-use super::rows::{check_constraints_on_copy, check_text_row_sizes, trusted_text_columns};
+use super::rows::{
+    check_constraints_on_copy, check_text_row_sizes, scan_text, trusted_text_columns,
+};
 use super::sqlite::supported_schema_version;
 use sha2::{Digest, Sha256, Sha384};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteRow};
@@ -447,6 +449,11 @@ async fn inspect(
 
     // 5b. CHECKs of every table, by SQLite itself, on a private copy (spec backup-restore-checks).
     check_constraints_on_copy(db).await?;
+
+    // 5c. every TEXT column is valid UTF-8 (the decoding of sqlx), read in pages of bytes.
+    if scan_text(&mut *conn, &text_tables).await?.is_some() {
+        return Err(invalid(ArchiveProblem::IntegrityFailed));
+    }
 
     // 6. manifest
     if manifest.schema_version != version {

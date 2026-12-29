@@ -370,3 +370,135 @@ fn a_legitimate_maximal_note_is_not_reported() {
 pub(super) fn oversized_note_sql() -> String {
     continuation_note_sql(1_048_576)
 }
+
+// ---- Lot RC2: UTF-8 scan ----
+
+/// Writes `sql` on a healthy database and runs the UTF-8 scan of every trusted text column.
+fn text_fault_after(sql: &str) -> Option<TextFault> {
+    let dir = TempDir::new().expect("tmp");
+    let path = dir.path().join("m.db");
+    make_healthy_database(&path);
+    if !sql.is_empty() {
+        forge(&path, sql);
+    }
+    scan_after(&path)
+}
+
+fn scan_after(path: &Path) -> Option<TextFault> {
+    run(async {
+        let tables = trusted_text_columns(supported_schema_version())
+            .await
+            .expect("tables");
+        let mut conn = open_read_only(path).await;
+        let fault = scan_text(&mut conn, &tables).await.expect("scan");
+        conn.close().await.expect("close");
+        fault
+    })
+}
+
+#[test]
+fn every_text_column_with_invalid_utf8_is_reported() {
+    assert_eq!(text_fault_after(""), None, "the healthy fixture is clean");
+    let tables = run(trusted_text_columns(supported_schema_version())).expect("tables");
+    let mut count = 0;
+    for t in &tables {
+        for column in &t.columns {
+            let sql = format!(
+                "UPDATE \"{}\" SET \"{}\" = CAST(X'41C3' AS TEXT)",
+                t.table, column
+            );
+            assert_eq!(
+                text_fault_after(&sql),
+                Some(TextFault::InvalidUtf8 {
+                    table: t.table.clone(),
+                    column: column.clone()
+                }),
+                "{}.{}",
+                t.table,
+                column
+            );
+            count += 1;
+        }
+    }
+    assert!(count > 40, "{count} columns covered");
+}
+
+#[test]
+fn invalid_utf8_sequences_are_reported_and_valid_ones_are_not() {
+    for hex in ["C3", "EDA080", "C080", "F4908080", "80"] {
+        let sql = format!("UPDATE goals SET title = CAST(X'{hex}' AS TEXT)");
+        assert_eq!(
+            text_fault_after(&sql),
+            Some(TextFault::InvalidUtf8 {
+                table: "goals".into(),
+                column: "title".into()
+            }),
+            "{hex}"
+        );
+    }
+    for value in [
+        "'é'",
+        "char(128512)",
+        "'a' || char(0) || 'b'",
+        "char(1114111)",
+    ] {
+        let sql = format!("UPDATE goals SET title = {value}");
+        assert_eq!(text_fault_after(&sql), None, "{value}");
+    }
+}
+
+const SHORTCUT_BAD: &str = "CAST(X'41C3' AS TEXT)";
+
+/// `n` extra healthy shortcuts (the fixture already holds one), rowids following the first.
+fn more_shortcuts_sql(n: usize) -> String {
+    format!(
+        "WITH RECURSIVE s(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM s WHERE i < {n}) \
+         INSERT INTO shortcuts (id, label, url, sort_order, created_at, updated_at) \
+         SELECT 'extra-' || i, 'L', 'https://example.com', i, '{AT}', '{AT}' FROM s;"
+    )
+}
+
+#[test]
+fn the_scan_pages_through_every_row_including_negative_rowids() {
+    let shortcuts = Some(TextFault::InvalidUtf8 {
+        table: "shortcuts".into(),
+        column: "label".into(),
+    });
+    // 100 rows, the 70th is invalid.
+    let hundred = more_shortcuts_sql(99);
+    assert_eq!(
+        text_fault_after(&format!(
+            "{hundred} UPDATE shortcuts SET label = {SHORTCUT_BAD} \
+             WHERE rowid = (SELECT rowid FROM shortcuts ORDER BY rowid LIMIT 1 OFFSET 69)"
+        )),
+        shortcuts
+    );
+    // Forged negative rowids, in front of everything else.
+    for rowid in ["-5", "-9223372036854775808"] {
+        let insert = format!(
+            "INSERT INTO shortcuts (rowid, id, label, url, sort_order, created_at, updated_at) \
+             VALUES ({rowid}, 'neg', {SHORTCUT_BAD}, 'https://example.com', 0, '{AT}', '{AT}')"
+        );
+        assert_eq!(
+            text_fault_after(&format!("{hundred} {insert}")),
+            shortcuts,
+            "rowid {rowid}"
+        );
+    }
+    // Exact page boundaries.
+    for total in [32usize, 64] {
+        assert_eq!(
+            text_fault_after(&more_shortcuts_sql(total - 1)),
+            None,
+            "{total}"
+        );
+    }
+    // An invalid row as the very last of a full last page.
+    assert_eq!(
+        text_fault_after(&format!(
+            "{} UPDATE shortcuts SET label = {SHORTCUT_BAD} WHERE rowid = (SELECT max(rowid) FROM shortcuts)",
+            more_shortcuts_sql(63)
+        )),
+        shortcuts
+    );
+}
