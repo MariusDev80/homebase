@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-goal-delete"
+description = "Enables the goal_delete command without any pre-configured scope."
+commands.allow = ["goal_delete"]
+
+[[permission]]
+identifier = "deny-goal-delete"
+description = "Denies the goal_delete command without any pre-configured scope."
+commands.deny = ["goal_delete"]

@@ -1,6 +1,8 @@
 export type {
   Dashboard,
   DashboardPatch,
+  Goal,
+  GoalInput,
   GridRect,
   Habit,
   HabitCheck,
@@ -39,6 +41,7 @@ export {
   DASHBOARD_ICON_PATTERN,
   DEFAULT_DASHBOARD_ICON,
   DEFAULT_DASHBOARD_THEME_VERSION,
+  GOAL_LIMITS,
   HABIT_LIMITS,
   MAX_DASHBOARD_THEME_CHARS,
   SCHEDULE_LIMITS,
@@ -54,6 +57,7 @@ export { randomUuid } from './clock';
 export type { Clock, IdGenerator } from './clock';
 export type {
   DashboardRepository,
+  GoalRepository,
   HabitRepository,
   MarkSeenTarget,
   NoteRepository,

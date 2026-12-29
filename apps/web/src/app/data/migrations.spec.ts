@@ -70,6 +70,7 @@ describe('migrations', () => {
         'dashboards',
         'feed_filters',
         'feed_items',
+        'goals',
         'habit_checks',
         'habits',
         'net_settings',

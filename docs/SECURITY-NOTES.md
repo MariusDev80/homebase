@@ -137,3 +137,29 @@ Le front n'a **aucune** permission `sql:*` : il lit et écrit les données par d
     un exécutable forgé ; l'analyse n'a lieu qu'après l'accord d'exécuter ce même fichier, les
     entrées sont bornées et contrôlées avant chaque appel, `cargo audit` tourne en CI.
   - Hors modèle : logiciel malveillant local aux droits de Marius.
+
+## Objectifs (spec goals-widget)
+
+*Amendement (spec `docs/specs/goals-widget.md`, acceptée le 2026-12-29, branche `phase-3-goals`)*.
+
+- Six commandes `goal_*` (`goal_list`, `goal_create`, `goal_update`, `goal_add_progress`,
+  `goal_set_archived`, `goal_delete`), seul SQL sur la table `goals` (`data/goals.rs`, garde
+  `goal_sql_stays_in_data_goals`) ; aucune permission de plugin, aucun chemin, URL ni SQL venu du
+  front. Entrées bornées avant le disque : UUID, longueurs en points de code (titre 200, étiquette
+  32, unité 24), entiers 0 à 10¹² (cible 1 à 10¹²), date murale stricte, `delta` borné sans
+  débordement, 200 objectifs au plus. Texte sans caractère de contrôle ni de mise en forme (bidi,
+  U+200B…U+200F, U+FEFF) refusé à l'écriture, isolé à l'affichage (`<bdi>`, `isolate()`).
+- Ligne forgée : `backup/validate.rs` (étape 5b, version 11 et suivantes) refuse l'archive
+  (`IntegrityFailed`) si une ligne `goals` sort des `CHECK` de V11 ou a un type faux, la condition
+  étant la constante `GOAL_SANE_SQL` de `data/goals.rs`, tenue identique à la migration par des
+  tests. En défense en profondeur, `goal_list` lit chaque ligne séparément : une ligne hors
+  `CHECK`, ou dont un texte n'est pas de l'UTF-8 valide (octets lus par `CAST(… AS BLOB)`, une
+  ligne forgée passe les `CHECK`), est écartée sans faire échouer la liste ; seul le nombre de
+  lignes écartées est journalisé, jamais de contenu. Le front revalide chaque DTO (`goal-wire.ts`).
+- Reste ouvert : les autres tables lues par `sqlx` en texte (V1 à V9) n'ont pas cette tolérance
+  aux lignes d'UTF-8 invalide : une telle ligne forgée ferait échouer la lecture de toute la
+  table. Même tâche ROADMAP phase 3 que les `CHECK` non revérifiés (« Sauvegardes : contraintes
+  `CHECK` non revérifiées à la restauration »).
+- Risque accepté : un XSS peut modifier ou supprimer des objectifs (`goal_update`, `goal_delete`,
+  `goal_add_progress`), sans sauvegarde préalable, comme pour les tâches et les habitudes. Aucune
+  donnée secrète ; les objectifs sont absents de l'export JSON de configuration.

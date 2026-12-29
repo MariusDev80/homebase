@@ -113,8 +113,12 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
 - [x] (S) Lot AL3 : couche `data/`, service `core/apps`, Réglages « Applications » (revu)
 - [x] (S) Lot AL4 : widget Applications (revu)
 - [x] Vérifications manuelles M-AL-1 à M-AL-17 : validées par Marius le 2026-12-29
-- [ ] (S) Widget objectifs (édition manuelle, durées, étiquettes)
-- [ ] (O→S) Sauvegardes : contraintes `CHECK` non revérifiées à la restauration (`PRAGMA integrity_check` sur la connexion `read_only` de `backup/validate.rs` ne les contrôle pas, constaté en AL2 des raccourcis d'applications) ; concevoir une vérification explicite sans ouvrir l'archive en écriture
+- [x] (O) Mini-spec du widget Objectifs (`docs/specs/goals-widget.md`, acceptée le 2026-12-29 ; GD1 à GD6 validées par Marius ; revue « OK avec réserves », réserves appliquées)
+- [x] (S) Lot G1 (spec goals-widget) : migration V11, commandes `goal_*`, contrôle des objectifs à la restauration (texte de V11 figé à la revue ; pas de `npm run dev` avant) (revu)
+- [x] (S) Lot G2 : données, store, config, logique pure et source calendrier des objectifs (revu)
+- [x] (S) Lot G3 : widget Objectifs (revu)
+- [x] Vérifications manuelles M-GO-1 à M-GO-8 : validées par Marius le 2026-12-29
+- [ ] (O→S) Sauvegardes : contraintes `CHECK` non revérifiées à la restauration (`PRAGMA integrity_check` sur la connexion `read_only` de `backup/validate.rs` ne les contrôle pas, constaté en AL2 des raccourcis d'applications) ; concevoir une vérification explicite sans ouvrir l'archive en écriture. Même famille : un texte en UTF-8 invalide (`CAST(X'C3' AS TEXT)`) passe les `CHECK` et fait échouer la lecture de toute la liste (décodage `String` de sqlx) ; corrigé pour `goals` (lecture tolérante ligne par ligne, revue G1), reste à traiter pour les autres tables, `app_launchers` compris (son contrôle à la restauration ne vérifie que les `CHECK`)
 - [x] (S) Bundle (arbitrage R5, option 3) : avertissement initial relevé de 500 à 525 kB ; référence enregistrée dans `apps/web/bundle-baseline.json` (482,83 kB, brut) que la CI fait respecter à 2 kB près (`check-initial-size.mjs`, mise à jour : `npm run web:bundle-baseline` après un build) ; réserve toujours disponible : PrimeIcons réduit aux icônes utilisées et palette Aura minimale (≈ −14 kB)
 - [x] (S) Rappels : retirer des `exdates` les dates déjà passées (sinon un rappel quotidien souvent ignoré atteint la limite de 366 et « Ignorer » est refusé) — fait côté Rust : élagage paresseux (`prune_past_exdates`, create/update) au-delà de 366 seulement, des entrées antérieures à `now - CATCHUP_WINDOW` (7 j), les plus anciennes d’abord ; sinon les exdates sont conservées (historique du calendrier)
 **Sortie** : informations externes et lancement d'applications, sans surface d'attaque inutile.

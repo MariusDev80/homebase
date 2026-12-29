@@ -17,12 +17,12 @@ Chaque ligne donne la **recommandation** de l'architecte, retenue telle quelle.
 - **D2** Un **widget** `calendar` en v1, sans page dédiée. Une page pourra réutiliser le même composant plus tard. (§1.1)
 - **D3** Deux vues : **« Agenda »** (liste des N prochains jours, 14 par défaut, 7 ou 31 au choix) et **« Mois »** (grille de 6 semaines). Pas de vue semaine ni jour avec une grille horaire en v1 : les rappels sont des instants sans durée. Si la carte est trop petite, l'Agenda est imposé (§1.1). (§1.1, §3.2.4)
 - **D4** **Lecture seule**. Un clic, ou Entrée, ouvre la fiche de l'événement dans la carte (titre, date, heure, fuseau d'origine, source). Pas de glisser-déposer ni de lien vers l'élément en v1. (§3.2.1)
-- **D5** Sources v1 : les **rappels activés**, hors rappels d'habitude (H6), et les **tâches non terminées qui ont une échéance**. Les **habitudes** restent hors du calendrier en v1. (§3.2.3)
+- **D5** Sources v1 : les **rappels activés**, hors rappels d'habitude (H6), et les **tâches non terminées qui ont une échéance**. Les **habitudes** restent hors du calendrier en v1. (§3.2.3) *Amendement (specs habits et goals-widget)* : les habitudes (`habits.calendar-source.ts`) et les **objectifs ouverts qui ont une échéance** (`goals.calendar-source.ts`, 2026-12-29) sont désormais des sources.
 - **D6** Tâche répétée : seule l'**échéance courante** s'affiche, pas la série projetée. (§3.2.3)
 - **D7** La semaine commence le **lundi**, sans réglage (ADR-003 §3.10).
 - **D8** La barre d'outils est **la nôtre** : précédent, suivant, « Aujourd'hui », choix de la vue, avec les classes `btn` et les textes Transloco. Celle de la bibliothèque est masquée. (§3.2.5)
 - **D9** Rafraîchissement : un service `CalendarChanges` (`core/calendar`) que les écritures de tâches et de rappels préviennent. S'y ajoutent le retour de focus ou de visibilité et le changement de jour (`Today`). (§3.2.6)
-- **D10** Couleur : un **ton sémantique** fixé par la source (rappel `accent`, tâche `neutral`, tâche en retard `danger`). L'utilisateur ne choisit pas de couleur en v1. (§3.2.1)
+- **D10** Couleur : un **ton sémantique** fixé par la source (rappel `accent`, tâche `neutral`, tâche en retard `danger`). *Amendement (spec goals-widget, 2026-12-29)* : `attention` = échéance d'objectif. L'utilisateur ne choisit pas de couleur en v1. (§3.2.1)
 
 La spec propose une décision nouvelle, **D11** (Agenda rendu par nous, FullCalendar réservé au Mois), soumise à Marius : voir `docs/specs/calendar.md` §0.
 
@@ -31,7 +31,7 @@ La spec propose une décision nouvelle, **D11** (Agenda rendu par nous, FullCale
 ## 1. Contexte
 
 ### 1.1 Besoin
-- **Agrégation** : le widget affiche les `CalendarSource` déclarées par les définitions de widgets (`loadCalendarSource`, ADR-001 §3.2). La source est **par type** et non par instance : les rappels s'affichent même si aucun widget Rappels n'est placé. Sources v1 : rappels, par `ReminderRepository.list()` puis `RECURRENCE_ENGINE.expand`, et échéances des tâches. Habitudes et objectifs viendront plus tard (D5).
+- **Agrégation** : le widget affiche les `CalendarSource` déclarées par les définitions de widgets (`loadCalendarSource`, ADR-001 §3.2). La source est **par type** et non par instance : les rappels s'affichent même si aucun widget Rappels n'est placé. Sources v1 : rappels, par `ReminderRepository.list()` puis `RECURRENCE_ENGINE.expand`, et échéances des tâches. Habitudes et objectifs ont été ajoutés ensuite (D5, amendement ci-dessous).
 - **Tailles** : la grille fait 12 × 8 (DESIGN §4). Le widget va de **3 × 3** (min) à **12 × 8** (max), 6 × 5 par défaut. Règle par la taille réelle du corps, pas par nombre de colonnes : sous **36rem** de large ou **22rem** de haut (seuils à confirmer en C2), seul l'Agenda est proposé. Au-dessus, Agenda et Mois.
 - **Interaction** : lecture seule (D4). Le glisser-déposer d'une échéance reste une évolution possible (module `interaction` libre), pas à construire.
 - **Temps** (ADR-003) : les instants s'affichent dans le fuseau utilisateur (`UserTimeZone`). Les événements « toute la journée » sont des dates murales qui ne bougent jamais avec le fuseau. Une heure dans un autre fuseau que celui d'affichage s'affiche « 03:00 (09:00 Paris) » dans la fiche (ADR-003 §3.2, `zoneCity`). Le « maintenant » vient de `CLOCK`. Aucun calcul de date à la main.
@@ -186,7 +186,8 @@ export class CalendarAggregator { listEvents(range: CalendarRange): Promise<Aggr
 |---|---|---|---|
 | Rappels | `widgets/reminders/reminders.calendar-source.ts`, déclarée par `loadCalendarSource` dans `reminders.definition.ts` | `ReminderRepository.list()` filtré sur `enabled` et `status !== 'invalid'` ; puis `RECURRENCE_ENGINE.expand({ anchor: date-time, rrule, exdates }, { ...range, limit: 500 })`, 8 appels en parallèle au plus | `timed`, `start` = instant de l'occurrence, `end: null`, `timeZone` = celui du rappel ; `occurrenceKey` = clé si `rrule`, sinon `null` ; `tone: 'accent'`. Un rappel dont l'expansion échoue est sauté |
 | Tâches | `widgets/todo/todo.calendar-source.ts`, déclarée dans `todo.definition.ts` | **Nouvelle** méthode `TodoRepository.listDue(range: { fromOn; toOn }, limit)` : toutes listes, `completed_at IS NULL AND due_on BETWEEN ? AND ?`, triées par `due_on, sort_order, id`, `LIMIT` ≤ 1000 | `all-day`, `startOn = lastOn = dueOn` ; `occurrenceKey: null` ; `tone` = `danger` si `dueOn` < `Today.date()`, sinon `neutral` |
-| Habitudes | aucune en v1 | — | — |
+| Habitudes | `widgets/habits/habits.calendar-source.ts` *(amendement, spec habits : source ajoutée après la v1)* | lit `HabitRepository`, pas le store | jours prévus et faits, voir `docs/specs/habits.md` |
+| Objectifs *(amendement, spec goals-widget, 2026-12-29)* | `widgets/goals/goals.calendar-source.ts`, déclarée dans `goals.definition.ts` | `GOAL_REPOSITORY.list()` puis `goalEvents` : objectifs non archivés, non atteints, avec échéance | `all-day`, `occurrenceKey: null`, id `goals:<id>:` ; échéance à venir ou du jour : `tone: 'attention'` sur `dueOn` ; échéance passée : reportée sur aujourd'hui, `tone: 'danger'`, `status: 'overdue'`, `originalOn` = échéance |
 
 #### 3.2.4 Plages et bornes
 - Plage calculée dans le fuseau d'affichage par `core/time` : `from = startOfDay(premier jour, tz)`, `to = startOfDay(dernier jour + 1, tz)`. Aucune arithmétique en millisecondes.

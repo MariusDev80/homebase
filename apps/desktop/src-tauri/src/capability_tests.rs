@@ -141,6 +141,12 @@ fn main_window_permissions_are_exactly_the_expected_ones() {
             "allow-todo-reorder",
             "allow-todo-clear-completed",
             "allow-todo-search",
+            "allow-goal-list",
+            "allow-goal-create",
+            "allow-goal-update",
+            "allow-goal-add-progress",
+            "allow-goal-set-archived",
+            "allow-goal-delete",
             "opener:allow-open-url",
         ]
     );
@@ -1007,4 +1013,84 @@ fn launcher_passes_no_argument() {
     ] {
         assert!(!production.contains(needle), "launch.rs contains {needle}");
     }
+}
+
+/// Spec goals-widget §4.3: six permissions for the six `goal_*` commands, nothing else.
+#[test]
+fn goal_commands_add_exactly_six_permissions() {
+    let count = permissions()
+        .iter()
+        .filter(|p| p.as_str().is_some_and(|s| s.starts_with("allow-goal-")))
+        .count();
+    assert_eq!(count, 6);
+}
+
+/// The SQL patterns that would read or write the table of the goals.
+fn goal_sql_patterns(text: &str) -> Vec<&'static str> {
+    let lower = text
+        .to_lowercase()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    [
+        "from goals",
+        "into goals",
+        "update goals",
+        "table goals",
+        "join goals",
+    ]
+    .into_iter()
+    .filter(|pattern| lower.contains(pattern))
+    .collect()
+}
+
+/// Spec goals-widget §4.3: the SQL on the `goals` table lives in `src/data/goals.rs` (and
+/// step 5b of `backup/validate.rs`) only. The module is also named `goals`
+/// (`data::goals::goal_list`): the guard targets the SQL, not the word.
+#[test]
+fn goal_sql_stays_in_data_goals() {
+    let mut files = Vec::new();
+    rust_sources(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut files,
+    );
+    let mut scanned_goals_module = false;
+    for file in files {
+        let path = file.to_string_lossy().replace('\\', "/");
+        if path.ends_with("capability_tests.rs")
+            || path.ends_with("_tests.rs")
+            || path.contains("/tests/")
+            || path.ends_with("/src/backup/validate.rs")
+        {
+            continue;
+        }
+        let text = fs::read_to_string(&file).expect("read source");
+        let found = goal_sql_patterns(production_part(&text));
+        if path.ends_with("/src/data/goals.rs") {
+            // The only file allowed to hold it: proves that the guard really scanned files.
+            assert!(!found.is_empty(), "the guard does not see data/goals.rs");
+            scanned_goals_module = true;
+            continue;
+        }
+        assert!(
+            found.is_empty(),
+            "{path} has SQL on the goals table outside data/goals.rs: {found:?}"
+        );
+    }
+    assert!(scanned_goals_module);
+}
+
+#[test]
+fn goal_sql_guard_detects_each_pattern_and_not_the_module_path() {
+    for sample in [
+        "SELECT * FROM goals",
+        "insert into goals (id)",
+        "UPDATE goals SET a = 1",
+        "ALTER TABLE goals ADD",
+        "x JOIN goals g",
+        "DELETE FROM\n   goals WHERE id = 1",
+    ] {
+        assert_eq!(goal_sql_patterns(sample).len(), 1, "{sample}");
+    }
+    assert!(goal_sql_patterns("data::goals::goal_list,").is_empty());
 }

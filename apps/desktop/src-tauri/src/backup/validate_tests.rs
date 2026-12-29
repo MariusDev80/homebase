@@ -626,19 +626,19 @@ fn contiguous_history_beyond_the_supported_version_is_schema_too_new() {
         try_extract(&path).expect_err("refused"),
         BackupError::SchemaTooNew {
             archive: 99,
-            supported: 10
+            supported: 11
         }
     );
     // A schema that also differs from ours stays "too new" (R4).
     let dir = TempDir::new().expect("tmp");
     let path = db_archive(
         &dir,
-        10,
-        "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) VALUES (11, 'x', 1, X'00', 0); CREATE TABLE future (a)",
+        11,
+        "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) VALUES (12, 'x', 1, X'00', 0); CREATE TABLE future (a)",
     );
     assert!(matches!(
         try_extract(&path).expect_err("refused"),
-        BackupError::SchemaTooNew { archive: 11, .. }
+        BackupError::SchemaTooNew { archive: 12, .. }
     ));
 }
 
@@ -1549,5 +1549,80 @@ fn valid_app_launcher_rows_are_accepted_by_the_validation() {
     // An archive that predates the table is not checked.
     let dir = TempDir::new().expect("tmp");
     let path = db_archive(&dir, 9, "");
+    try_extract(&path).expect("accepted");
+}
+
+#[test]
+fn expected_schema_of_version_11_matches_a_real_database() {
+    let dir = TempDir::new().expect("tmp");
+    let path = dir.path().join("homebase.db");
+    make_database(&path, 11, false);
+    let expected = run(expected_schema(11)).expect("expected");
+    assert_eq!(schema_of(&path), expected);
+    let v10 = run(expected_schema(10)).expect("v10");
+    assert_ne!(expected, v10);
+    assert!(
+        expected.iter().any(|r| r.1 == "goals"),
+        "goals missing from the V11 schema"
+    );
+    assert!(
+        !v10.iter().any(|r| r.1 == "goals"),
+        "goals present in the V10 schema"
+    );
+}
+
+/// Spec goals-widget §4.4 (CA-G1-4): a row of `goals` outside the CHECKs is refused with
+/// `IntegrityFailed`, whichever CHECK it breaks (the same forged rows as `goal_list`'s tests).
+#[test]
+fn a_forged_goal_row_breaking_a_check_is_refused() {
+    let cases = crate::data::tests::support::forged_goal_cases();
+    assert!(cases.len() >= 30);
+    for (what, sql) in &cases {
+        let dir = TempDir::new().expect("tmp");
+        let path = db_archive(&dir, supported_schema_version(), sql);
+        assert_eq!(refused(&path), ArchiveProblem::IntegrityFailed, "{what}");
+    }
+}
+
+/// A row of the wrong storage type (forged by removing `STRICT` from the schema text, then
+/// restoring it): the schema is the expected one, the row is refused by step 5b.
+#[test]
+fn a_forged_goal_row_of_the_wrong_type_is_refused() {
+    let work = TempDir::new().expect("tmp");
+    let db = work.path().join("m.db");
+    make_database(&db, supported_schema_version(), true);
+    crate::data::tests::support::forge_wrong_type_goal(&db);
+    assert_eq!(
+        schema_of(&db),
+        run(expected_schema(supported_schema_version())).expect("expected")
+    );
+    let bytes = fs::read(&db).expect("read");
+    let dir = TempDir::new().expect("tmp");
+    let path = archive(dir.path(), &bytes, &[], supported_schema_version(), |_| {});
+    assert_eq!(refused(&path), ArchiveProblem::IntegrityFailed);
+}
+
+#[test]
+fn healthy_goal_rows_are_accepted_by_the_validation() {
+    use crate::data::tests::support::goal_insert_sql;
+    for sql in [
+        // The all-zero id is a well formed one.
+        goal_insert_sql(&[("id", "'00000000-0000-0000-0000-000000000000'")]),
+        goal_insert_sql(&[
+            ("tag", "NULL"),
+            ("unit", "NULL"),
+            ("due_on", "NULL"),
+            ("current_value", "32"),
+            ("completed_at", "'2026-01-02T00:00:00.000Z'"),
+            ("archived_at", "'2026-01-03T00:00:00.000Z'"),
+        ]),
+    ] {
+        let dir = TempDir::new().expect("tmp");
+        let path = db_archive(&dir, supported_schema_version(), &sql);
+        try_extract(&path).expect("accepted");
+    }
+    // An archive that predates the table is not checked.
+    let dir = TempDir::new().expect("tmp");
+    let path = db_archive(&dir, 10, "");
     try_extract(&path).expect("accepted");
 }

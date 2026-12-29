@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-goal-create"
+description = "Enables the goal_create command without any pre-configured scope."
+commands.allow = ["goal_create"]
+
+[[permission]]
+identifier = "deny-goal-create"
+description = "Denies the goal_create command without any pre-configured scope."
+commands.deny = ["goal_create"]

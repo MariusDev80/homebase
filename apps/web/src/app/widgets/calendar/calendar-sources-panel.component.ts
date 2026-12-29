@@ -12,8 +12,8 @@ import {
 import { TranslocoPipe } from '@jsverse/transloco';
 import { WidgetRegistry } from '../../core/widgets/widget-registry';
 
-/** Types that have their own wording ("Rappels", "Tâches", "Habitudes"); others use their titleKey. */
-const NAMED_SOURCES: readonly string[] = ['reminders', 'todo', 'habits'];
+/** Types that have their own wording ("Rappels", "Tâches", "Habitudes", "Objectifs"); others use their titleKey. */
+const NAMED_SOURCES: readonly string[] = ['reminders', 'todo', 'habits', 'goals'];
 
 export interface SourceToggle {
   readonly type: string;

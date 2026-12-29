@@ -1,5 +1,5 @@
 // Fails when the initial chunks (index.html scripts + modulepreload + their static imports) contain
-// the command names of the lazy content repositories (todo, note, shortcut: data/content.tokens.ts), of the RSS feed API (feed_fetch) and of the app launcher (app_launcher_*). Those
+// the command names of the lazy content repositories (todo, note, shortcut: data/content.tokens.ts), of the RSS feed API (feed_fetch) and of the app launcher (app_launcher_*) and of the goals (goal_*). Those
 // repositories must only be reachable through dynamic imports (lazy widgets / calendar sources).
 // It also fails when `plugin:sql` appears in ANY file of the dist: the front has no SQL plugin access.
 // Usage: node scripts/check-initial-bundle.mjs [distDir]
@@ -24,6 +24,12 @@ const FORBIDDEN = [
   'app_launcher_reconfirm',
   'app_launcher_rename',
   'app_launcher_delete',
+  'goal_list',
+  'goal_create',
+  'goal_update',
+  'goal_add_progress',
+  'goal_set_archived',
+  'goal_delete',
 ];
 // Must appear in no .js file of the dist at all (no relevance guard: absence is the goal).
 const FORBIDDEN_EVERYWHERE = ['plugin:sql'];

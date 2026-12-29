@@ -22,7 +22,7 @@ export interface CalendarLabelDisplay {
 
 export type CalendarTranslate = (key: string, params?: Record<string, unknown>) => string;
 
-const KNOWN_SOURCES: readonly string[] = ['reminders', 'todo', 'habits'];
+const KNOWN_SOURCES: readonly string[] = ['reminders', 'todo', 'habits', 'goals'];
 
 /** Translated name of the source of an event (known types), else the title of its widget. */
 export function sourceLabel(

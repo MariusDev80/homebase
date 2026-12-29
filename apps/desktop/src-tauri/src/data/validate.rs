@@ -349,3 +349,29 @@ pub fn due_limit(limit: u32) -> Result<(), DataError> {
         Err(DataError::invalid("limit"))
     }
 }
+
+/// Code points, like the `CHECK` of V11 (spec goals-widget GT2).
+pub const MAX_GOAL_TITLE_CHARS: usize = 200;
+pub const MAX_GOAL_TAG_CHARS: usize = 32;
+pub const MAX_GOAL_UNIT_CHARS: usize = 24;
+/// Largest `currentValue` and `targetValue` of a goal, and largest `delta` of a progress step.
+pub const MAX_GOAL_VALUE: i64 = 1_000_000_000_000;
+
+/// Control characters (C0, DEL, C1) and invisible format characters that can spoof the text
+/// direction or hide content: U+200B..U+200F, U+202A..U+202E, U+2066..U+2069, U+FEFF. The same
+/// set as the one of `schedule::text`, which it delegates to.
+pub fn has_hidden_char(s: &str) -> bool {
+    crate::schedule::text::has_control(s)
+}
+
+/// Text of 1..=`max` code points after [`hb_trim`], with no [`has_hidden_char`] character (the
+/// edges are trimmed first, so a leading or trailing U+FEFF or `\n` is dropped, not refused).
+/// Returns the trimmed text.
+pub fn plain_text<'a>(raw: &'a str, max: usize, field: &str) -> Result<&'a str, DataError> {
+    let trimmed = hb_trim(raw);
+    if (1..=max).contains(&trimmed.chars().count()) && !has_hidden_char(trimmed) {
+        Ok(trimmed)
+    } else {
+        Err(DataError::invalid(field))
+    }
+}

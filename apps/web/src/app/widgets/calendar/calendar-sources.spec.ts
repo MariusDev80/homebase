@@ -2,7 +2,7 @@ import type { CalendarRange } from '../../core/calendar';
 import { mountCalendar } from './testing/calendar-harness';
 import type { CalendarResult } from './testing/calendar-harness';
 
-const SOURCES = ['reminders', 'todo', 'habits'] as const;
+const SOURCES = ['reminders', 'todo', 'habits', 'goals'] as const;
 const base = { view: 'agenda', agendaDays: 7, hiddenSources: [] as string[] } as const;
 const empty: CalendarResult = {
   events: [],
@@ -99,7 +99,7 @@ describe('CalendarComponent sources filter (CA-CO4-3)', () => {
 
   it('shows allHidden instead of the empty state when everything is hidden', async () => {
     const { el, settle } = await mountCalendar({
-      config: { ...base, hiddenSources: ['reminders', 'todo'] },
+      config: { ...base, hiddenSources: ['reminders', 'todo', 'goals'] },
       sourceTypes: SOURCES,
       events: [],
     });
@@ -182,7 +182,7 @@ describe('CalendarSourcesPanelComponent (CA-CO4-4)', () => {
     button(el).click();
     await settle();
     const names = SOURCES.map((type) => toggle(el, type).closest('label')!.textContent!.trim());
-    expect(names).toEqual(['Rappels', 'Tâches', 'Habitudes']);
+    expect(names).toEqual(['Rappels', 'Tâches', 'Habitudes', 'Objectifs']);
     expect(SOURCES.every((type) => toggle(el, type).checked)).toBe(true);
   });
 
