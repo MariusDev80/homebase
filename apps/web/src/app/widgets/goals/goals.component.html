@@ -1,0 +1,328 @@
+<p role="status" class="sr-only" data-testid="goals-status">{{ announcement() }}</p>
+@switch (pane()) {
+  @case ('detail') {
+    <app-goal-detail
+      [goal]="editing()"
+      [initialTag]="config().tag"
+      (closed)="closeDetail($event)"
+    />
+  }
+  @case ('display') {
+    <app-goals-display-panel [tags]="tags()" (closed)="closeDisplay()" />
+  }
+  @default {
+    <div class="@container flex min-h-0 flex-1 flex-col gap-2" data-testid="goals-main">
+      @if (actionError(); as key) {
+        <p role="alert" class="flash flash-danger" data-testid="goals-action-error">
+          <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
+          {{ key | transloco }}
+        </p>
+      }
+
+      @switch (view()) {
+        @case ('loading') {
+          <p role="status" class="m-0 text-fg-muted" data-testid="goals-loading">
+            {{ 'widgets.goals.loading' | transloco }}
+          </p>
+        }
+        @case ('unavailable') {
+          <p role="alert" class="flash flash-danger" data-testid="goals-unavailable">
+            <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
+            {{ 'common.desktopOnly' | transloco }}
+          </p>
+        }
+        @case ('error') {
+          <div class="flex flex-col items-start gap-2" data-testid="goals-load-error">
+            <p role="alert" class="flash flash-danger m-0">
+              <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
+              {{ 'widgets.goals.loadError' | transloco }}
+            </p>
+            <button
+              type="button"
+              class="btn btn-compact"
+              data-testid="goals-retry"
+              (click)="retry()"
+            >
+              {{ 'widgets.goals.retry' | transloco }}
+            </button>
+          </div>
+        }
+        @case ('empty') {
+          <div class="empty-state" data-testid="goals-empty">
+            <i class="pi pi-bullseye" aria-hidden="true"></i>
+            <p class="m-0">{{ 'widgets.goals.empty' | transloco }}</p>
+            <button
+              type="button"
+              class="btn btn-primary"
+              data-testid="goals-create"
+              data-focus-key="new"
+              (click)="openNew()"
+            >
+              <i class="pi pi-plus" aria-hidden="true"></i>
+              {{ 'widgets.goals.create' | transloco }}
+            </button>
+          </div>
+        }
+        @default {
+          <div class="flex items-center gap-2 text-xs text-fg-muted" data-testid="goals-bar">
+            <span class="min-w-0 flex-1 truncate" data-testid="goals-summary">
+              {{ summary() }}
+              @if (config().tag; as tag) {
+                <span class="whitespace-nowrap" data-testid="goals-filter">
+                  <i class="pi pi-tag" aria-hidden="true"></i>
+                  <bdi>{{ tag }}</bdi>
+                </span>
+              }
+            </span>
+            <button
+              type="button"
+              class="btn btn-invisible btn-icon btn-compact"
+              data-testid="goals-display"
+              data-focus-key="display"
+              [attr.aria-label]="'widgets.goals.display.open' | transloco"
+              [attr.aria-expanded]="pane() === 'display'"
+              (click)="openDisplay('display')"
+            >
+              <i class="pi pi-sliders-h" aria-hidden="true"></i>
+            </button>
+          </div>
+
+          @switch (view()) {
+            @case ('filtered-empty') {
+              <div class="empty-state" data-testid="goals-filtered-empty">
+                <p class="m-0">
+                  {{ 'widgets.goals.emptyTag' | transloco: { tag: isolate(config().tag ?? '') } }}
+                </p>
+                <button
+                  type="button"
+                  class="btn btn-compact"
+                  data-testid="goals-show-display"
+                  data-focus-key="showDisplay"
+                  (click)="openDisplay('showDisplay')"
+                >
+                  {{ 'widgets.goals.showDisplay' | transloco }}
+                </button>
+              </div>
+            }
+            @case ('all-done-hidden') {
+              <div class="empty-state" data-testid="goals-all-done-hidden">
+                <p class="m-0">{{ 'widgets.goals.allDoneHidden' | transloco }}</p>
+                <button
+                  type="button"
+                  class="btn btn-compact"
+                  data-testid="goals-show-display"
+                  data-focus-key="showDisplay"
+                  (click)="openDisplay('showDisplay')"
+                >
+                  {{ 'widgets.goals.showDisplay' | transloco }}
+                </button>
+              </div>
+            }
+            @default {
+              <ul
+                class="m-0 min-h-0 flex-1 list-none overflow-y-auto p-0"
+                data-testid="goals-list"
+                [attr.aria-label]="'widgets.goals.listLabel' | transloco"
+              >
+                @for (row of rows(); track row.goal.id) {
+                  <li class="box-row flex flex-col gap-1" data-testid="goals-row">
+                    <div class="flex items-center gap-2">
+                      <p
+                        class="m-0 min-w-0 flex-1 truncate font-semibold"
+                        data-testid="goals-row-title"
+                        [id]="row.titleId"
+                        [attr.title]="row.isolatedTitle"
+                      >
+                        <bdi>{{ row.goal.title }}</bdi>
+                      </p>
+                      @if (row.goal.tag !== null && config().tag === null) {
+                        <span
+                          class="flex-none rounded-pill border border-default px-2 text-xs text-fg-muted @max-[20rem]:hidden"
+                          data-testid="goals-row-tag"
+                          ><bdi>{{ row.goal.tag }}</bdi></span
+                        >
+                      }
+                      <button
+                        type="button"
+                        class="btn btn-invisible btn-icon btn-compact @max-[20rem]:hidden"
+                        data-testid="goals-decrement"
+                        [attr.data-focus-key]="'dec-' + row.goal.id"
+                        [attr.aria-label]="
+                          'widgets.goals.decrement' | transloco: { title: row.isolatedTitle }
+                        "
+                        [disabled]="row.atMin || isPending(row.goal.id)"
+                        (click)="step(row, -1)"
+                      >
+                        <i class="pi pi-minus" aria-hidden="true"></i>
+                      </button>
+                      <button
+                        type="button"
+                        class="btn btn-invisible btn-icon btn-compact"
+                        data-testid="goals-increment"
+                        [attr.data-focus-key]="'inc-' + row.goal.id"
+                        [attr.aria-label]="
+                          'widgets.goals.increment' | transloco: { title: row.isolatedTitle }
+                        "
+                        [disabled]="row.atMax || isPending(row.goal.id)"
+                        (click)="step(row, 1)"
+                      >
+                        <i class="pi pi-plus" aria-hidden="true"></i>
+                      </button>
+                      <button
+                        type="button"
+                        class="btn btn-invisible btn-icon btn-compact"
+                        data-testid="goals-detail"
+                        [attr.data-focus-key]="'detail-' + row.goal.id"
+                        [attr.aria-label]="
+                          'widgets.goals.details' | transloco: { title: row.isolatedTitle }
+                        "
+                        (click)="openGoal(row.goal)"
+                      >
+                        <i class="pi pi-info-circle" aria-hidden="true"></i>
+                      </button>
+                    </div>
+                    <div
+                      role="progressbar"
+                      class="h-1.5 overflow-hidden rounded-pill border border-muted bg-canvas-inset"
+                      data-testid="goals-bar-progress"
+                      aria-valuemin="0"
+                      [attr.aria-valuemax]="row.goal.targetValue"
+                      [attr.aria-valuenow]="row.valueNow"
+                      [attr.aria-valuetext]="row.valueText"
+                      [attr.aria-labelledby]="row.titleId"
+                    >
+                      <div
+                        class="h-full rounded-pill"
+                        [class.bg-accent-emphasis]="!row.done"
+                        [class.bg-success-emphasis]="row.done"
+                        [style.width.%]="row.percent"
+                      ></div>
+                    </div>
+                    <p
+                      class="m-0 flex flex-wrap items-center gap-x-2 text-xs tabular-nums text-fg-muted"
+                    >
+                      <span class="@max-[11rem]:hidden" data-testid="goals-row-progress">{{
+                        row.progress
+                      }}</span>
+                      <span class="hidden @max-[11rem]:inline" data-testid="goals-row-percent">{{
+                        'widgets.goals.percent' | transloco: { percent: row.percent }
+                      }}</span>
+                      @if (row.status; as status) {
+                        <span
+                          class="@max-[11rem]:hidden"
+                          [class]="status.tone"
+                          data-testid="goals-row-status"
+                        >
+                          @if (status.icon; as icon) {
+                            <i [class]="icon" aria-hidden="true"></i>
+                          }
+                          {{ status.text }}
+                        </span>
+                      }
+                    </p>
+                  </li>
+                }
+              </ul>
+            }
+          }
+
+          <div>
+            <button
+              type="button"
+              class="btn btn-compact"
+              data-testid="goals-new"
+              data-focus-key="new"
+              (click)="openNew()"
+            >
+              <i class="pi pi-plus" aria-hidden="true"></i>
+              {{ 'widgets.goals.new' | transloco }}
+            </button>
+          </div>
+        }
+      }
+
+      @if (archived().length > 0 && view() !== 'unavailable') {
+        <section class="flex flex-col" data-testid="goals-archived">
+          <h4 class="m-0 text-xs font-semibold">
+            <button
+              type="button"
+              class="btn btn-invisible btn-compact"
+              data-testid="goals-archived-toggle"
+              [attr.aria-expanded]="archivedOpen()"
+              [attr.aria-controls]="archivedId"
+              (click)="toggleArchived()"
+            >
+              <i
+                class="pi"
+                aria-hidden="true"
+                [class.pi-chevron-down]="archivedOpen()"
+                [class.pi-chevron-right]="!archivedOpen()"
+              ></i>
+              {{ 'widgets.goals.archivedSection' | transloco: { count: archived().length } }}
+            </button>
+          </h4>
+          <ul class="m-0 list-none p-0" [id]="archivedId" [hidden]="!archivedOpen()">
+            @for (goal of archived(); track goal.id) {
+              <li
+                class="box-row flex flex-wrap items-center gap-2 text-fg-muted"
+                data-testid="goals-archived-item"
+              >
+                <p class="m-0 min-w-0 flex-1 truncate" data-testid="goals-archived-title">
+                  <bdi>{{ goal.title }}</bdi>
+                </p>
+                @if (confirmingDelete() === goal.id) {
+                  <span class="flex flex-wrap items-center gap-2" role="group">
+                    <span>{{
+                      'widgets.goals.confirmDelete' | transloco: { title: isolate(goal.title) }
+                    }}</span>
+                    <button
+                      type="button"
+                      class="btn btn-danger btn-compact"
+                      data-testid="goals-delete-confirm"
+                      [disabled]="busy()"
+                      (click)="remove(goal)"
+                    >
+                      {{ 'widgets.goals.confirmDeleteYes' | transloco }}
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-compact"
+                      data-testid="goals-delete-cancel"
+                      (click)="cancelDelete()"
+                    >
+                      {{ 'widgets.goals.cancel' | transloco }}
+                    </button>
+                  </span>
+                } @else {
+                  <button
+                    type="button"
+                    class="btn btn-compact"
+                    data-testid="goals-restore"
+                    [disabled]="busy()"
+                    [attr.aria-label]="
+                      'widgets.goals.restoreOf' | transloco: { title: isolate(goal.title) }
+                    "
+                    (click)="restore(goal)"
+                  >
+                    {{ 'widgets.goals.restore' | transloco }}
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-danger btn-compact"
+                    data-testid="goals-delete"
+                    [attr.aria-label]="
+                      'widgets.goals.deleteOf' | transloco: { title: isolate(goal.title) }
+                    "
+                    (click)="askDelete(goal.id)"
+                  >
+                    {{ 'widgets.goals.delete' | transloco }}
+                  </button>
+                }
+              </li>
+            }
+          </ul>
+        </section>
+      }
+    </div>
+  }
+}

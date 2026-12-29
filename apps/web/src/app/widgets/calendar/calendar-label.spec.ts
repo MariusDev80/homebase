@@ -137,3 +137,18 @@ describe('habit names (CA-CO3-6)', () => {
     );
   });
 });
+
+describe('goal names (spec goals-widget CA-G3-5)', () => {
+  it('names a goal due date as "Objectif"', async () => {
+    const name = await names();
+    const event: CalendarEvent = {
+      ...occurrenceFixture('F14'),
+      id: 'goals:g1:',
+      sourceType: 'goals',
+      title: 'Level 30',
+      tone: 'attention',
+      status: undefined,
+    };
+    expect(name(event)).toBe('Objectif : Level 30, vendredi 20 novembre 2026, toute la journée');
+  });
+});

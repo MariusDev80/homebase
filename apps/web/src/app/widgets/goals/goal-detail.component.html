@@ -1,0 +1,289 @@
+<div
+  role="group"
+  class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto"
+  data-testid="goal-form"
+  [attr.aria-label]="
+    (isNew() ? 'widgets.goals.form.titleNew' : 'widgets.goals.form.titleEdit') | transloco
+  "
+  (keydown.escape)="cancel()"
+>
+  <div class="flex items-center gap-2">
+    <button
+      type="button"
+      class="btn btn-invisible btn-compact"
+      data-testid="goal-back"
+      (click)="cancel()"
+    >
+      <i class="pi pi-arrow-left" aria-hidden="true"></i>
+      {{ 'widgets.goals.form.back' | transloco }}
+    </button>
+  </div>
+  <h3 class="m-0 text-base font-semibold">
+    {{ (isNew() ? 'widgets.goals.form.titleNew' : 'widgets.goals.form.titleEdit') | transloco }}
+  </h3>
+
+  @if (formError(); as key) {
+    <p role="alert" class="flash flash-danger" data-testid="goal-form-error">
+      <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
+      {{ key | transloco }}
+    </p>
+  }
+
+  <div class="flex flex-col gap-1">
+    <label class="text-xs font-semibold" [for]="id('title')">{{
+      'widgets.goals.form.title' | transloco
+    }}</label>
+    <input
+      type="text"
+      class="field w-full"
+      autocomplete="off"
+      data-field="title"
+      data-testid="goal-title"
+      [id]="id('title')"
+      [attr.maxlength]="titleMax"
+      [attr.aria-invalid]="errors().title ? 'true' : null"
+      [attr.aria-describedby]="errors().title ? id('title-error') : null"
+      [value]="state().title"
+      (input)="onTitle($event)"
+    />
+    @if (errors().title; as key) {
+      <p class="field-error" data-testid="goal-error-title" [id]="id('title-error')">
+        {{ key | transloco }}
+      </p>
+    }
+  </div>
+
+  <div class="flex flex-col gap-1">
+    <label class="text-xs font-semibold" [for]="id('tag')">{{
+      'widgets.goals.form.tag' | transloco
+    }}</label>
+    <input
+      type="text"
+      class="field w-full"
+      autocomplete="off"
+      data-field="tag"
+      data-testid="goal-tag"
+      [id]="id('tag')"
+      [attr.list]="id('tags')"
+      [attr.maxlength]="tagMax"
+      [attr.aria-invalid]="errors().tag ? 'true' : null"
+      [attr.aria-describedby]="errors().tag ? id('tag-error') : null"
+      [value]="state().tag"
+      (input)="onTag($event)"
+    />
+    <datalist [id]="id('tags')" data-testid="goal-tag-options">
+      @for (tag of suggestions(); track tag) {
+        <option [value]="tag"></option>
+      }
+    </datalist>
+    @if (errors().tag; as key) {
+      <p class="field-error" data-testid="goal-error-tag" [id]="id('tag-error')">
+        {{ key | transloco }}
+      </p>
+    }
+  </div>
+
+  <div class="flex flex-wrap items-start gap-3">
+    <div class="flex min-w-0 flex-1 flex-col gap-1">
+      <label class="text-xs font-semibold" [for]="id('current')">{{
+        'widgets.goals.form.current' | transloco
+      }}</label>
+      <div class="flex items-center gap-2">
+        <input
+          type="text"
+          inputmode="numeric"
+          class="field min-w-0 flex-1"
+          autocomplete="off"
+          data-field="current"
+          data-testid="goal-current"
+          [id]="id('current')"
+          [attr.aria-invalid]="errors().current ? 'true' : null"
+          [attr.aria-describedby]="errors().current ? id('current-error') : null"
+          [value]="state().current"
+          (input)="onCurrent($event)"
+        />
+        <button
+          type="button"
+          class="btn btn-compact"
+          data-testid="goal-reached"
+          (click)="reached()"
+        >
+          {{ 'widgets.goals.form.reached' | transloco }}
+        </button>
+      </div>
+      @if (errors().current; as key) {
+        <p class="field-error" data-testid="goal-error-current" [id]="id('current-error')">
+          {{ key | transloco }}
+        </p>
+      }
+    </div>
+    <div class="flex min-w-0 flex-1 flex-col gap-1">
+      <label class="text-xs font-semibold" [for]="id('target')">{{
+        'widgets.goals.form.target' | transloco
+      }}</label>
+      <input
+        type="text"
+        inputmode="numeric"
+        class="field w-full"
+        autocomplete="off"
+        data-field="target"
+        data-testid="goal-target"
+        [id]="id('target')"
+        [attr.aria-invalid]="errors().target ? 'true' : null"
+        [attr.aria-describedby]="errors().target ? id('target-error') : null"
+        [value]="state().target"
+        (input)="onTarget($event)"
+      />
+      @if (errors().target; as key) {
+        <p class="field-error" data-testid="goal-error-target" [id]="id('target-error')">
+          {{ key | transloco }}
+        </p>
+      }
+    </div>
+  </div>
+
+  <div class="flex flex-col gap-1">
+    <label class="text-xs font-semibold" [for]="id('unit')">{{
+      'widgets.goals.form.unit' | transloco
+    }}</label>
+    <input
+      type="text"
+      class="field w-full"
+      autocomplete="off"
+      data-field="unit"
+      data-testid="goal-unit"
+      [id]="id('unit')"
+      [attr.maxlength]="unitMax"
+      [attr.placeholder]="'widgets.goals.form.unitExample' | transloco"
+      [attr.aria-invalid]="errors().unit ? 'true' : null"
+      [attr.aria-describedby]="errors().unit ? id('unit-error') : null"
+      [value]="state().unit"
+      (input)="onUnit($event)"
+    />
+    @if (errors().unit; as key) {
+      <p class="field-error" data-testid="goal-error-unit" [id]="id('unit-error')">
+        {{ key | transloco }}
+      </p>
+    }
+  </div>
+
+  <div class="flex flex-col gap-1">
+    <label class="text-xs font-semibold" [for]="id('due')">{{
+      'widgets.goals.form.due' | transloco
+    }}</label>
+    <input
+      type="date"
+      class="field"
+      data-field="dueOn"
+      data-testid="goal-due"
+      [id]="id('due')"
+      [attr.min]="dueMin"
+      [attr.max]="dueMax"
+      [attr.aria-invalid]="errors().dueOn ? 'true' : null"
+      [attr.aria-describedby]="errors().dueOn ? id('due-error') : null"
+      [value]="state().dueOn"
+      (input)="onDue($event)"
+    />
+    <div class="flex flex-wrap gap-2">
+      <button
+        type="button"
+        class="btn btn-compact"
+        data-testid="goal-due-week"
+        (click)="setDue('week')"
+      >
+        {{ 'widgets.goals.form.inWeek' | transloco }}
+      </button>
+      <button
+        type="button"
+        class="btn btn-compact"
+        data-testid="goal-due-month"
+        (click)="setDue('month')"
+      >
+        {{ 'widgets.goals.form.inMonth' | transloco }}
+      </button>
+      <button
+        type="button"
+        class="btn btn-compact"
+        data-testid="goal-due-quarter"
+        (click)="setDue('quarter')"
+      >
+        {{ 'widgets.goals.form.inThreeMonths' | transloco }}
+      </button>
+      <button
+        type="button"
+        class="btn btn-compact"
+        data-testid="goal-due-none"
+        (click)="setDue(null)"
+      >
+        {{ 'widgets.goals.form.noDue' | transloco }}
+      </button>
+    </div>
+    @if (errors().dueOn; as key) {
+      <p class="field-error" data-testid="goal-error-dueOn" [id]="id('due-error')">
+        {{ key | transloco }}
+      </p>
+    }
+  </div>
+
+  <div class="flex flex-wrap items-center gap-2">
+    <button
+      type="button"
+      class="btn btn-primary"
+      data-testid="goal-save"
+      [disabled]="busy()"
+      (click)="save()"
+    >
+      {{ 'widgets.goals.form.save' | transloco }}
+    </button>
+    <button type="button" class="btn" data-testid="goal-cancel" (click)="cancel()">
+      {{ 'widgets.goals.form.cancel' | transloco }}
+    </button>
+    @if (goal(); as existing) {
+      <button
+        type="button"
+        class="btn"
+        data-testid="goal-archive"
+        [disabled]="busy()"
+        (click)="toggleArchived()"
+      >
+        {{
+          (existing.archivedAt === null
+            ? 'widgets.goals.form.archive'
+            : 'widgets.goals.form.restore'
+          ) | transloco
+        }}
+      </button>
+      @if (confirmingDelete()) {
+        <span class="flex flex-wrap items-center gap-2" role="group" data-testid="goal-delete-ask">
+          <span>{{ 'widgets.goals.confirmDelete' | transloco: { title: isolatedTitle() } }}</span>
+          <button
+            type="button"
+            class="btn btn-danger btn-compact"
+            data-testid="goal-delete-confirm"
+            [disabled]="busy()"
+            (click)="remove()"
+          >
+            {{ 'widgets.goals.confirmDeleteYes' | transloco }}
+          </button>
+          <button
+            type="button"
+            class="btn btn-compact"
+            data-testid="goal-delete-cancel"
+            (click)="cancelDelete()"
+          >
+            {{ 'widgets.goals.cancel' | transloco }}
+          </button>
+        </span>
+      } @else {
+        <button
+          type="button"
+          class="btn btn-danger"
+          data-testid="goal-delete"
+          (click)="askDelete()"
+        >
+          {{ 'widgets.goals.delete' | transloco }}
+        </button>
+      }
+    }
+  </div>
+</div>

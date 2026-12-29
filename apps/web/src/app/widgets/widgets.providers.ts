@@ -2,6 +2,7 @@ import type { Provider } from '@angular/core';
 import { provideWidget } from '../core/widgets';
 import { appsWidget } from './apps/apps.definition';
 import { calendarWidget } from './calendar/calendar.definition';
+import { goalsWidget } from './goals/goals.definition';
 import { habitsWidget } from './habits/habits.definition';
 import { helloWidget } from './hello/hello.definition';
 import { notesWidget } from './notes/notes.definition';
@@ -20,6 +21,7 @@ export function provideAllWidgets(): Provider[] {
   return [
     provideWidget(appsWidget),
     provideWidget(calendarWidget),
+    provideWidget(goalsWidget),
     provideWidget(habitsWidget),
     provideWidget(helloWidget),
     provideWidget(notesWidget),
