@@ -12,6 +12,7 @@ import { ActivatedRoute } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { BackupSettingsComponent } from './backup-settings.component';
 import { ConfigTransferSettingsComponent } from './config-transfer-settings.component';
+import { AppLauncherSettingsComponent } from './app-launcher-settings.component';
 import { NetAccessSettingsComponent } from './net-access-settings.component';
 import { SPIKE_TOOLS_ENABLED, SystemService } from '../../core/system';
 import { THEME_MODES, ThemeService } from '../../core/theme';
@@ -26,6 +27,7 @@ const TEST_NOTIFICATION_DELAY_SECS = 10;
     BackupSettingsComponent,
     ConfigTransferSettingsComponent,
     NetAccessSettingsComponent,
+    AppLauncherSettingsComponent,
   ],
   template: `
     <div class="max-w-3xl">
@@ -102,6 +104,7 @@ const TEST_NOTIFICATION_DELAY_SECS = 10;
       <app-backup-settings />
       <app-config-transfer-settings />
       <app-net-access-settings />
+      <app-launcher-settings />
       <section class="box mt-4" aria-labelledby="system-heading">
         <header class="box-header">
           <i class="pi pi-desktop" aria-hidden="true"></i>
