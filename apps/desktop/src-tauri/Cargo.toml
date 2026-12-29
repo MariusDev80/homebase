@@ -22,7 +22,7 @@ base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 feed-rs = "=3.0.0"
 getrandom = "0.3"
-hmac = "0.12"
+hmac = "0.13"
 ico = "0.6"
 idna = { version = "1.1.0", default-features = false, features = ["alloc", "compiled_data"] }
 jiff = "0.2"
