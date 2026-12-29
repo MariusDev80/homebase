@@ -1,7 +1,6 @@
-//! Goal commands (spec goals-widget §4). The only module, with step 5b of the restoration
-//! (`backup/validate.rs`), that touches the `goals` table of V11. Every text, number and date is
-//! bounded and checked by Rust before the disk (the `CHECK`s of V11 are the safety net). Lengths
-//! count code points (GT2).
+//! Goal commands (spec goals-widget §4). The only module that touches the `goals` table of V11.
+//! Every text, number and date is bounded and checked by Rust before the disk (the `CHECK`s of V11
+//! are the safety net). Lengths count code points (GT2).
 
 use super::error::DataError;
 use super::{validate, DataCtx, MAX_GOALS};
@@ -38,8 +37,8 @@ macro_rules! instant_check {
 
 /// Conjunction of the expressions of every `CHECK` of `migrations/V11__goals.sql` (copied as is,
 /// to keep identical to it: the tests of `goals_tests` and `backup/validate_tests` forge one
-/// row per `CHECK`) and of the storage types. The only source of truth for `goal_list` and for
-/// step 5b of the restoration. Always used between parentheses; its negation is
+/// row per `CHECK`) and of the storage types. The source of truth for `goal_list` (the
+/// restoration checks the rows generically). Always used between parentheses; its negation is
 /// `NOT COALESCE((GOAL_SANE_SQL), 0)` (a `NULL` expression counts as false).
 macro_rules! goal_sane {
     () => {

@@ -850,7 +850,6 @@ fn app_launcher_sql_stays_in_apps_module() {
         let path = file.to_string_lossy().replace('\\', "/");
         if path.ends_with("capability_tests.rs")
             || path.contains("/src/apps/")
-            || path.ends_with("/src/backup/validate.rs")
             || path.ends_with("_tests.rs")
         {
             continue;
@@ -1044,8 +1043,8 @@ fn goal_sql_patterns(text: &str) -> Vec<&'static str> {
     .collect()
 }
 
-/// Spec goals-widget §4.3: the SQL on the `goals` table lives in `src/data/goals.rs` (and
-/// step 5b of `backup/validate.rs`) only. The module is also named `goals`
+/// Spec goals-widget §4.3: the SQL on the `goals` table lives in `src/data/goals.rs` only.
+/// The module is also named `goals`
 /// (`data::goals::goal_list`): the guard targets the SQL, not the word.
 #[test]
 fn goal_sql_stays_in_data_goals() {
@@ -1060,7 +1059,6 @@ fn goal_sql_stays_in_data_goals() {
         if path.ends_with("capability_tests.rs")
             || path.ends_with("_tests.rs")
             || path.contains("/tests/")
-            || path.ends_with("/src/backup/validate.rs")
         {
             continue;
         }

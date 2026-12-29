@@ -8,6 +8,7 @@ use super::create::blocking;
 use super::error::{ArchiveProblem, BackupError};
 use super::fsutil::{image_signature_matches, remove_with_retry, write_json_atomic};
 use super::manifest::{Manifest, DB_ENTRY, IMAGES_PREFIX, MANIFEST_ENTRY};
+use super::rows::{check_constraints_on_copy, check_text_row_sizes, trusted_text_columns};
 use super::sqlite::supported_schema_version;
 use sha2::{Digest, Sha256, Sha384};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteRow};
@@ -260,14 +261,14 @@ pub async fn expected_schema(version: i64) -> Result<Vec<SchemaRow>, BackupError
     Ok(rows)
 }
 
-/// Primary result code 11 (SQLITE_CORRUPT) or 26 (SQLITE_NOTADB), extended codes included,
-/// while reading means a damaged file.
-fn corruption(e: BackupError) -> BackupError {
+/// Primary result code 11 (SQLITE_CORRUPT), 18 (SQLITE_TOOBIG: a forged value) or 26
+/// (SQLITE_NOTADB), extended codes included, while reading means a damaged file.
+pub(super) fn corruption(e: BackupError) -> BackupError {
     match &e {
         BackupError::Database { code }
             if code
                 .parse::<i64>()
-                .is_ok_and(|c| matches!(c & 0xFF, 11 | 26)) =>
+                .is_ok_and(|c| matches!(c & 0xFF, 11 | 18 | 26)) =>
         {
             invalid(ArchiveProblem::IntegrityFailed)
         }
@@ -288,12 +289,16 @@ pub async fn inspect_restored_database(db: &Path, manifest: &Manifest) -> Result
     let mut conn = SqliteConnection::connect_with(&options)
         .await
         .map_err(|_| invalid(ArchiveProblem::NotSqlite))?;
-    let result = inspect(&mut conn, manifest).await;
+    let result = inspect(&mut conn, db, manifest).await;
     let _ = conn.close().await;
     result
 }
 
-async fn inspect(conn: &mut SqliteConnection, manifest: &Manifest) -> Result<i64, BackupError> {
+async fn inspect(
+    conn: &mut SqliteConnection,
+    db: &Path,
+    manifest: &Manifest,
+) -> Result<i64, BackupError> {
     // 1. integrity
     let rows = sqlx::query("PRAGMA integrity_check")
         .fetch_all(&mut *conn)
@@ -412,6 +417,25 @@ async fn inspect(conn: &mut SqliteConnection, manifest: &Manifest) -> Result<i64
         return Err(unexpected());
     }
 
+    // 4b. the encoding: a UTF-16 database passes the schema comparison (it is read converted).
+    let encoding: String = sqlx::query_scalar("PRAGMA encoding")
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(|e| corruption(e.into()))?;
+    if encoding != "UTF-8" {
+        return Err(unexpected());
+    }
+
+    // 4c. no row of more than `MAX_ROW_TEXT_BYTES` of text, measured without loading it and
+    // before any constraint is evaluated on it.
+    let text_tables = trusted_text_columns(version).await?;
+    if check_text_row_sizes(&mut *conn, &text_tables)
+        .await?
+        .is_some()
+    {
+        return Err(invalid(ArchiveProblem::IntegrityFailed));
+    }
+
     // 5. foreign keys
     let violations = sqlx::query("PRAGMA foreign_key_check")
         .fetch_all(&mut *conn)
@@ -421,58 +445,8 @@ async fn inspect(conn: &mut SqliteConnection, manifest: &Manifest) -> Result<i64
         return Err(invalid(ArchiveProblem::ForeignKeyViolation));
     }
 
-    // 5b. `integrity_check` does not report a CHECK violation on this read-only connection
-    // (spec app-launchers §16.7): the rows of `app_launchers` are checked explicitly. The
-    // conditions below are the CHECKs of `migrations/V10__app_launchers.sql`, to keep in sync
-    // with it. The table exists from schema version 10 only (the schema was verified above).
-    if version >= 10 {
-        const INSTANT: &str = "'[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]Z'";
-        let sql = format!(
-            "SELECT count(*) FROM app_launchers WHERE NOT (
-               typeof(id) = 'text' AND length(id) = 36 AND id NOT GLOB '*[^0-9a-f-]*'
-                 AND instr(id, char(0)) = 0
-               AND typeof(label) = 'text' AND length(trim(label)) >= 1 AND length(label) <= 80
-                 AND length(CAST(label AS BLOB)) <= 320 AND instr(label, char(0)) = 0
-               AND typeof(path) = 'text' AND length(path) BETWEEN 8 AND 1024
-                 AND length(CAST(path AS BLOB)) <= 4096 AND path GLOB '[A-Za-z]:\\*'
-                 AND lower(substr(path, -4)) = '.exe' AND instr(path, char(0)) = 0
-                 AND instr(substr(path, 3), ':') = 0 AND instr(path, '/') = 0
-               AND typeof(file_size) = 'integer' AND file_size >= 1
-               AND typeof(file_write_time) = 'integer' AND file_write_time >= 0
-               AND (icon_png IS NULL OR (typeof(icon_png) = 'blob'
-                 AND length(icon_png) BETWEEN 57 AND 16384
-                 AND substr(icon_png, 1, 8) = X'89504E470D0A1A0A'))
-               AND typeof(consent_mac) = 'text' AND length(consent_mac) = 64
-                 AND consent_mac NOT GLOB '*[^0-9a-f]*'
-               AND typeof(consented_at) = 'text' AND consented_at GLOB {INSTANT}
-                 AND instr(consented_at, char(0)) = 0
-               AND typeof(created_at) = 'text' AND created_at GLOB {INSTANT}
-                 AND instr(created_at, char(0)) = 0
-               AND typeof(updated_at) = 'text' AND updated_at GLOB {INSTANT}
-                 AND instr(updated_at, char(0)) = 0)"
-        );
-        let bad: i64 = sqlx::query_scalar(&sql)
-            .fetch_one(&mut *conn)
-            .await
-            .map_err(|e| corruption(e.into()))?;
-        if bad > 0 {
-            return Err(invalid(ArchiveProblem::IntegrityFailed));
-        }
-    }
-
-    // The same for `goals` (spec goals-widget §4.4, from schema version 11): the condition is
-    // `COUNT_INVALID_SQL`, built from `GOAL_SANE_SQL` in `data/goals.rs`, kept identical to the CHECKs of V11 (and
-    // the storage types, which `STRICT` guarantees only for rows written under it) by the tests
-    // that forge one row per CHECK. `COALESCE`: a `NULL` condition counts as a violation.
-    if version >= 11 {
-        let bad: i64 = sqlx::query_scalar(crate::data::goals::COUNT_INVALID_SQL)
-            .fetch_one(&mut *conn)
-            .await
-            .map_err(|e| corruption(e.into()))?;
-        if bad > 0 {
-            return Err(invalid(ArchiveProblem::IntegrityFailed));
-        }
-    }
+    // 5b. CHECKs of every table, by SQLite itself, on a private copy (spec backup-restore-checks).
+    check_constraints_on_copy(db).await?;
 
     // 6. manifest
     if manifest.schema_version != version {
