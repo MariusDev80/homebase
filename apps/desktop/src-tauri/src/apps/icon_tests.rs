@@ -1067,6 +1067,16 @@ fn a_reduced_palette_is_refused_by_the_dimension_check() {
 #[test]
 fn a_panic_of_the_decoder_is_caught() {
     let dib = reduced_palette_dib().bytes();
+    // Precondition: `ico` itself panics on this image (if it ever returns an error instead, this
+    // test would cover nothing and must be rebuilt).
+    let mut file = vec![0, 0, 1, 0, 1, 0, 16, 16, 0, 0, 1, 0, 8, 0];
+    file.extend_from_slice(&(dib.len() as u32).to_le_bytes());
+    file.extend_from_slice(&22_u32.to_le_bytes());
+    file.extend_from_slice(&dib);
+    let raw = std::panic::catch_unwind(|| {
+        ico::IconDir::read(Cursor::new(&file)).map(|dir| dir.entries()[0].decode())
+    });
+    assert!(raw.is_err(), "ico no longer panics on the reduced palette");
     let kind = ImageKind::Dib {
         bit_count: 8,
         mask_offset: None,
@@ -1394,4 +1404,11 @@ fn real_executables_yield_icons() {
         found >= 1,
         "no icon found among {scanned} real executables: the reader is wrong"
     );
+}
+
+#[test]
+fn the_limits_match_the_spec() {
+    assert_eq!(ICON_TIMEOUT, std::time::Duration::from_secs(2));
+    assert_eq!(MAX_PNG_BYTES, 16_384);
+    assert_eq!(ICON_SIDE, 48);
 }

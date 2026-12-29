@@ -41,7 +41,10 @@ pub trait WindowState: Send + Sync {
     /// The window is the active one (app launcher, spec app-launchers A10). A default so that
     /// implementations that do not care (network consent) stay unchanged.
     // Read by the launch command of lot AL2.
-    #[allow(dead_code)]
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "used once AL2 registers the commands")
+    )]
     fn is_focused(&self) -> bool {
         false
     }

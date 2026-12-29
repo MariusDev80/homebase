@@ -3,7 +3,10 @@
 
 // Nothing calls these modules until AL2 registers the commands: the lint would flag every item.
 // AL2 removes this attribute.
-#![allow(dead_code)]
+#![cfg_attr(
+    not(test),
+    expect(dead_code, reason = "used once AL2 registers the commands")
+)]
 
 pub mod consent_text;
 pub mod error;

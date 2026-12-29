@@ -317,12 +317,28 @@ fn every_check_of_v10_refuses_its_violation() {
         ("updated_at", "'2026-01-01T00:00:00Z'".into()),
     ];
     for (column, value) in refused {
+        let message = fx
+            .exec_error(&insert_with(column, &value))
+            .unwrap_or_else(|| panic!("{column} = {value} must be refused"));
+        let expected = if value == "'a text'" {
+            "cannot store"
+        } else {
+            "CHECK constraint failed"
+        };
         assert!(
-            fx.exec_fails(&insert_with(column, &value)),
-            "{column} = {value} must be refused"
+            message.contains(expected),
+            "{column} = {value}: unexpected error {message}"
         );
     }
     assert_eq!(fx.scalar("SELECT COUNT(*) FROM app_launchers"), 0);
+}
+
+#[test]
+fn a_label_of_80_four_byte_characters_is_accepted() {
+    // 80 characters is at most 320 bytes: the byte limit of the CHECK cannot be reached on its own.
+    let fx = Fixture::create();
+    let label = format!("'{}'", "\u{1F600}".repeat(80));
+    assert_eq!(fx.exec_error(&insert_with("label", &label)), None);
 }
 
 #[test]

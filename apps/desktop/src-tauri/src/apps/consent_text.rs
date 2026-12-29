@@ -122,7 +122,7 @@ pub fn unconfirmed_text(facts: &FileFacts, zone: &TimeZone) -> (String, String) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::net::targets::task_dialog::config::wide;
+    use crate::net::targets::task_dialog::wide;
     use crate::time::formats::parse_time_zone;
 
     const PATH: &str = r"C:\Program Files\Mozilla Firefox\firefox.exe";
@@ -224,5 +224,29 @@ mod tests {
         assert_common(&body);
         assert!(body.starts_with("L'accord pour firefox.exe vient d'une sauvegarde restaurée"));
         assert!(body.contains("confirmez-le sur ce PC"));
+    }
+}
+
+#[cfg(test)]
+mod focus_tests {
+    use crate::net::targets::consent::WindowState;
+
+    struct Plain;
+
+    impl WindowState for Plain {
+        fn is_visible(&self) -> bool {
+            true
+        }
+
+        fn is_minimized(&self) -> bool {
+            false
+        }
+    }
+
+    /// A window state that does not know about focus (the network consent) is never « active ».
+    #[test]
+    fn is_focused_defaults_to_false() {
+        assert!(Plain.can_host_dialog());
+        assert!(!Plain.is_focused());
     }
 }

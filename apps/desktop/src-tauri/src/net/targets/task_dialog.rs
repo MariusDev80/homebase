@@ -29,10 +29,14 @@ compile_error!(
 #[cfg(all(windows, not(test)))]
 pub use ffi::show;
 
+/// Test-only access to the NUL-aware UTF-16 conversion of the dialog texts.
+#[cfg(all(windows, test))]
+pub(crate) use config::wide;
+
 /// Construction of the dialog description. Compiled in tests too (it never references the call
 /// itself, so a test binary does not import comctl32).
 #[cfg(windows)]
-pub(crate) mod config {
+mod config {
     use super::{ID_ALLOW, ID_CANCEL_CUSTOM};
     use std::ffi::c_void;
     use windows_sys::Win32::UI::Controls::{

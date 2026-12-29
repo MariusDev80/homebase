@@ -92,6 +92,16 @@ impl Fixture {
 
     /// `true` if the statements are refused (a `CHECK`, a foreign key...): used to show that the
     /// schema is still a safety net behind the commands' own validation.
+    /// The error message of the statements, `None` if they succeed.
+    pub fn exec_error(&self, sql: &str) -> Option<String> {
+        run(async {
+            let mut conn = self.open().await;
+            let result = sqlx::raw_sql(sql).execute(&mut conn).await;
+            conn.close().await.expect("close");
+            result.err().map(|e| e.to_string())
+        })
+    }
+
     pub fn exec_fails(&self, sql: &str) -> bool {
         run(async {
             let mut conn = self.open().await;

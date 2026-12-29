@@ -50,7 +50,10 @@ pub fn check_picked(raw: &Path) -> Result<(), Unsupported> {
 pub fn strip_canonical(canonical: &Path) -> Result<String, Unsupported> {
     let text = canonical.to_str().ok_or(Unsupported::Path)?;
     let plain = if let Some(rest) = text.strip_prefix("\\\\?\\") {
-        if rest.len() >= 4 && rest[..4].eq_ignore_ascii_case("UNC\\") {
+        if rest
+            .get(..4)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("UNC\\"))
+        {
             return Err(Unsupported::Network);
         }
         rest
@@ -200,6 +203,11 @@ mod tests {
         assert_eq!(canonical(r"\\?\UNC\srv\s\x.exe"), Err(Unsupported::Network));
         assert_eq!(canonical(r"\\?\unc\srv\s\x.exe"), Err(Unsupported::Network));
         assert_eq!(canonical(r"\\srv\s\x.exe"), Err(Unsupported::Network));
+        // Byte 4 falls inside a multibyte character: no panic.
+        assert_eq!(
+            canonical("\\\\?\\abc\u{20AC}\\x.exe"),
+            Err(Unsupported::Path)
+        );
     }
 
     #[test]
