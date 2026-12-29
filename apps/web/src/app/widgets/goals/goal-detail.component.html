@@ -238,20 +238,36 @@
     <button type="button" class="btn" data-testid="goal-cancel" (click)="cancel()">
       {{ 'widgets.goals.form.cancel' | transloco }}
     </button>
-    @if (goal(); as existing) {
+    @if (confirmingDiscard()) {
+      <span class="flex flex-wrap items-center gap-2" role="group" data-testid="goal-discard">
+        <span>{{ 'widgets.goals.form.discardQuestion' | transloco }}</span>
+        <button
+          type="button"
+          class="btn btn-danger btn-compact"
+          data-testid="goal-discard-confirm"
+          (click)="discard()"
+        >
+          {{ 'widgets.goals.form.discard' | transloco }}
+        </button>
+        <button
+          type="button"
+          class="btn btn-compact"
+          data-testid="goal-discard-keep"
+          (click)="keepEditing()"
+        >
+          {{ 'widgets.goals.form.keepEditing' | transloco }}
+        </button>
+      </span>
+    }
+    @if (goal() !== null) {
       <button
         type="button"
         class="btn"
         data-testid="goal-archive"
         [disabled]="busy()"
-        (click)="toggleArchived()"
+        (click)="archive()"
       >
-        {{
-          (existing.archivedAt === null
-            ? 'widgets.goals.form.archive'
-            : 'widgets.goals.form.restore'
-          ) | transloco
-        }}
+        {{ 'widgets.goals.form.archive' | transloco }}
       </button>
       @if (confirmingDelete()) {
         <span class="flex flex-wrap items-center gap-2" role="group" data-testid="goal-delete-ask">

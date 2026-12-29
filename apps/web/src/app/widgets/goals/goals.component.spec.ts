@@ -325,12 +325,12 @@ describe('GoalsComponent', () => {
       ]);
       const classes = view.all('goals-row-status').map((e) => e.className);
       expect(classes[0]).toContain('text-danger');
-      expect(classes[0 + 0]).toBeDefined();
       expect(
         view.all('goals-row-status')[0].querySelector('.pi-exclamation-circle'),
       ).not.toBeNull();
       expect(classes[2]).toContain('text-attention');
       expect(classes[4]).toContain('text-attention');
+      expect(classes[5]).not.toMatch(/text-(danger|attention)/);
     });
 
     it('puts reached goals last', async () => {
@@ -497,6 +497,19 @@ describe('GoalsComponent', () => {
       expect(view.q('goal-form')).toBeNull();
     });
 
+    it('creates a single goal on two clicks in a row (GT6)', async () => {
+      const view = await render({ make: (clock) => new ProbeRepository(clock) });
+      const repo = view.repo as ProbeRepository;
+      await view.click(view.q('goals-create'));
+      await view.type('goal-title', 'Twice');
+      await view.type('goal-target', '5');
+      view.q('goal-save')?.click();
+      view.q('goal-save')?.click();
+      await view.settle();
+      expect(repo.createdIds.length).toBe(1);
+      expect(repo.items).toHaveLength(1);
+    });
+
     it('reuses the same id when a save is retried after a failure', async () => {
       const view = await render({ make: (clock) => new ProbeRepository(clock) });
       const repo = view.repo as ProbeRepository;
@@ -625,10 +638,58 @@ describe('GoalsComponent', () => {
       await view.click(view.q('goals-detail'));
       await view.type('goal-title', 'Changed');
       await view.key(view.q('goal-title'), 'Escape');
+      await view.click(view.q('goal-discard-confirm'));
       expect(view.q('goal-form')).toBeNull();
       expect(view.repo.calls.update).toBe(0);
       expect(view.text('goals-row-title')).toBe('Keep');
       expect(document.activeElement).toBe(view.q('goals-detail'));
+    });
+
+    it('asks before discarding typed changes, and closes at once when nothing changed', async () => {
+      const view = await render({
+        prepare: async (repo) => void (await repo.create(goal('Keep'))),
+      });
+      await view.click(view.q('goals-detail'));
+      await view.key(view.q('goal-title'), 'Escape');
+      expect(view.q('goal-form')).toBeNull();
+
+      await view.click(view.q('goals-detail'));
+      await view.type('goal-title', 'Changed');
+      await view.key(view.q('goal-title'), 'Escape');
+      expect(view.q('goal-form')).not.toBeNull();
+      expect(view.text('goal-discard')).toContain('Abandonner');
+      expect(document.activeElement).toBe(view.q('goal-discard-keep'));
+      await view.click(view.q('goal-discard-keep'));
+      expect(view.q('goal-discard')).toBeNull();
+      expect((view.q('goal-title') as HTMLInputElement).value).toBe('Changed');
+
+      await view.click(view.q('goal-back'));
+      await view.click(view.q('goal-discard-confirm'));
+      expect(view.q('goal-form')).toBeNull();
+      expect(view.repo.calls.update).toBe(0);
+      expect(view.text('goals-row-title')).toBe('Keep');
+    });
+
+    it('asks before discarding a new goal that was typed into', async () => {
+      const view = await render();
+      await view.click(view.q('goals-create'));
+      await view.type('goal-title', 'Draft');
+      await view.click(view.q('goal-cancel'));
+      expect(view.q('goal-discard')).not.toBeNull();
+    });
+
+    it('Escape during the delete confirmation goes back without deleting', async () => {
+      const view = await render({
+        prepare: async (repo) => void (await repo.create(goal('Stay'))),
+      });
+      await view.click(view.q('goals-detail'));
+      await view.click(view.q('goal-delete'));
+      expect(document.activeElement).toBe(view.q('goal-delete-cancel'));
+      await view.key(view.q('goal-form'), 'Escape');
+      expect(view.q('goal-form')).not.toBeNull();
+      expect(view.q('goal-delete-ask')).toBeNull();
+      expect(document.activeElement).toBe(view.q('goal-delete'));
+      expect(view.repo.items).toHaveLength(1);
     });
 
     it('archives a goal from its sheet', async () => {
@@ -705,6 +766,68 @@ describe('GoalsComponent', () => {
       expect(view.q('goals-delete')?.getAttribute('aria-label')).toBe(
         'Supprimer \u2068Evil\u202E\u2069',
       );
+    });
+  });
+
+  describe('archived section and tag filter', () => {
+    it('counts and lists only the archived goals of the filtered tag', async () => {
+      const view = await render({
+        prepare: async (repo) => {
+          for (const [title, tag] of [
+            ['Sky', 'SkyBlock'],
+            ['Home', 'Maison'],
+            ['Plain', null],
+          ] as const) {
+            const g = await repo.create(goal(title, { tag }));
+            await repo.setArchived(g.id, true);
+          }
+        },
+        config: { tag: 'skyblock' },
+      });
+      expect(view.text('goals-archived-toggle')).toContain('Archivés (1)');
+      await view.click(view.q('goals-archived-toggle'));
+      expect(view.all('goals-archived-item')).toHaveLength(1);
+      expect(view.text('goals-archived-title')).toBe('Sky');
+    });
+
+    it('shows every archived goal without a filter', async () => {
+      const view = await render({
+        prepare: async (repo) => {
+          for (const tag of ['SkyBlock', null]) {
+            const g = await repo.create(goal('G', { tag }));
+            await repo.setArchived(g.id, true);
+          }
+        },
+      });
+      expect(view.text('goals-archived-toggle')).toContain('Archivés (2)');
+    });
+
+    it('moves the focus with the delete confirmation and after a restore', async () => {
+      const view = await render({
+        prepare: async (repo) => {
+          for (const title of ['A', 'B']) {
+            const g = await repo.create(goal(title));
+            await repo.setArchived(g.id, true);
+          }
+        },
+      });
+      await view.click(view.q('goals-archived-toggle'));
+      await view.click(view.q('goals-delete'));
+      expect(document.activeElement).toBe(view.q('goals-delete-cancel'));
+      await view.click(view.q('goals-delete-cancel'));
+      expect(document.activeElement).toBe(view.q('goals-delete'));
+      await view.click(view.q('goals-restore'));
+      expect(document.activeElement).toBe(view.q('goals-archived-toggle'));
+    });
+
+    it('titles the truncated archived title', async () => {
+      const view = await render({
+        prepare: async (repo) => {
+          const g = await repo.create(goal('Long'));
+          await repo.setArchived(g.id, true);
+        },
+      });
+      expect(view.q('goals-archived-title')?.getAttribute('title')).toBe('\u2068Long\u2069');
     });
   });
 

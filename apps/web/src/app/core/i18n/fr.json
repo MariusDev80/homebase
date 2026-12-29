@@ -711,18 +711,20 @@
         "tag": "Étiquette (facultative)",
         "current": "Valeur actuelle",
         "target": "Valeur cible",
-        "reached": "Atteint",
+        "reached": "Marquer atteint",
         "unit": "Unité (facultative)",
         "unitExample": "niveaux",
         "due": "Échéance (facultative)",
+        "discardQuestion": "Abandonner les modifications ?",
+        "discard": "Abandonner",
+        "keepEditing": "Continuer",
         "inWeek": "Dans 1 semaine",
         "inMonth": "Dans 1 mois",
         "inThreeMonths": "Dans 3 mois",
         "noDue": "Aucune échéance",
         "save": "Enregistrer",
         "cancel": "Annuler",
-        "archive": "Archiver",
-        "restore": "Restaurer"
+        "archive": "Archiver"
       },
       "display": {
         "title": "Affichage des objectifs",
@@ -745,36 +747,34 @@
           "required": "Le titre est obligatoire.",
           "tooLong": "Le titre ne doit pas dépasser 200 caractères.",
           "invalidChar": "Le titre contient un caractère de contrôle ou de mise en forme.",
-          "invalid": "Titre refusé."
+          "invalid": "Le titre a été refusé."
         },
         "tag": {
-          "required": "L'étiquette est vide.",
           "tooLong": "L'étiquette ne doit pas dépasser 32 caractères.",
           "invalidChar": "L'étiquette contient un caractère de contrôle ou de mise en forme.",
-          "invalid": "Étiquette refusée."
+          "invalid": "L'étiquette a été refusée."
         },
         "unit": {
-          "required": "L'unité est vide.",
           "tooLong": "L'unité ne doit pas dépasser 24 caractères.",
           "invalidChar": "L'unité contient un caractère de contrôle ou de mise en forme.",
-          "invalid": "Unité refusée."
+          "invalid": "L'unité a été refusée."
         },
         "current": {
-          "notANumber": "Saisir un nombre entier positif ou nul.",
+          "notANumber": "Saisissez un nombre entier positif ou nul.",
           "tooLarge": "La valeur ne doit pas dépasser 1 000 000 000 000.",
-          "invalid": "Valeur refusée."
+          "invalid": "La valeur actuelle a été refusée."
         },
         "target": {
-          "notANumber": "Saisir un nombre entier positif.",
+          "notANumber": "Saisissez un nombre entier positif.",
           "tooLarge": "La valeur ne doit pas dépasser 1 000 000 000 000.",
           "tooSmall": "La cible doit être d'au moins 1.",
-          "invalid": "Cible refusée."
+          "invalid": "La valeur cible a été refusée."
         },
         "dueOn": {
           "invalid": "Date d'échéance invalide."
         },
         "invalid": "Les valeurs saisies sont refusées.",
-        "busy": "La base est occupée, réessayez.",
+        "busy": "Homebase est occupé : réessayez dans un instant.",
         "notFound": "Cet objectif n'existe plus.",
         "unknown": "L'objectif n'a pas pu être enregistré."
       }

@@ -80,7 +80,6 @@
               data-testid="goals-display"
               data-focus-key="display"
               [attr.aria-label]="'widgets.goals.display.open' | transloco"
-              [attr.aria-expanded]="pane() === 'display'"
               (click)="openDisplay('display')"
             >
               <i class="pi pi-sliders-h" aria-hidden="true"></i>
@@ -248,6 +247,7 @@
               type="button"
               class="btn btn-invisible btn-compact"
               data-testid="goals-archived-toggle"
+              data-focus-key="archived-toggle"
               [attr.aria-expanded]="archivedOpen()"
               [attr.aria-controls]="archivedId"
               (click)="toggleArchived()"
@@ -267,7 +267,11 @@
                 class="box-row flex flex-wrap items-center gap-2 text-fg-muted"
                 data-testid="goals-archived-item"
               >
-                <p class="m-0 min-w-0 flex-1 truncate" data-testid="goals-archived-title">
+                <p
+                  class="m-0 min-w-0 flex-1 truncate"
+                  data-testid="goals-archived-title"
+                  [attr.title]="isolate(goal.title)"
+                >
                   <bdi>{{ goal.title }}</bdi>
                 </p>
                 @if (confirmingDelete() === goal.id) {
@@ -279,6 +283,7 @@
                       type="button"
                       class="btn btn-danger btn-compact"
                       data-testid="goals-delete-confirm"
+                      [attr.data-focus-key]="'delete-confirm-' + goal.id"
                       [disabled]="busy()"
                       (click)="remove(goal)"
                     >
@@ -288,7 +293,8 @@
                       type="button"
                       class="btn btn-compact"
                       data-testid="goals-delete-cancel"
-                      (click)="cancelDelete()"
+                      [attr.data-focus-key]="'delete-cancel-' + goal.id"
+                      (click)="cancelDelete(goal.id)"
                     >
                       {{ 'widgets.goals.cancel' | transloco }}
                     </button>
@@ -310,6 +316,7 @@
                     type="button"
                     class="btn btn-danger btn-compact"
                     data-testid="goals-delete"
+                    [attr.data-focus-key]="'delete-' + goal.id"
                     [attr.aria-label]="
                       'widgets.goals.deleteOf' | transloco: { title: isolate(goal.title) }
                     "

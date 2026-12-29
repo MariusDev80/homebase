@@ -32,7 +32,7 @@ import { distinctTags, isolate } from './goal-progress';
 import type { GoalsConfig } from './goals.config';
 
 /** What happened when the panel closed (the parent announces it). */
-export type GoalDetailResult = 'saved' | 'archived' | 'restored' | 'deleted' | 'cancelled';
+export type GoalDetailResult = 'saved' | 'archived' | 'deleted' | 'cancelled';
 
 const FIELD_ORDER: readonly GoalField[] = ['title', 'tag', 'current', 'target', 'unit', 'dueOn'];
 
@@ -76,6 +76,12 @@ export class GoalDetailComponent {
   protected readonly formError = signal<string | null>(null);
   protected readonly busy = signal(false);
   protected readonly confirmingDelete = signal(false);
+  protected readonly confirmingDiscard = signal(false);
+  private readonly initial = signal<GoalFormState | null>(null);
+  protected readonly dirty = computed(() => {
+    const initial = this.initial();
+    return initial !== null && JSON.stringify(initial) !== JSON.stringify(this.state());
+  });
 
   protected readonly isNew = computed(() => this.goal() === null);
   protected readonly isolatedTitle = computed(() => isolate(this.goal()?.title ?? ''));
@@ -92,7 +98,10 @@ export class GoalDetailComponent {
       const goal = this.goal();
       const tag = this.initialTag();
       untracked(() => {
-        this.state.set(goal === null ? newGoalForm(tag) : goalToForm(goal));
+        const state = goal === null ? newGoalForm(tag) : goalToForm(goal);
+        this.state.set(state);
+        this.initial.set(state);
+        this.confirmingDiscard.set(false);
         this.errors.set({});
         this.formError.set(null);
         this.confirmingDelete.set(false);
@@ -114,6 +123,7 @@ export class GoalDetailComponent {
     });
     this.formError.set(null);
     this.confirmingDelete.set(false);
+    this.confirmingDiscard.set(false);
   }
 
   private text(event: Event): string {
@@ -196,28 +206,49 @@ export class GoalDetailComponent {
   protected cancel(): void {
     if (this.busy()) return;
     if (this.confirmingDelete()) {
-      this.confirmingDelete.set(false);
+      this.cancelDelete();
+      return;
+    }
+    if (this.dirty() && !this.confirmingDiscard()) {
+      this.confirmingDiscard.set(true);
+      this.focusTestId('goal-discard-keep');
       return;
     }
     this.closed.emit('cancelled');
   }
 
-  protected async toggleArchived(): Promise<void> {
+  protected keepEditing(): void {
+    this.confirmingDiscard.set(false);
+    this.focusField('title');
+  }
+
+  protected discard(): void {
+    this.closed.emit('cancelled');
+  }
+
+  protected async archive(): Promise<void> {
     const goal = this.goal();
     if (goal === null || this.busy()) return;
-    const archive = goal.archivedAt === null;
-    await this.run(
-      () => this.store.setArchived(goal.id, archive),
-      archive ? 'archived' : 'restored',
-    );
+    await this.run(() => this.store.setArchived(goal.id, true), 'archived');
   }
 
   protected askDelete(): void {
     this.confirmingDelete.set(true);
+    this.focusTestId('goal-delete-cancel');
   }
 
   protected cancelDelete(): void {
     this.confirmingDelete.set(false);
+    this.focusTestId('goal-delete');
+  }
+
+  private focusTestId(id: string): void {
+    afterNextRender(
+      () => {
+        this.host.nativeElement.querySelector<HTMLElement>(`[data-testid="${id}"]`)?.focus();
+      },
+      { injector: this.injector },
+    );
   }
 
   protected async remove(): Promise<void> {

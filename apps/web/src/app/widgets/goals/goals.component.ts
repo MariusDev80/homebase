@@ -28,6 +28,7 @@ import {
   goalState,
   isolate,
   progressPercent,
+  sameTag,
   sortGoals,
   visibleGoals,
 } from './goal-progress';
@@ -41,7 +42,6 @@ type View =
 const ANNOUNCE: Record<Exclude<GoalDetailResult, 'cancelled'>, string> = {
   saved: 'widgets.goals.saved',
   archived: 'widgets.goals.archivedDone',
-  restored: 'widgets.goals.restored',
   deleted: 'widgets.goals.deleted',
 };
 
@@ -95,9 +95,16 @@ export class GoalsComponent {
 
   protected readonly config = this.ctx.config;
   private readonly open = computed(() => this.store.goals().filter((g) => g.archivedAt === null));
-  protected readonly archived = computed(() =>
-    this.store.goals().filter((g) => g.archivedAt !== null),
-  );
+  /** Archived goals; a widget with a tag filter only sees the archived goals of that tag. */
+  protected readonly archived = computed(() => {
+    const wanted = this.config().tag;
+    return this.store
+      .goals()
+      .filter(
+        (g) =>
+          g.archivedAt !== null && (wanted === null || (g.tag !== null && sameTag(g.tag, wanted))),
+      );
+  });
   protected readonly tags = computed(() => distinctTags(this.open()));
   protected readonly visible = computed(() =>
     sortGoals(visibleGoals(this.store.goals(), this.config()), this.config().sort),
@@ -286,19 +293,23 @@ export class GoalsComponent {
 
   protected askDelete(id: string): void {
     this.confirmingDelete.set(id);
+    this.focus(`delete-cancel-${id}`);
   }
 
-  protected cancelDelete(): void {
+  protected cancelDelete(id: string): void {
     this.confirmingDelete.set(null);
+    this.focus(`delete-${id}`);
   }
 
   protected async restore(goal: Goal): Promise<void> {
     await this.run(() => this.store.setArchived(goal.id, false), 'widgets.goals.restored');
+    this.focus('archived-toggle');
   }
 
   protected async remove(goal: Goal): Promise<void> {
     await this.run(() => this.store.remove(goal.id), 'widgets.goals.deleted');
     this.confirmingDelete.set(null);
+    this.focus('archived-toggle');
   }
 
   private async run(action: () => Promise<unknown>, announceKey: string): Promise<void> {
