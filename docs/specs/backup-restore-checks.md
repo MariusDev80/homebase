@@ -99,7 +99,7 @@ Pour toutes les nouvelles étapes :
 
 1. **Étapes 1 à 4** : inchangées.
 2. **4b** : `PRAGMA encoding`, lu sur la connexion d'inspection. Une valeur autre que `UTF-8` → `unexpected_schema`.
-3. **4c** : `check_text_row_sizes`. Une ligne de plus de `MAX_ROW_TEXT_BYTES` → `integrity_failed`. Cette étape passe **avant** 5 et 5b, pour qu'aucune contrainte (`json_valid(theme)`, `length(body)`…) ne s'évalue sur une valeur énorme.
+3. **4c** : `check_row_sizes`. Une ligne de plus de `MAX_ROW_BYTES` → `integrity_failed`. Cette étape passe **avant** 5 et 5b, pour qu'aucune contrainte (`json_valid(theme)`, `length(body)`…) ne s'évalue sur une valeur énorme.
 4. **5** : inchangée (`foreign_key_check`).
 5. **5b** (remplace l'actuelle) : `check_constraints_on_copy`. Un résultat de `quick_check` autre que `ok` → `integrity_failed`.
 6. **5c** : `scan_text`, sur la connexion d'inspection. Texte invalide → `integrity_failed`.
@@ -125,14 +125,19 @@ pub(super) async fn trusted_text_columns(version: i64) -> Result<Vec<TextColumns
 pub(super) async fn text_columns_of(conn: &mut SqliteConnection) -> Result<Vec<TextColumns>, BackupError>;
 pub(super) struct TextColumns { pub table: String, pub columns: Vec<String> }
 
-pub(super) const MAX_ROW_TEXT_BYTES: i64 = 1_048_576;
+pub(super) const MAX_ROW_BYTES: i64 = 1_048_576;
 pub(super) const TEXT_SCAN_PAGE_ROWS: i64 = 32;
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum TextFault { RowTooLarge { table: String }, InvalidUtf8 { table: String, column: String } }
 
-/// Step 4c: per table, `SELECT count(*) FROM "t" WHERE coalesce(octet_length("c1"), 0) + … > ?1`.
-/// No value is loaded. `Ok(Some(_))` names the first table at fault.
-pub(super) async fn check_text_row_sizes(conn: &mut SqliteConnection, tables: &[TextColumns])
+/// Columns declared `TEXT` or `BLOB` of the trusted schema (revue de fin : le plafond couvre aussi
+/// les BLOB, pour qu'une icône ou un checksum forgé géant soit refusé avant `quick_check`).
+pub(super) async fn trusted_sized_columns(version: i64) -> Result<Vec<TextColumns>, BackupError>;
+
+/// Step 4c, on `trusted_sized_columns`: per table, `SELECT count(*) FROM "t" WHERE
+/// coalesce(octet_length("c1"), 0) + … > ?1`. No value is loaded. `Ok(Some(_))` names the first
+/// table at fault.
+pub(super) async fn check_row_sizes(conn: &mut SqliteConnection, tables: &[TextColumns])
     -> Result<Option<TextFault>, BackupError>;
 
 /// Step 5c: per table, keyset pages. The first page is `SELECT rowid, CAST("c1" AS BLOB), …
@@ -224,7 +229,7 @@ Commandes de chaque lot : `npm run rust:fmt:check`, `npm run rust:lint`, `npm ru
 
 ### RC1 : contraintes sur copie privée, encodage, plafond de taille, retrait de 5b
 Fichiers :
-- **créés** : `rows.rs` (`check_constraints_on_copy`, `trusted_text_columns`, `text_columns_of`, `check_text_row_sizes`, `TextColumns`, `TextFault`, constantes) et `rows_tests.rs` ;
+- **créés** : `rows.rs` (`check_constraints_on_copy`, `trusted_text_columns`, `text_columns_of`, `check_row_sizes`, `TextColumns`, `TextFault`, constantes) et `rows_tests.rs` ;
 - **modifiés** : `backup/mod.rs`, `validate.rs` (4b, 4c, 5b, retrait, `corruption`), `data/goals.rs` (commentaires), `validate_tests.rs` et `capability_tests.rs` (§5.3).
 
 Tests, dans `rows_tests.rs` :
@@ -240,7 +245,7 @@ Tests, dans `rows_tests.rs` :
 4. **Gardes de schéma** :
    - dans les tables utilisateur `STRICT`, tout type déclaré appartient à {`TEXT`, `INTEGER`, `BLOB`} ;
    - aucune colonne d'aucune table de confiance ne s'appelle `rowid`, `oid` ou `_rowid_` (insensible à la casse), puisque 5c pagine par `rowid`.
-5. `check_text_row_sizes` :
+5. `check_row_sizes` :
    - `notes.body` = `'A'` suivi de 1 048 576 octets `0x80` (`unhex(replace(hex(zeroblob(N)), '00', '80'))`, forgé) → `Some(RowTooLarge { table: "notes" })` ;
    - une note de 100 000 emoji (400 000 octets) → `None` (S6).
 

@@ -102,7 +102,7 @@ const SELECT_SANE_SQL: &str = concat!(
     goal_sane!(),
     ") ORDER BY created_at, id"
 );
-pub(crate) const COUNT_INVALID_SQL: &str = concat!(
+pub(super) const COUNT_INVALID_SQL: &str = concat!(
     "SELECT count(*) FROM goals WHERE NOT COALESCE((",
     goal_sane!(),
     "), 0)"

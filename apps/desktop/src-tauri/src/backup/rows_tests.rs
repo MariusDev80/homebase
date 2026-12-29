@@ -323,13 +323,11 @@ fn size_fault_after(sql: &str) -> (Option<TextFault>, String) {
     make_healthy_database(&path);
     forge(&path, sql);
     let fault = run(async {
-        let tables = trusted_text_columns(supported_schema_version())
+        let tables = trusted_sized_columns(supported_schema_version())
             .await
             .expect("tables");
         let mut conn = open_read_only(&path).await;
-        let fault = check_text_row_sizes(&mut conn, &tables)
-            .await
-            .expect("sizes");
+        let fault = check_row_sizes(&mut conn, &tables).await.expect("sizes");
         conn.close().await.expect("close");
         fault
     });
@@ -500,5 +498,39 @@ fn the_scan_pages_through_every_row_including_negative_rowids() {
             more_shortcuts_sql(63)
         )),
         shortcuts
+    );
+}
+
+#[test]
+fn the_sized_columns_add_the_blob_columns_to_the_text_ones() {
+    let supported = supported_schema_version();
+    let sized = run(trusted_sized_columns(supported)).expect("sized");
+    let text = run(trusted_text_columns(supported)).expect("text");
+    let columns = |tables: &[TextColumns], table: &str| -> Vec<String> {
+        tables
+            .iter()
+            .find(|t| t.table == table)
+            .map(|t| t.columns.clone())
+            .unwrap_or_default()
+    };
+    assert!(columns(&sized, "app_launchers").contains(&"icon_png".to_owned()));
+    assert!(columns(&sized, "_sqlx_migrations").contains(&"checksum".to_owned()));
+    assert!(!columns(&text, "_sqlx_migrations").contains(&"checksum".to_owned()));
+    for t in &text {
+        let all = columns(&sized, &t.table);
+        assert!(t.columns.iter().all(|c| all.contains(c)), "{}", t.table);
+    }
+}
+
+#[test]
+fn an_oversized_blob_is_reported_by_the_size_check() {
+    let (fault, _) = size_fault_after(
+        "UPDATE _sqlx_migrations SET checksum = zeroblob(1048577) WHERE version = 1",
+    );
+    assert_eq!(
+        fault,
+        Some(TextFault::RowTooLarge {
+            table: "_sqlx_migrations".into()
+        })
     );
 }

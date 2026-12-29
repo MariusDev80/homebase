@@ -15,8 +15,8 @@ use std::io;
 use std::path::Path;
 use std::str::FromStr;
 
-/// Largest text, in bytes, of one row (the legitimate maximum is about 410 000 bytes).
-pub(super) const MAX_ROW_TEXT_BYTES: i64 = 1_048_576;
+/// Largest size, in bytes, of the `TEXT` and `BLOB` values of one row (the legitimate maximum is about 410 000 bytes).
+pub(super) const MAX_ROW_BYTES: i64 = 1_048_576;
 
 /// Rows read per page by the UTF-8 scan (bounds the memory to a few pages of values).
 pub(super) const TEXT_SCAN_PAGE_ROWS: i64 = 32;
@@ -128,6 +128,16 @@ async fn quick_check(copy: &Path) -> Result<(), BackupError> {
 /// like `expected_schema` (`_sqlx_migrations` included, `sqlite_%` excluded), read by
 /// `text_columns_of`.
 pub(super) async fn trusted_text_columns(version: i64) -> Result<Vec<TextColumns>, BackupError> {
+    trusted_columns(version, &["TEXT"]).await
+}
+
+/// Like `trusted_text_columns`, but with the `TEXT` and `BLOB` columns: the columns whose size is
+/// capped by step 4c.
+pub(super) async fn trusted_sized_columns(version: i64) -> Result<Vec<TextColumns>, BackupError> {
+    trusted_columns(version, &["TEXT", "BLOB"]).await
+}
+
+async fn trusted_columns(version: i64, types: &[&str]) -> Result<Vec<TextColumns>, BackupError> {
     let options = SqliteConnectOptions::from_str("sqlite::memory:")?;
     let mut conn = SqliteConnection::connect_with(&options).await?;
     let result = async {
@@ -140,7 +150,11 @@ pub(super) async fn trusted_text_columns(version: i64) -> Result<Vec<TextColumns
         {
             sqlx::raw_sql(m.sql).execute(&mut conn).await?;
         }
-        text_columns_of(&mut conn).await
+        if types.len() == 1 {
+            text_columns_of(&mut conn).await
+        } else {
+            columns_of_types(&mut conn, types).await
+        }
     }
     .await;
     let closed = conn.close().await;
@@ -155,11 +169,23 @@ pub(super) async fn trusted_text_columns(version: i64) -> Result<Vec<TextColumns
 pub(super) async fn text_columns_of(
     conn: &mut SqliteConnection,
 ) -> Result<Vec<TextColumns>, BackupError> {
+    columns_of_types(conn, &["TEXT"]).await
+}
+
+/// Columns of the given declared types (at most two, upper case) of every table of `conn`.
+async fn columns_of_types(
+    conn: &mut SqliteConnection,
+    types: &[&str],
+) -> Result<Vec<TextColumns>, BackupError> {
+    let first = types.first().copied().unwrap_or("TEXT");
+    let second = types.get(1).copied().unwrap_or(first);
     let rows = sqlx::query(
         "SELECT m.name, p.name FROM sqlite_schema AS m, pragma_table_xinfo(m.name) AS p \
          WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite\\_%' ESCAPE '\\' \
-         AND upper(p.type) = 'TEXT' ORDER BY m.name, p.cid",
+         AND upper(p.type) IN (?1, ?2) ORDER BY m.name, p.cid",
     )
+    .bind(first)
+    .bind(second)
     .fetch_all(conn)
     .await?;
     let mut tables: Vec<TextColumns> = Vec::new();
@@ -234,9 +260,9 @@ pub(super) async fn scan_text(
     Ok(None)
 }
 
-/// Step 4c: per table, `SELECT count(*) FROM "t" WHERE coalesce(octet_length("c1"), 0) + … > ?1`.
+/// Step 4c: per table (`TEXT` and `BLOB` columns, see `trusted_sized_columns`), `SELECT count(*) FROM "t" WHERE coalesce(octet_length("c1"), 0) + … > ?1`.
 /// No value is loaded. `Ok(Some(_))` names the first table at fault.
-pub(super) async fn check_text_row_sizes(
+pub(super) async fn check_row_sizes(
     conn: &mut SqliteConnection,
     tables: &[TextColumns],
 ) -> Result<Option<TextFault>, BackupError> {
@@ -252,7 +278,7 @@ pub(super) async fn check_text_row_sizes(
             sum.join(" + ")
         );
         let too_large: i64 = sqlx::query_scalar(&sql)
-            .bind(MAX_ROW_TEXT_BYTES)
+            .bind(MAX_ROW_BYTES)
             .fetch_one(&mut *conn)
             .await
             .map_err(|e| corruption(e.into()))?;

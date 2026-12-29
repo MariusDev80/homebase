@@ -54,7 +54,7 @@ fn checked(sql: &str) -> String {
     sql.replace("PRAGMA ignore_check_constraints = ON; ", "")
 }
 
-/// Rows outside `GOAL_SANE_SQL` (`COUNT_INVALID_SQL`, also the query of step 5b) or inside it.
+/// Rows outside `GOAL_SANE_SQL` (`COUNT_INVALID_SQL`) or inside it.
 fn sane_count(f: &Fixture, negated: bool) -> i64 {
     let invalid = f.scalar(COUNT_INVALID_SQL);
     if negated {

@@ -1860,3 +1860,15 @@ fn a_database_of_realistic_size_is_accepted_in_a_few_seconds() {
     println!("load test: validation took {elapsed:?}");
     assert!(elapsed.as_secs() < 10, "too slow: {elapsed:?}");
 }
+
+/// Valid UTF-8 over the cap, in a column without a CHECK: only step 4c can refuse it (removing
+/// the call from `inspect` makes this archive accepted).
+#[test]
+fn an_oversized_valid_text_row_is_refused_by_the_size_cap() {
+    let dir = TempDir::new().expect("tmp");
+    let path = healthy_archive(
+        &dir,
+        "UPDATE _sqlx_migrations SET description = replace(hex(zeroblob(1100000)), '00', 'A') WHERE version = 1",
+    );
+    assert_eq!(refused(&path), ArchiveProblem::IntegrityFailed);
+}

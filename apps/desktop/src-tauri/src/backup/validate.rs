@@ -9,7 +9,8 @@ use super::error::{ArchiveProblem, BackupError};
 use super::fsutil::{image_signature_matches, remove_with_retry, write_json_atomic};
 use super::manifest::{Manifest, DB_ENTRY, IMAGES_PREFIX, MANIFEST_ENTRY};
 use super::rows::{
-    check_constraints_on_copy, check_text_row_sizes, scan_text, trusted_text_columns,
+    check_constraints_on_copy, check_row_sizes, scan_text, trusted_sized_columns,
+    trusted_text_columns,
 };
 use super::sqlite::supported_schema_version;
 use sha2::{Digest, Sha256, Sha384};
@@ -428,13 +429,10 @@ async fn inspect(
         return Err(unexpected());
     }
 
-    // 4c. no row of more than `MAX_ROW_TEXT_BYTES` of text, measured without loading it and
+    // 4c. no row of more than `MAX_ROW_BYTES` of text or blob, measured without loading it and
     // before any constraint is evaluated on it.
-    let text_tables = trusted_text_columns(version).await?;
-    if check_text_row_sizes(&mut *conn, &text_tables)
-        .await?
-        .is_some()
-    {
+    let sized_tables = trusted_sized_columns(version).await?;
+    if check_row_sizes(&mut *conn, &sized_tables).await?.is_some() {
         return Err(invalid(ArchiveProblem::IntegrityFailed));
     }
 
@@ -451,6 +449,7 @@ async fn inspect(
     check_constraints_on_copy(db).await?;
 
     // 5c. every TEXT column is valid UTF-8 (the decoding of sqlx), read in pages of bytes.
+    let text_tables = trusted_text_columns(version).await?;
     if scan_text(&mut *conn, &text_tables).await?.is_some() {
         return Err(invalid(ArchiveProblem::IntegrityFailed));
     }
