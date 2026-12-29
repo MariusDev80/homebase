@@ -24,3 +24,6 @@ apps/desktop/src-tauri/gen/
 Thumbs.db
 npm-debug.log*
 __screenshots__/
+
+# Claude Code agent worktrees (temporary)
+.claude/worktrees/
