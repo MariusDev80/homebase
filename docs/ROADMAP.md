@@ -98,7 +98,7 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
 - [x] (S) Lot OH4 : sondes TCP et HTTP (`probe_run`, client LAN, HTTP en clair vers le NAS), `core/probes` (revu)
 - [x] (S) Lot OH5 : sonde Minecraft (Server List Ping, texte brut) (OH5a revu ; OH5b, front, relu sans revue dédiée : couvert par la revue de fin de phase)
 - [x] (O) N19 : bouton par défaut du dialogue de consentement : « Annuler » (décision de Marius du 2026-12-11, option A : `TaskDialogIndirect` direct pour ce seul dialogue)
-- [ ] Vérifications manuelles M-OH1 à M-OH5 (spec http-client) à faire par Marius avant fusion de `phase-3-net`
+- [x] Vérifications manuelles M-OH1 à M-OH5 (spec http-client), dont M-OH2-8 : validées par Marius le 2026-12-29
 - [x] (O) Mini-specs des widgets RSS et Statut de services (`docs/specs/rss-widget.md`, `docs/specs/service-status-widget.md`, acceptées le 2026-12-11 ; W1, W3, W5, W9 et S2, S3, S5, S7, S9 validées par Marius)
 - [x] (S) Lot RW1 (spec rss-widget) : logique pure et config du widget RSS (revu)
 - [x] (S) Lot RW2 : composant RSS (états, rafraîchissement, liens) (revu)
@@ -106,7 +106,7 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
 - [x] (S) Lot SW1 (spec service-status-widget) : réglage de cadence des sondes (revu)
 - [x] (S) Lot SW2 : logique du widget Statut (revu)
 - [x] (S) Lot SW3 : widget Statut des services (HTTP, TCP, Minecraft, NAS compris) (revu)
-- [ ] Vérifications manuelles M-RW-1 à M-RW-9 et M-SW-1 à M-SW-12 (Marius)
+- [x] Vérifications manuelles M-RW-1 à M-RW-9 et M-SW-1 à M-SW-12 : validées par Marius le 2026-12-29
 - [ ] (O→S) Raccourcis vers applications locales (liste autorisée, capacités Tauri)
 - [ ] (S) Widget objectifs (édition manuelle, durées, étiquettes)
 - [x] (S) Bundle (arbitrage R5, option 3) : avertissement initial relevé de 500 à 525 kB ; référence enregistrée dans `apps/web/bundle-baseline.json` (482,83 kB, brut) que la CI fait respecter à 2 kB près (`check-initial-size.mjs`, mise à jour : `npm run web:bundle-baseline` après un build) ; réserve toujours disponible : PrimeIcons réduit aux icônes utilisées et palette Aura minimale (≈ −14 kB)
