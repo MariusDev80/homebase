@@ -80,19 +80,30 @@ macro_rules! goal_sane {
     };
 }
 
+/// Production code uses it through `SELECT_SANE_SQL` and `COUNT_INVALID_SQL`; the tests read it.
+#[cfg(test)]
 pub(crate) const GOAL_SANE_SQL: &str = goal_sane!();
 
-const SELECT_ONE_SQL: &str = concat!(
-    "SELECT id, title, tag, unit, current_value, target_value, due_on, completed_at, ",
-    "archived_at, created_at, updated_at FROM goals WHERE id = ?1"
-);
+/// Text columns are read as bytes (`CAST(.. AS BLOB)`) and decoded one row at a time: a forged
+/// row with invalid UTF-8 passes the `CHECK`s, and must not fail the whole list.
+macro_rules! goal_columns {
+    () => {
+        concat!(
+            "CAST(id AS BLOB), CAST(title AS BLOB), CAST(tag AS BLOB), CAST(unit AS BLOB), ",
+            "current_value, target_value, CAST(due_on AS BLOB), CAST(completed_at AS BLOB), ",
+            "CAST(archived_at AS BLOB), CAST(created_at AS BLOB), CAST(updated_at AS BLOB)"
+        )
+    };
+}
+const SELECT_ONE_SQL: &str = concat!("SELECT ", goal_columns!(), " FROM goals WHERE id = ?1");
 const SELECT_SANE_SQL: &str = concat!(
-    "SELECT id, title, tag, unit, current_value, target_value, due_on, completed_at, ",
-    "archived_at, created_at, updated_at FROM goals WHERE (",
+    "SELECT ",
+    goal_columns!(),
+    " FROM goals WHERE (",
     goal_sane!(),
     ") ORDER BY created_at, id"
 );
-const COUNT_INVALID_SQL: &str = concat!(
+pub(crate) const COUNT_INVALID_SQL: &str = concat!(
     "SELECT count(*) FROM goals WHERE NOT COALESCE((",
     goal_sane!(),
     "), 0)"
@@ -170,43 +181,56 @@ pub struct GoalDto {
     pub updated_at: String,
 }
 
+/// A row as stored: texts as bytes, decoded by [`to_dto`].
 type Row = (
-    String,
-    String,
-    Option<String>,
-    Option<String>,
+    Vec<u8>,
+    Vec<u8>,
+    Option<Vec<u8>>,
+    Option<Vec<u8>>,
     i64,
     i64,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-    String,
-    String,
+    Option<Vec<u8>>,
+    Option<Vec<u8>>,
+    Option<Vec<u8>>,
+    Vec<u8>,
+    Vec<u8>,
 );
 
-fn to_dto(row: Row) -> GoalDto {
-    GoalDto {
-        id: row.0,
-        title: row.1,
-        tag: row.2,
-        unit: row.3,
-        current_value: row.4,
-        target_value: row.5,
-        due_on: row.6,
-        completed_at: row.7,
-        archived_at: row.8,
-        created_at: row.9,
-        updated_at: row.10,
+fn text(bytes: Vec<u8>) -> Option<String> {
+    String::from_utf8(bytes).ok()
+}
+
+fn opt_text(bytes: Option<Vec<u8>>) -> Option<Option<String>> {
+    match bytes {
+        None => Some(None),
+        Some(b) => text(b).map(Some),
     }
 }
 
+/// `None` if a text column is not valid UTF-8.
+fn to_dto(row: Row) -> Option<GoalDto> {
+    Some(GoalDto {
+        id: text(row.0)?,
+        title: text(row.1)?,
+        tag: opt_text(row.2)?,
+        unit: opt_text(row.3)?,
+        current_value: row.4,
+        target_value: row.5,
+        due_on: opt_text(row.6)?,
+        completed_at: opt_text(row.7)?,
+        archived_at: opt_text(row.8)?,
+        created_at: text(row.9)?,
+        updated_at: text(row.10)?,
+    })
+}
+
 async fn must_fetch(conn: &mut SqliteConnection, id: &str) -> Result<GoalDto, DataError> {
-    sqlx::query_as::<_, Row>(SELECT_ONE_SQL)
+    let row = sqlx::query_as::<_, Row>(SELECT_ONE_SQL)
         .bind(id)
         .fetch_optional(conn)
         .await?
-        .map(to_dto)
-        .ok_or(DataError::NotFound)
+        .ok_or(DataError::NotFound)?;
+    to_dto(row).ok_or(DataError::CorruptData)
 }
 
 /// The fields of a goal, once checked: texts trimmed, empty ones refused.
@@ -261,13 +285,20 @@ pub(crate) async fn list_goals(ctx: &DataCtx) -> Result<Vec<GoalDto>, DataError>
         let rows = sqlx::query_as::<_, Row>(SELECT_SANE_SQL)
             .fetch_all(&mut conn)
             .await?;
-        let skipped = sqlx::query_scalar::<_, i64>(COUNT_INVALID_SQL)
+        let mut skipped = sqlx::query_scalar::<_, i64>(COUNT_INVALID_SQL)
             .fetch_one(&mut conn)
             .await?;
+        let mut goals = Vec::with_capacity(rows.len());
+        for row in rows {
+            match to_dto(row) {
+                Some(goal) => goals.push(goal),
+                None => skipped += 1,
+            }
+        }
         if skipped > 0 {
             eprintln!("goals: {skipped} invalid row(s) skipped");
         }
-        Ok(rows.into_iter().map(to_dto).collect())
+        Ok(goals)
     })
 }
 

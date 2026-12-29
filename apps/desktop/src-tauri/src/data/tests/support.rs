@@ -238,6 +238,11 @@ pub fn forged_goal_cases() -> Vec<(String, String)> {
     push("unit blank", one("unit", "'  '"));
     push("unit of 25 characters", one("unit", &long(25)));
     push("unit NUL", one("unit", "'a' || char(0) || 'b'"));
+    // Invalid UTF-8 counts one character per bad byte run: the byte CHECKs are reachable.
+    let bytes = |n: usize| format!("CAST(X'F0{}' AS TEXT)", "80".repeat(n));
+    push("title over 800 bytes", one("title", &bytes(800)));
+    push("tag over 128 bytes", one("tag", &bytes(128)));
+    push("unit over 96 bytes", one("unit", &bytes(96)));
     push("current_value negative", one("current_value", "-1"));
     push(
         "current_value above the bound",

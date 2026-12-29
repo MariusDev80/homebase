@@ -6,7 +6,7 @@ use crate::backup::test_support::run;
 use crate::data::error::DataError;
 use crate::data::goals::{
     add_progress, create_goal, delete_goal, list_goals, set_archived, update_goal, GoalDto,
-    GoalInputDto, GoalNewDto, GOAL_SANE_SQL,
+    GoalInputDto, GoalNewDto, COUNT_INVALID_SQL, GOAL_SANE_SQL,
 };
 use crate::data::DataCtx;
 use serde_json::json;
@@ -54,11 +54,14 @@ fn checked(sql: &str) -> String {
     sql.replace("PRAGMA ignore_check_constraints = ON; ", "")
 }
 
+/// Rows outside `GOAL_SANE_SQL` (`COUNT_INVALID_SQL`, also the query of step 5b) or inside it.
 fn sane_count(f: &Fixture, negated: bool) -> i64 {
-    let not = if negated { "NOT " } else { "" };
-    f.scalar(&format!(
-        "SELECT count(*) FROM goals WHERE {not}COALESCE(({GOAL_SANE_SQL}), 0)"
-    ))
+    let invalid = f.scalar(COUNT_INVALID_SQL);
+    if negated {
+        invalid
+    } else {
+        f.scalar("SELECT count(*) FROM goals") - invalid
+    }
 }
 
 // CA-G1-2: the CHECKs refuse every forged row.
@@ -666,4 +669,122 @@ fn the_goal_dto_serializes_in_camel_case() {
     );
     assert_eq!(value["currentValue"], json!(30));
     assert_eq!(value["archivedAt"], json!(null));
+}
+
+/// Texts that are not valid UTF-8 pass the CHECKs (`length`, `trim` and `instr` do not decode):
+/// such a row is skipped and counted, the rest of the list is returned.
+#[test]
+fn list_skips_rows_with_invalid_utf8_and_returns_the_others() {
+    for column in ["title", "tag", "unit"] {
+        let f = Fixture::create();
+        f.exec(&checked(&goal_insert_sql(&[(
+            "id",
+            "'00000000-0000-4000-8000-000000000002'",
+        )])));
+        f.exec(&checked(&goal_insert_sql(&[
+            ("id", "'00000000-0000-4000-8000-000000000003'"),
+            (column, "CAST(X'C3' AS TEXT)"),
+        ])));
+        f.exec(&checked(&goal_insert_sql(&[(
+            "id",
+            "'00000000-0000-4000-8000-000000000004'",
+        )])));
+        assert_eq!(f.scalar("SELECT count(*) FROM goals"), 3, "{column}");
+        let ids: Vec<String> = list(&f).into_iter().map(|g| g.id).collect();
+        assert_eq!(
+            ids,
+            [
+                "00000000-0000-4000-8000-000000000002",
+                "00000000-0000-4000-8000-000000000004"
+            ],
+            "{column}"
+        );
+    }
+}
+
+/// Every `CHECK (..)` of V11 appears, whitespace aside, in `GOAL_SANE_SQL`.
+#[test]
+fn every_check_of_v11_is_in_the_sane_condition() {
+    let strip = |s: &str| s.split_whitespace().collect::<String>();
+    let sql: String = include_str!("../../../migrations/V11__goals.sql")
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("--"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let sane = strip(GOAL_SANE_SQL);
+    let mut checks = Vec::new();
+    let mut rest = sql.as_str();
+    while let Some(at) = rest.find("CHECK (") {
+        let body = &rest[at + "CHECK (".len()..];
+        let (mut depth, mut quoted, mut end) = (1, false, None);
+        for (i, c) in body.char_indices() {
+            match c {
+                '\'' => quoted = !quoted,
+                '(' if !quoted => depth += 1,
+                ')' if !quoted => {
+                    depth -= 1;
+                    if depth == 0 {
+                        end = Some(i);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let end = end.expect("balanced CHECK");
+        checks.push(strip(&body[..end]));
+        rest = &body[end..];
+    }
+    // 11 column CHECKs and the table CHECK.
+    assert_eq!(checks.len(), 12);
+    for check in checks {
+        assert!(sane.contains(&check), "missing from GOAL_SANE_SQL: {check}");
+    }
+}
+
+/// Two faults at once: the first of the order of §4.2 is reported.
+#[test]
+fn the_first_fault_in_the_order_of_the_spec_is_reported() {
+    let f = Fixture::create();
+    let offline = f.without_disk();
+    let both = |change: &dyn Fn(&mut GoalNewDto)| {
+        let mut dto = new_goal(&uid(1), 1, 2);
+        change(&mut dto);
+        run(create_goal(&offline, &dto))
+    };
+    assert_eq!(
+        both(&|d| {
+            d.id = "ABC".to_owned();
+            d.title = String::new();
+        }),
+        Err(invalid("id"))
+    );
+    assert_eq!(
+        both(&|d| {
+            d.title = String::new();
+            d.tag = Some(String::new());
+        }),
+        Err(invalid("title"))
+    );
+    assert_eq!(
+        both(&|d| {
+            d.tag = Some(String::new());
+            d.unit = Some(String::new());
+        }),
+        Err(invalid("tag"))
+    );
+    assert_eq!(
+        both(&|d| {
+            d.current_value = -1;
+            d.due_on = Some("x".to_owned());
+        }),
+        Err(invalid("currentValue"))
+    );
+    assert_eq!(
+        both(&|d| {
+            d.target_value = 0;
+            d.due_on = Some("x".to_owned());
+        }),
+        Err(invalid("targetValue"))
+    );
 }
