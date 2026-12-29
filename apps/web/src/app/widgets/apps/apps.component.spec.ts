@@ -134,7 +134,7 @@ describe('AppsComponent', () => {
     expect(t.q('apps-verify')).not.toBeNull();
   });
 
-  it('links a changed or unconfirmed program to Settings, without any repository call', async () => {
+  it('links a changed or unconfirmed program to Settings, never launching it', async () => {
     const t = await render({
       seed: (r) => {
         r.seed({ label: 'Changed', status: 'changed' });
@@ -147,8 +147,8 @@ describe('AppsComponent', () => {
       `/settings?app=${fakeAppId(2)}#apps`,
     ]);
     expect(links[0].textContent?.trim()).toBe('Vérifier dans Réglages');
+    expect(links[0].getAttribute('aria-label')).toBe('Vérifier \u2068Changed\u2069 dans Réglages');
     expect(t.all('apps-launch')).toEqual([]);
-    expect(t.repo.calls.map((c) => c.method)).toEqual(['list']);
     expect(t.launch).not.toHaveBeenCalled();
   });
 
@@ -207,7 +207,73 @@ describe('AppsComponent', () => {
     expect(t.q('apps-load-error')).not.toBeNull();
     await t.click(t.q('apps-retry'));
     expect(t.q('apps-load-error')).toBeNull();
-    expect(t.q('apps-empty')).not.toBeNull();
+    expect(t.q('apps-none-allowed')).not.toBeNull();
+  });
+
+  it('shows "none allowed" with a link to Settings when no program is consented', async () => {
+    const t = await render({ appIds: [] });
+    expect(t.q('apps-none-allowed')).not.toBeNull();
+    expect(t.q('apps-empty')).toBeNull();
+    expect(t.q('apps-choose')).toBeNull();
+    expect(t.q('apps-open-settings-empty')?.getAttribute('href')).toBe('/settings#apps');
+  });
+
+  it('ignores a second click while a launch is pending', async () => {
+    const t = await render({ seed: (r) => r.seed({ label: 'Notes' }) });
+    let release: () => void = () => undefined;
+    t.launch.mockReturnValueOnce(new Promise<void>((resolve) => (release = resolve)));
+    t.q('apps-launch')?.click();
+    await t.settle();
+    t.q('apps-launch')?.click();
+    await t.settle();
+    expect(t.launch).toHaveBeenCalledTimes(1);
+    release();
+    await t.settle();
+    await t.click(t.q('apps-launch'));
+    expect(t.launch).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads the list again on window focus when ready, not otherwise', async () => {
+    const t = await render({ seed: (r) => r.seed({ label: 'Notes' }) });
+    const lists = () => t.repo.calls.filter((c) => c.method === 'list').length;
+    expect(lists()).toBe(1);
+    window.dispatchEvent(new Event('focus'));
+    await t.settle();
+    expect(lists()).toBe(2);
+  });
+
+  it('does not read the list again on focus while in error', async () => {
+    const repo = new FakeAppLauncherRepository();
+    repo.nextFailure = new AppLauncherError('storage', 'boom');
+    const failed = await renderWith(repo);
+    window.dispatchEvent(new Event('focus'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(failed.q('apps-load-error')).not.toBeNull();
+    expect(repo.calls.filter((c) => c.method === 'list')).toHaveLength(1);
+  });
+
+  it('isolates the label in the launch notice and in the tooltip of an unavailable program', async () => {
+    const t = await render({
+      seed: (r) => {
+        r.seed({ label: 'Notes' });
+        r.seed({ label: 'Gone', status: 'missing' });
+      },
+    });
+    await t.click(t.q('apps-launch'));
+    expect(t.q('apps-launched')?.textContent).toContain('\u2068Notes\u2069 : lancement demandé');
+    expect(t.q('apps-announce')?.textContent).toContain('\u2068Notes\u2069');
+    expect(t.q('apps-label')?.parentElement?.getAttribute('title')).toBe('\u2068Gone\u2069');
+  });
+
+  it('renders a repeated failure as a new alert so it is announced again', async () => {
+    const t = await render({ seed: (r) => r.seed({ label: 'Notes' }) });
+    t.launch.mockRejectedValue(new AppLauncherError('throttled', 'x', { retryAfterMs: 400 }));
+    await t.click(t.q('apps-launch'));
+    const first = t.q('apps-failure');
+    await t.click(t.q('apps-launch'));
+    const second = t.q('apps-failure');
+    expect(second).not.toBeNull();
+    expect(second).not.toBe(first);
   });
 
   it('closes the panel on Escape and puts the focus back on the opener', async () => {

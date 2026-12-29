@@ -1,6 +1,8 @@
 <div role="status" class="sr-only" data-testid="apps-announce">
-  @if (launched(); as label) {
-    {{ 'widgets.apps.launched' | transloco: { label: isolate(label) } }}
+  @for (key of [noticeSeq()]; track key) {
+    @if (launched(); as label) {
+      {{ 'widgets.apps.launched' | transloco: { label: isolate(label) } }}
+    }
   }
 </div>
 
@@ -51,19 +53,35 @@
         </p>
       }
       @if (failure(); as problem) {
-        <p
-          role="alert"
-          class="flash"
-          data-testid="apps-failure"
-          [class.flash-danger]="problem.severity === 'danger'"
-          [class.flash-attention]="problem.severity === 'attention'"
-        >
-          <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
-          {{ problem.message.key | transloco: problem.message.params }}
-        </p>
+        @for (key of [noticeSeq()]; track key) {
+          <p
+            role="alert"
+            class="flash"
+            data-testid="apps-failure"
+            [class.flash-danger]="problem.severity === 'danger'"
+            [class.flash-attention]="problem.severity === 'attention'"
+          >
+            <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
+            {{ problem.message.key | transloco: problem.message.params }}
+          </p>
+        }
       }
 
-      @if (rows().length === 0) {
+      @if (apps()?.length === 0) {
+        <div class="empty-state" data-testid="apps-none-allowed">
+          <i class="pi pi-th-large" aria-hidden="true"></i>
+          <p>{{ 'widgets.apps.noneAllowed' | transloco }}</p>
+          <a
+            routerLink="/settings"
+            fragment="apps"
+            class="btn"
+            data-testid="apps-open-settings-empty"
+            data-focus-key="choose"
+          >
+            {{ 'widgets.apps.openSettings' | transloco }}
+          </a>
+        </div>
+      } @else if (rows().length === 0) {
         <div class="empty-state" data-testid="apps-empty">
           <i class="pi pi-th-large" aria-hidden="true"></i>
           <p>{{ 'widgets.apps.empty' | transloco }}</p>
@@ -108,7 +126,7 @@
                 </button>
               } @else {
                 <app-launcher-icon [item]="app" />
-                <span class="min-w-0 flex-1 truncate" [attr.title]="app.label"
+                <span class="min-w-0 flex-1 truncate" [attr.title]="isolate(app.label)"
                   ><bdi data-testid="apps-label">{{ app.label }}</bdi></span
                 >
                 <span class="flex flex-none items-center gap-1 text-xs text-attention">

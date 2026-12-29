@@ -276,6 +276,7 @@
       "description": "Lance les programmes que vous avez autorisés dans Réglages.",
       "listLabel": "Programmes",
       "empty": "Aucun programme choisi.",
+      "noneAllowed": "Aucun programme autorisé.",
       "choose": "Choisir",
       "settings": "Réglages du widget",
       "loading": "Chargement…",

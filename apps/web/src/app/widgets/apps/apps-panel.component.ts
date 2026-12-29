@@ -44,7 +44,10 @@ export class AppsPanelComponent {
   private readonly selected = computed(() => this.ctx.config().appIds);
 
   protected readonly available = computed(() => this.apps() ?? []);
-  protected readonly atLimit = computed(() => this.selected().length >= APPS_MAX_IDS);
+  protected readonly atLimit = computed(() => {
+    const known = new Set(this.available().map((app) => app.id));
+    return this.selected().filter((id) => known.has(id)).length >= APPS_MAX_IDS;
+  });
 
   constructor() {
     afterNextRender(() => this.back().nativeElement.focus());
@@ -52,10 +55,6 @@ export class AppsPanelComponent {
 
   protected isChecked(id: string): boolean {
     return this.selected().includes(id);
-  }
-
-  protected isolate(label: string): string {
-    return `\u2068${label}\u2069`;
   }
 
   protected onPick(id: string, event: Event): void {

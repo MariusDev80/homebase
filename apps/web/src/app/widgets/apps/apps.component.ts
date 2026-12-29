@@ -67,6 +67,8 @@ export class AppsComponent {
   /** Label of the program just launched, shown for two seconds. */
   protected readonly launched = signal<string | null>(null);
   protected readonly failure = signal<Failure | null>(null);
+  /** Bumped at each notice so a repeated message is announced again. */
+  protected readonly noticeSeq = signal(0);
 
   /** Chosen programs in the order of the config; ids Rust no longer lists are ignored. */
   protected readonly rows = computed<readonly AppLauncher[]>(() => {
@@ -79,9 +81,14 @@ export class AppsComponent {
 
   private opener: OpenerKey = 'settings';
   private noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  private destroyed = false;
+  private loadGeneration = 0;
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => clearTimeout(this.noticeTimer));
+    inject(DestroyRef).onDestroy(() => {
+      this.destroyed = true;
+      clearTimeout(this.noticeTimer);
+    });
     void this.load(true);
   }
 
@@ -156,7 +163,9 @@ export class AppsComponent {
   }
 
   private setNotice(launched: string | null, failure: Failure | null, ms: number): void {
+    if (this.destroyed) return;
     clearTimeout(this.noticeTimer);
+    this.noticeSeq.update((n) => n + 1);
     this.launched.set(launched);
     this.failure.set(failure);
     if (ms > 0) {
@@ -169,10 +178,14 @@ export class AppsComponent {
 
   private async load(showLoading: boolean): Promise<void> {
     if (showLoading && this.apps() === null) this.loadState.set('loading');
+    const generation = ++this.loadGeneration;
     try {
-      this.apps.set(await this.launcher.list(this.ctx));
+      const list = await this.launcher.list(this.ctx);
+      if (generation !== this.loadGeneration) return;
+      this.apps.set(list);
       this.loadState.set('ready');
     } catch (cause) {
+      if (generation !== this.loadGeneration) return;
       // A failed background re-read keeps what is displayed.
       if (this.apps() !== null) return;
       this.loadState.set(

@@ -107,6 +107,15 @@ describe('AppsPanelComponent', () => {
     expect(t.q('apps-panel-limit')).not.toBeNull();
   });
 
+  it('does not count stale ids against the limit', async () => {
+    const t = await render(
+      [app(1), app(2)],
+      [...Array.from({ length: 29 }, (_, i) => `gone-${i}`), fakeAppId(1)],
+    );
+    expect(t.pick(2)?.disabled).toBe(false);
+    expect(t.q('apps-panel-limit')).toBeNull();
+  });
+
   it('shows an empty state with a link to Settings when nothing is allowed', async () => {
     const t = await render([]);
     expect(t.q('apps-panel-none')).not.toBeNull();

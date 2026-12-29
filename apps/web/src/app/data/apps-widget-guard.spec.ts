@@ -1,20 +1,29 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 
 // Spec app-launchers CA-AL-13: the widget reaches Rust only through core/apps (list and launch).
-// It must never touch the repository, the add / confirm commands, or any command name.
+// It must never touch the repository, the add / confirm / rename / remove commands, or any command
+// name. Plain substrings on purpose: dynamic import() and double quotes are caught too.
 const FORBIDDEN = [
   'app-launchers.tokens',
   'APP_LAUNCHER_REPOSITORY',
+  'AppLauncherRepository',
+  'data/tauri',
+  '@tauri-apps/',
   'reconfirm',
   '.request(',
+  '.rename(',
+  '.remove(',
+  '.delete(',
   'app_launcher_',
 ];
 
-function sources(): string[] {
-  const dir = new URL('../widgets/apps/', import.meta.url);
-  return readdirSync(dir)
-    .filter((name) => /\.(ts|html)$/.test(name) && !name.endsWith('.spec.ts'))
-    .map((name) => readFileSync(new URL(name, dir), 'utf8'));
+function sources(dir = new URL('../widgets/apps/', import.meta.url)): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    if (entry.isDirectory()) return sources(new URL(`${entry.name}/`, dir));
+    return /\.(ts|html)$/.test(entry.name) && !entry.name.endsWith('.spec.ts')
+      ? [readFileSync(new URL(entry.name, dir), 'utf8')]
+      : [];
+  });
 }
 
 describe('apps widget guard', () => {
@@ -22,7 +31,7 @@ describe('apps widget guard', () => {
     expect(sources().length).toBeGreaterThanOrEqual(6);
   });
 
-  it('contains none of the forbidden tokens', () => {
+  it('contains none of the forbidden substrings', () => {
     const texts = sources();
     for (const token of FORBIDDEN) {
       expect(
@@ -30,11 +39,5 @@ describe('apps widget guard', () => {
         token,
       ).toEqual([]);
     }
-  });
-
-  it('imports the launcher only through core/apps', () => {
-    const imports = sources().join('\n');
-    expect(imports).not.toMatch(/from '[^']*\/data\/tauri\//);
-    expect(imports).not.toMatch(/@tauri-apps\//);
   });
 });
