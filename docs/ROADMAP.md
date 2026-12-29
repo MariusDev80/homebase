@@ -112,7 +112,7 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
 - [x] (S) Lot AL2 : commandes `app_launcher_*`, sélecteur et consentement natifs, lancement, capacités et gardes (revu)
 - [x] (S) Lot AL3 : couche `data/`, service `core/apps`, Réglages « Applications » (revu)
 - [x] (S) Lot AL4 : widget Applications (revu)
-- [ ] Vérifications manuelles M-AL-1 à M-AL-17 (Marius)
+- [x] Vérifications manuelles M-AL-1 à M-AL-17 : validées par Marius le 2026-12-29
 - [ ] (S) Widget objectifs (édition manuelle, durées, étiquettes)
 - [ ] (O→S) Sauvegardes : contraintes `CHECK` non revérifiées à la restauration (`PRAGMA integrity_check` sur la connexion `read_only` de `backup/validate.rs` ne les contrôle pas, constaté en AL2 des raccourcis d'applications) ; concevoir une vérification explicite sans ouvrir l'archive en écriture
 - [x] (S) Bundle (arbitrage R5, option 3) : avertissement initial relevé de 500 à 525 kB ; référence enregistrée dans `apps/web/bundle-baseline.json` (482,83 kB, brut) que la CI fait respecter à 2 kB près (`check-initial-size.mjs`, mise à jour : `npm run web:bundle-baseline` après un build) ; réserve toujours disponible : PrimeIcons réduit aux icônes utilisées et palette Aura minimale (≈ −14 kB)
