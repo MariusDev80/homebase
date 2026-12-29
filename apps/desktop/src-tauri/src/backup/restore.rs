@@ -213,7 +213,10 @@ pub fn write_report(
 
 /// Removes `restore-staging.tmp\`, then validates and extracts `archive` into it (spec 4.7).
 /// Nothing irreversible happens here: a failure leaves no staging folder behind.
-pub async fn prepare_restore(root: DataRoot, archive: PathBuf) -> Result<Manifest, BackupError> {
+pub(super) async fn prepare_restore(
+    root: DataRoot,
+    archive: PathBuf,
+) -> Result<Manifest, BackupError> {
     let staging = root.restore_staging();
     blocking(move || remove_with_retry(&staging)).await??;
     extract_validated(&archive, &root.restore_staging()).await
@@ -226,7 +229,7 @@ pub async fn prepare_restore(root: DataRoot, archive: PathBuf) -> Result<Manifes
 /// Gap in the spec (4.8, step 2): with no database at all (R6), there is nothing to back up and
 /// `create_backup` answers `NoDatabase`; that case continues without `pre-restore` instead of
 /// making the recovery impossible.
-pub async fn commit_restore(
+pub(super) async fn commit_restore(
     root: DataRoot,
     clock: Arc<dyn Clock>,
     protect: Vec<String>,

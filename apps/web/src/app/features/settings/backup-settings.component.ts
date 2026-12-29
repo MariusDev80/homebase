@@ -525,6 +525,7 @@ export class BackupSettingsComponent implements OnInit {
     if (this.operation() !== null) return undefined;
     this.error.set(null);
     this.successKey.set(null);
+    this.declined.set(false);
     this.operation.set(operation);
     try {
       return await action();

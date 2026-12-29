@@ -335,6 +335,7 @@
       },
       "latencySr": "Latence : {{ value }}",
       "age": "Vérifié {{ when }}",
+      "ageDate": "Vérifié le {{ date }}",
       "stale": "Donnée ancienne",
       "missing": {
         "label": "Service inconnu",
@@ -1195,7 +1196,7 @@
   },
   "common": {
     "desktopOnly": "Disponible uniquement dans l'application Windows.",
-    "unavailable": "Indisponible (restauration en attente de redémarrage, ou application lancée hors Homebase)."
+    "unavailable": "Indisponible (restauration en attente de redémarrage ou base inaccessible)."
   },
   "netAccess": {
     "title": "Accès réseau",

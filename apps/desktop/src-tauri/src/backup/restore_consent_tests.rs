@@ -74,6 +74,8 @@ struct FakeWindow {
     minimized_calls: AtomicI64,
     /// From this call of `is_minimized` on (1-based) the window reports minimised; -1 = never.
     minimize_from_call: AtomicI64,
+    /// When set, the 2nd call of `is_minimized` asserts that this file exists (validation done).
+    expect_on_call_2: Mutex<Option<std::path::PathBuf>>,
 }
 
 impl FakeWindow {
@@ -84,6 +86,7 @@ impl FakeWindow {
             focused: AtomicBool::new(true),
             minimized_calls: AtomicI64::new(0),
             minimize_from_call: AtomicI64::new(-1),
+            expect_on_call_2: Mutex::new(None),
         })
     }
 }
@@ -95,6 +98,11 @@ impl WindowState for FakeWindow {
 
     fn is_minimized(&self) -> bool {
         let call = self.minimized_calls.fetch_add(1, Ordering::SeqCst) + 1;
+        if call == 2 {
+            if let Some(path) = self.expect_on_call_2.lock().expect("lock").as_ref() {
+                assert!(path.is_file(), "the validation must precede the check");
+            }
+        }
         let from = self.minimize_from_call.load(Ordering::SeqCst);
         self.minimized.load(Ordering::SeqCst) || (from >= 0 && call >= from)
     }
@@ -221,7 +229,7 @@ fn paris() -> jiff::tz::TimeZone {
 #[test]
 fn the_internal_text_is_exact() {
     let m = manifest(BackupKind::Daily, ARCHIVE_AT, None);
-    let (title, body) = restore_consent_text(&m, RestoreOrigin::Internal, &paris());
+    let (title, body) = restore_consent_text(&m, RestoreOrigin::Internal, &paris(), "Europe/Paris");
     assert_eq!(title, "Homebase : restauration d'une sauvegarde");
     let expected = "Autoriser Homebase à remplacer vos données actuelles par cette sauvegarde ?\n\nType : Quotidienne\nDate : 28/12/2026 à 16:15 (Europe/Paris)\nSource : dossier des sauvegardes de Homebase\nCréée par : Homebase 0.0.0\nContenu : base seulement (les images actuelles sont conservées)\n\nTout ce qui a été modifié depuis cette sauvegarde sera perdu. Les programmes autorisés au lancement et les accès réseau redeviendront ceux de la sauvegarde, y compris ceux que vous avez retirés depuis. Une sauvegarde de sécurité est faite avant, puis Homebase redémarre.\n\nNe confirmez que si vous venez de demander cette restauration.";
     assert_eq!(body, expected);
@@ -262,7 +270,7 @@ fn kind_labels_match_fr_json() {
 fn the_content_line_covers_every_case() {
     let line = |images| {
         let m = manifest(BackupKind::Manual, ARCHIVE_AT, images);
-        let (_, body) = restore_consent_text(&m, RestoreOrigin::Internal, &paris());
+        let (_, body) = restore_consent_text(&m, RestoreOrigin::Internal, &paris(), "Europe/Paris");
         body.lines()
             .find_map(|l| l.strip_prefix("Contenu : "))
             .expect("line")
@@ -288,10 +296,10 @@ fn the_content_line_covers_every_case() {
 
 #[test]
 fn the_date_line_shows_the_zone() {
-    let date = |at: &str, zone: &str| {
+    let date = |at: &str, name: &str| {
         let m = manifest(BackupKind::Manual, at, None);
-        let zone = parse_time_zone(zone).expect("zone");
-        let (_, body) = restore_consent_text(&m, RestoreOrigin::Internal, &zone);
+        let zone = parse_time_zone(name).expect("zone");
+        let (_, body) = restore_consent_text(&m, RestoreOrigin::Internal, &zone, name);
         body.lines()
             .find_map(|l| l.strip_prefix("Date : "))
             .expect("line")
@@ -318,7 +326,7 @@ fn the_date_line_shows_the_zone() {
 #[test]
 fn the_external_text_names_no_path() {
     let m = manifest(BackupKind::Manual, ARCHIVE_AT, Some(2));
-    let (title, body) = restore_consent_text(&m, RestoreOrigin::External, &paris());
+    let (title, body) = restore_consent_text(&m, RestoreOrigin::External, &paris(), "Europe/Paris");
     assert!(body.contains("Source : fichier choisi sur ce PC"));
     assert!(!body.contains('\\') && !body.contains(":\\"));
     assert!(wide(&body).is_some() && wide(&title).is_some());
@@ -554,6 +562,8 @@ fn a_window_minimised_during_the_validation_is_refused() {
     let f = Fixture::new(true);
     // 1st call: `ConsentGate::begin`; 2nd: the check made after the validation.
     f.window.minimize_from_call.store(2, Ordering::SeqCst);
+    *f.window.expect_on_call_2.lock().expect("lock") =
+        Some(f.root.restore_staging().join("homebase.db"));
     assert_eq!(
         f.restore(f.internal(), "UTC"),
         Err(BackupError::WindowHidden)
@@ -593,4 +603,14 @@ fn an_accepted_external_restore_is_staged_and_picked_zip_removed() {
         f.state.try_acquire().err(),
         Some(BackupError::RestartPending)
     );
+}
+
+#[test]
+fn a_zone_without_iana_name_falls_back_to_the_received_string() {
+    let m = manifest(BackupKind::Manual, "2026-12-29T15:15:00.000Z", None);
+    let fixed = jiff::tz::TimeZone::fixed(jiff::tz::offset(2));
+    assert_eq!(fixed.iana_name(), None);
+    let (_, body) = restore_consent_text(&m, RestoreOrigin::Internal, &fixed, "Etc/GMT-2");
+    assert!(body.contains("(Etc/GMT-2)"));
+    assert!(!body.contains("()"));
 }

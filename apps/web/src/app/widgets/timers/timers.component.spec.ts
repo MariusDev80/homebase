@@ -226,6 +226,17 @@ describe('TimersComponent', () => {
     );
   });
 
+  it('refuses a hidden character in the label before calling the repository', async () => {
+    const t = await render();
+    await t.type('timers-label', 'a\u200Bb');
+    await t.click(t.q('timers-start-stopwatch'));
+    expect(t.q('timers-action-error')?.textContent).toContain(
+      'Le libellé est trop long ou contient des caractères non autorisés.',
+    );
+    expect(t.all('timers-row')).toHaveLength(0);
+    expect(t.sessions.items).toHaveLength(0);
+  });
+
   it('shows the desktop-only banner outside Tauri and disables the start buttons', async () => {
     const t = await render({
       prepare: (sessions) => sessions.failNext(new DataError('unavailable', 'no tauri')),
@@ -301,6 +312,16 @@ describe('TimersComponent', () => {
       await t.settle(STOPWATCH_DETAIL_SAVE_DEBOUNCE_MS);
       expect(t.text('stopwatch-detail-error')).toBe(
         'Homebase est occupé : réessayez dans un instant.',
+      );
+    });
+
+    it('refuses a hidden character in the renamed label without calling the repository', async () => {
+      const t = await openDetail();
+      await t.type('stopwatch-detail-label', 'Re\u202Electure');
+      await t.settle(STOPWATCH_DETAIL_SAVE_DEBOUNCE_MS);
+      expect(t.sessions.calls.rename).toBe(0);
+      expect(t.text('stopwatch-detail-error')).toBe(
+        'Le libellé est trop long ou contient des caractères non autorisés.',
       );
     });
 

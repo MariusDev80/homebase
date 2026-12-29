@@ -4,5 +4,6 @@
 [advisories]
 # No ignored advisory. History: RUSTSEC-2026-0459 (libsqlite3-sys 0.30.1, SQLite < 3.54.0) and
 # RUSTSEC-2023-0071 (rsa via sqlx-mysql) were ignored from 2026-11-16 until tauri-plugin-sql 2.7 /
-# sqlx 0.9 (libsqlite3-sys 0.40, SQLite 3.54.1, no sqlx-mysql/rsa in Cargo.lock).
+# sqlx 0.9 (libsqlite3-sys 0.40, SQLite 3.54.1). rsa is gone from Cargo.lock; sqlx-mysql 0.9.1 is
+# still listed there but compiled for no target.
 ignore = []

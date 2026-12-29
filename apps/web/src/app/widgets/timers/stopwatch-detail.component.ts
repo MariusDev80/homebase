@@ -18,6 +18,7 @@ import { TimeSessionStore } from '../../core/timers';
 import { TimeDisplay, createNowSignal, durationBetween, formatClock } from '../../core/time';
 import { PendingWrites } from '../../core/widgets';
 import { SCHEDULE_LIMITS } from '../../data';
+import { HIDDEN_CHARS } from '../../core/text';
 import { commandErrorKey, durationLabel, sessionNameKey } from './timer-format';
 
 /** Delay between the last keystroke in the label and the automatic save (DESIGN.md, panel). */
@@ -183,6 +184,12 @@ export class StopwatchDetailComponent {
     const label = draft.trim();
     // The draft stays as typed (trailing spaces included) until the panel closes.
     if (label === session.label) return true;
+    if (HIDDEN_CHARS.test(label)) {
+      this.saveFailed = true;
+      this.errorKey.set('widgets.timers.errors.label');
+      this.saveState.set('error');
+      return false;
+    }
     this.saveState.set('saving');
     try {
       await this.store.rename(session.id, label);

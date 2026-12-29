@@ -397,6 +397,23 @@ describe('BackupSettingsComponent', () => {
     await vi.waitFor(() => expect(document.activeElement).toBe(button));
   });
 
+  it('drops the "restoration cancelled" message when another operation starts', async () => {
+    const { backup, fixture, el, q, settle } = await setup(true, overviewOf([info()]));
+    backup.restore.mockRejectedValue(new BackupError({ kind: 'declined' }));
+    el.querySelector<HTMLButtonElement>('[data-testid="backup-restore"]')?.click();
+    (await confirmButton(fixture)).click();
+    await vi.waitFor(() => expect(backup.restore).toHaveBeenCalled());
+    await settle();
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(el.querySelector('[data-testid="backup-declined"]')).not.toBeNull();
+    });
+    q('backup-create')?.click();
+    await settle();
+    expect(backup.create).toHaveBeenCalled();
+    expect(el.querySelector('[data-testid="backup-declined"]')).toBeNull();
+  });
+
   it('keeps the window open with the seconds to wait when another dialog is open', async () => {
     const { backup, fixture, el, settle } = await setup(true, overviewOf([info()]));
     backup.restore.mockRejectedValue(new BackupError({ kind: 'dialog_busy', retryAfterMs: 7_300 }));

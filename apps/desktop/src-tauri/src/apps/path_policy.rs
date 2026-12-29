@@ -2,6 +2,7 @@
 //! `check_picked` runs before Homebase opens anything, the other functions work on values the
 //! caller has read.
 
+use crate::data::validate::has_hidden_char;
 use serde::Serialize;
 use std::path::Path;
 
@@ -139,7 +140,8 @@ pub fn check_attributes(attributes: u32, size: u64) -> Result<(), Unsupported> {
 }
 
 /// File name without its `.exe` extension, trimmed, cut to 80 UTF-16 units on a character
-/// boundary; « Application » when nothing is left.
+/// boundary, with the characters that `has_hidden_char` refuses removed; « Application » when
+/// nothing is left.
 pub fn default_label(path: &str) -> String {
     let name = path.rsplit(['\\', '/']).next().unwrap_or("");
     let stem = match name.rsplit_once('.') {
@@ -148,7 +150,11 @@ pub fn default_label(path: &str) -> String {
     };
     let mut label = String::new();
     let mut units = 0;
-    for c in stem.trim().chars() {
+    for c in stem
+        .trim()
+        .chars()
+        .filter(|c| !has_hidden_char(c.encode_utf8(&mut [0; 4])))
+    {
         units += c.len_utf16();
         if units > MAX_LABEL_UNITS {
             break;
@@ -336,6 +342,8 @@ mod tests {
         assert_eq!(default_label(r"C:\a\ .exe"), "Application");
         assert_eq!(default_label(r"C:\a\.exe"), "Application");
         assert_eq!(default_label(""), "Application");
+        assert_eq!(default_label("C:\\a\\a\u{200B}b\u{202E}.exe"), "ab");
+        assert_eq!(default_label("C:\\a\\\u{200B}.exe"), "Application");
     }
 
     #[test]

@@ -411,6 +411,18 @@ describe('ServiceStatusComponent', () => {
     expect(age?.textContent).toContain('Vérifié il y a 4 minutes');
   });
 
+  it('shows a dated label once the result is older than 30 days', async () => {
+    const t = await render({
+      seed: nas,
+      prepare: (api) =>
+        api.respond(fakeProbeResultPayload('net-1', { checkedAt: '2026-09-01T10:00:00.000Z' })),
+    });
+    const age = t.q('ss-age');
+    expect(age?.textContent).toContain('Vérifié le ');
+    expect(age?.textContent).toContain('2026');
+    expect(age?.textContent).not.toContain('Vérifié 0');
+  });
+
   it('pauses when offline and resumes when back online', async () => {
     const t = await render({ seed: threeTargets, prepare: threeAnswers });
     window.dispatchEvent(new Event('offline'));

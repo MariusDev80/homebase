@@ -68,12 +68,12 @@ fn content_line(manifest: &Manifest) -> String {
     }
 }
 
-fn date_line(manifest: &Manifest, zone: &TimeZone) -> String {
+fn date_line(manifest: &Manifest, zone: &TimeZone, zone_name: &str) -> String {
     let Ok(at) = parse_instant(&manifest.created_at) else {
         return UNKNOWN_DATE.to_owned();
     };
     let local = zone.to_datetime(at);
-    let name = zone.iana_name().unwrap_or("");
+    let name = zone.iana_name().unwrap_or(zone_name);
     format!(
         "{:02}/{:02}/{:04} à {:02}:{:02} ({name})",
         local.day(),
@@ -85,11 +85,13 @@ fn date_line(manifest: &Manifest, zone: &TimeZone) -> String {
 }
 
 /// (title, body) of the confirmation. Pure: only the validated manifest, the origin chosen by the
-/// Rust code and the validated zone.
+/// Rust code and the validated zone. `zone_name` is the received string, used when the zone has
+/// no IANA name of its own.
 pub fn restore_consent_text(
     manifest: &Manifest,
     origin: RestoreOrigin,
     zone: &TimeZone,
+    zone_name: &str,
 ) -> (String, String) {
     let source = match origin {
         RestoreOrigin::Internal => "dossier des sauvegardes de Homebase",
@@ -98,7 +100,7 @@ pub fn restore_consent_text(
     let body = format!(
         "{QUESTION}\n\nType : {}\nDate : {}\nSource : {source}\nCréée par : Homebase {}\nContenu : {}\n\n{CONSEQUENCES}\n\n{WARNING}",
         kind_label(manifest.kind),
-        date_line(manifest, zone),
+        date_line(manifest, zone, zone_name),
         manifest.app_version,
         content_line(manifest),
     );
@@ -179,7 +181,7 @@ pub(crate) async fn restore_with_consent(
         return Err(BackupError::WindowHidden);
     }
     // 7.
-    let (title, body) = restore_consent_text(&manifest, origin, &zone);
+    let (title, body) = restore_consent_text(&manifest, origin, &zone, time_zone);
     let prompt = env.prompt.clone();
     let allowed = tauri::async_runtime::spawn_blocking(move || prompt.ask(&title, &body))
         .await

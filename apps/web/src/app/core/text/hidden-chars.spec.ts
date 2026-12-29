@@ -36,3 +36,26 @@ describe('hidden character sets', () => {
     expect(REMOVED_TEXT_CHARS.test('Hello é 世界')).toBe(false);
   });
 });
+
+describe('HIDDEN_CHARS parity with Rust has_hidden_char', () => {
+  const refused = [
+    ...[0x0000, 0x0009, 0x000a, 0x001f, 0x007f, 0x0085, 0x009f],
+    ...[0x061c, 0x180e, 0x2028, 0x2029, 0xfeff],
+    ...[0x200b, 0x200c, 0x200d, 0x200e, 0x200f],
+    ...[0x202a, 0x202b, 0x202c, 0x202d, 0x202e],
+    ...[0x2060, 0x2061, 0x2062, 0x2063, 0x2064],
+    ...[0x2066, 0x2067, 0x2068, 0x2069],
+  ];
+
+  it.each(refused)('refuses U+%i', (code) => {
+    expect(HIDDEN_CHARS.test(`a${String.fromCodePoint(code)}b`)).toBe(true);
+  });
+
+  it('refuses nothing else around the ranges (U+2065 is the boundary)', () => {
+    for (const code of [0x2065, 0x206a, 0x200a, 0x202f, 0x00a0, 0x2010, 0x2070]) {
+      expect(HIDDEN_CHARS.test(`a${String.fromCodePoint(code)}b`), `U+${code.toString(16)}`).toBe(
+        false,
+      );
+    }
+  });
+});

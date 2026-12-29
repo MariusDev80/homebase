@@ -57,6 +57,7 @@ updates:
       # feed-rs is pinned (=3.0.0): 3.1 moves to jiff 1.x and breaks src/feed/parse.rs.
       # It will be handled with the jiff 1.x pass in phase 6.
       - dependency-name: 'feed-rs'
+        versions: ['>=3.1']
 
   - package-ecosystem: github-actions
     directory: /

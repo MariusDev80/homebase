@@ -45,6 +45,8 @@ const LEVEL_VIEW: Readonly<Record<RowLevel, { icon: string; tone: string }>> = {
 };
 
 const MINUTE_MS = 60_000;
+/** Same limit as `TimeDisplay.formatRelative` (30 days): beyond it, it returns a bare date. */
+const RELATIVE_MAX_MS = 30 * 24 * 60 * MINUTE_MS;
 const ANNOUNCE_DELAY_MS = 1000;
 const ANNOUNCE_MAX_NAMED = 3;
 const KNOWN_LEVELS: readonly RowLevel[] = ['online', 'degraded', 'offline'];
@@ -381,13 +383,24 @@ export class ServiceStatusComponent {
               ? null
               : this.t('widgets.serviceStatus.detail.mcVersion', { version: mc.versionName }),
           motd: mc?.motdLines ?? [],
-          age: this.t('widgets.serviceStatus.age', {
-            when: this.timeDisplay.formatRelative(result.checkedAt, now),
-          }),
+          age: this.ageText(result.checkedAt, now),
           stale: isStale(result.checkedAt, now, intervalMs),
         });
       }
     }
+  }
+
+  /** « Vérifié il y a … », or « Vérifié le … » once the relative form gives way to a bare date. */
+  private ageText(checkedAt: InstantIso, now: InstantIso): string {
+    const elapsed = durationBetween(checkedAt, now);
+    if (elapsed < -MINUTE_MS || elapsed >= RELATIVE_MAX_MS) {
+      return this.t('widgets.serviceStatus.ageDate', {
+        date: this.timeDisplay.formatInstant(checkedAt, 'date'),
+      });
+    }
+    return this.t('widgets.serviceStatus.age', {
+      when: this.timeDisplay.formatRelative(checkedAt, now),
+    });
   }
 
   private players(online: number | null, max: number | null): string | null {

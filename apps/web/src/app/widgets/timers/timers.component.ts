@@ -24,6 +24,7 @@ import {
   formatClock,
   toLocalDate,
 } from '../../core/time';
+import { HIDDEN_CHARS } from '../../core/text';
 import { injectWidgetContext } from '../../core/widgets';
 import { SCHEDULE_LIMITS } from '../../data';
 import type { Reminder, ReminderInput, TimeSession } from '../../data';
@@ -223,10 +224,15 @@ export class TimersComponent {
 
   private async start(kind: 'countdown' | 'stopwatch', durationMs: number | null): Promise<void> {
     if (this.busy()) return;
+    const label = this.label().trim();
+    if (HIDDEN_CHARS.test(label)) {
+      this.actionError.set('widgets.timers.errors.label');
+      return;
+    }
     this.busy.set(true);
     this.actionError.set(null);
     try {
-      await this.store.start({ kind, label: this.label().trim(), durationMs });
+      await this.store.start({ kind, label, durationMs });
     } catch (error) {
       this.failAction(error);
     } finally {

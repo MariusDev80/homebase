@@ -1160,5 +1160,11 @@ fn backup_restore_opens_the_native_confirmation() {
             !production_part(&text).contains("stage_restore"),
             "{path} stages a restoration without the native confirmation"
         );
+        if !path.ends_with("/src/backup/restore_consent.rs") {
+            assert!(
+                !production_part(&text).contains("commit_restore"),
+                "{path} commits a restoration without the native confirmation"
+            );
+        }
     }
 }
