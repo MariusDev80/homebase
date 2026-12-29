@@ -326,13 +326,13 @@ export function habitEvents(
 ### 3.7 Textes (`widgets.calendar.*`)
 - **Modifiés** :
   - `allDay` : « Toute la journée » (A1) ;
-  - `description` : « Rappels, tâches et habitudes, en agenda ou par mois » ;
+  - `description` : « Rappels, tâches, habitudes et objectifs, en agenda ou par mois » (amendé par goals-widget, 2026-12-29) ;
   - `eventNameOverdue` est remplacé par `eventNameStatus` : « {{name}}, {{status}} ».
 - **Ajoutés** :
   - statuts : `projected` « répétition prévue », `done` « fait », `planned` « à faire » ;
   - fiche : `projectedLabel` « Répétition prévue : elle deviendra l'échéance quand la précédente sera cochée. », `doneLabel` « Fait », `plannedLabel` « À faire », `recurringTodo` « Échéance d'une tâche répétée » ;
-  - source : `source.habits` « Habitude » ;
-  - lot CO4 : `sources` « Sources affichées », `sourcesActive` « Sources affichées (filtre actif) », `sourceName.reminders` « Rappels », `sourceName.todo` « Tâches », `sourceName.habits` « Habitudes », `allHidden` « Toutes les sources sont masquées. ».
+  - source : `source.habits` « Habitude » ; `source.goals` « Objectif » (goals-widget) ;
+  - lot CO4 : `sources` « Sources affichées », `sourcesActive` « Sources affichées (filtre actif) », `sourceName.reminders` « Rappels », `sourceName.todo` « Tâches », `sourceName.habits` « Habitudes », `sourceName.goals` « Objectifs » (goals-widget), `allHidden` « Toutes les sources sont masquées. ».
 - **Exemples de noms accessibles** :
   - « Tâche : Sortir les poubelles, mercredi 25 novembre 2026, toute la journée, répétition prévue » ;
   - « Habitude : Méditer, mercredi 18 novembre 2026, 20:00, fait » ;

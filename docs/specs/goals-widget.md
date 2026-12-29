@@ -504,7 +504,7 @@ Commandes de chaque lot : `npm run format:check`, `npm run lint`, `npm run test`
 ---
 
 ## 13. Amendements
-*Appliqués le 2026-12-29* (PLAN, ADR-001 à ADR-004, DESIGN, SECURITY-NOTES, ROADMAP), sauf `docs/specs/calendar-occurrences.md` §3.7 (noms de source du calendrier, à reporter en fin de G3).
+*Appliqués le 2026-12-29* (PLAN, ADR-001 à ADR-004, DESIGN, SECURITY-NOTES, ROADMAP, puis `docs/specs/calendar-occurrences.md` §3.7 en fin de G3).
 - **`docs/ROADMAP.md`, phase 3** : *appliqué le 2026-12-29* (spec cochée, lots G1 à G3 et vérifications M-GO-1 à M-GO-8). Reste, en fin de lots : à la ligne « Sauvegardes : contraintes CHECK non revérifiées… », ajouter « `goals` : contrôle explicite à la restauration (étape 5b) et lecture tolérante (spec goals-widget GT3) ».
 - **`docs/PLAN.md` §5 « Objectifs »** : « *Amendement (spec goals-widget)* : valeur actuelle / cible entières avec unité libre, atteint à la cible ; échéance facultative (date murale) affichée dans le Calendrier ; une étiquette libre, filtre par widget ; objectifs globaux, archivables ; sans historique ; table `goals` (V11) en commandes Rust ; sauvegarde seulement (`docs/specs/goals-widget.md`). »
 - **ADR-001 §3.2** (`loadCalendarSource`) : « *Amendement (spec goals-widget)* : source `goals`. »
@@ -540,3 +540,7 @@ Revue indépendante, verdict « OK avec réserves », rien de critique ; tout es
 19. Avertissement sur la garde `SQL_ON_TABLE` insensible à la casse (§5.1, G2).
 20. **Lecture et `parseCount`** (décision de l'orchestrateur après la revue de G2) : `parseCount` retire les zéros de tête avant de compter les chiffres, donc `"000000000000001"` est `ok` ; épinglé par un test.
 21. **Lecture UTF-8** (revue de G1) : `goal_list` lit les textes en octets (`CAST(… AS BLOB)`) et écarte, ligne par ligne, celles dont un texte n'est pas de l'UTF-8 valide (comptées avec les lignes hors `CHECK`) ; les autres tables n'ont pas cette tolérance (SECURITY-NOTES, ROADMAP).
+22. **Décisions après la revue de G3** (orchestrateur, 2026-12-29) :
+    - **Abandon de saisie** (§6.4) : Échap, « Annuler » et « Retour » dans la fiche ferment aussitôt si rien n'a changé ; sinon ils demandent confirmation (`discardQuestion`, « Continuer la modification »), comme la fiche des habitudes.
+    - **Section Archivés** (§6.3) : elle suit le filtre d'étiquette du widget (comparaison `sameTag`) ; sans filtre, elle montre tous les objectifs archivés. Un tableau « SkyBlock » ne liste, ne restaure ni ne supprime que des objectifs SkyBlock.
+    - **Restauration** : un objectif archivé se restaure seulement depuis la section Archivés ; la fiche n'a pas de bouton « Restaurer » (les objectifs archivés n'ont pas de fiche).
