@@ -74,3 +74,66 @@ Le front n'a **aucune** permission `sql:*` : il lit et écrit les données par d
   par `ProbeService` ; MOTD et réponses en texte par interpolation.
 - Jetons (phase 6) : gestionnaire d'identifiants Windows, côté Rust, attachés seulement à un
   Endpoint fixe sans redirection, jamais relisibles par le front.
+
+## Lancement d'applications (spec app-launchers)
+
+*Amendement (spec `docs/specs/app-launchers.md`, acceptée le 2026-12-29, branche `phase-3-apps`)*.
+
+- Le front ne transmet jamais de chemin, d'argument ni de répertoire : les six commandes
+  `app_launcher_*` ne prennent qu'un identifiant (et le fuseau IANA pour la date des dialogues),
+  garde `app_launcher_commands_take_no_path`. Ajout et nouvel accord : sélecteur de fichier
+  Windows puis dialogue de consentement natif, ouverts par le Rust (« Annuler » par défaut ; un
+  dialogue à la fois, 10 s après un refus, jamais fenêtre cachée ; verrou partagé avec l'accès
+  réseau). Lancement par `std::process::Command` (CreateProcessW, jamais de shell), sans
+  argument ni élévation, seul endroit du crate (`launch.rs`, garde `process_spawn_only_in_launcher`).
+  Aucune permission `shell:*`, `process:*`, `fs:*` ni `dialog:*` ; aucun `unsafe` ajouté.
+- Menaces couvertes (T1 à T9) :
+  - T1, T2 : un script injecté ne peut ni passer de chemin, ni choisir un fichier, ni cliquer
+    « Autoriser » ; lancement par identifiant d'une ligne consentie et scellée.
+  - T3 : fenêtre visible, non réduite et active exigée ; 1 lancement par application et par
+    seconde, 5 au plus par 10 s.
+  - T4 : libellé et icône n'apparaissent jamais dans un dialogue natif (seuls nom de fichier et
+    chemin, tirés du disque) ; Réglages affichent le chemin complet à côté de l'icône ; libellé
+    isolé pour le bidi dans tout affichage (`<bdi>`, U+2068…U+2069).
+  - T5 : liste blanche `.exe` ; contrôles lexicaux avant tout accès disque (réseau, `\\?\`,
+    flux alternatif, caractères de contrôle ou bidi) ; liens, alias et fichiers OneDrive refusés ;
+    chemin canonique recomparé à chaque lancement.
+  - T6 : empreinte taille + date d'écriture revérifiée à chaque lancement ; changement = refus et
+    nouveau consentement (« Vérifier et autoriser » dans Réglages).
+  - T7 : sauvegarde fabriquée, voir le sceau ci-dessous. T8 : jamais `runas` ni `ShellExecute`.
+  - T9 : exécutable dont les ressources visent l'analyseur d'icône ou la WebView, voir ci-dessous.
+- Sceau et clé : chaque ligne de `app_launchers` (Rust seulement, hors export JSON) porte
+  `consent_mac`, un HMAC-SHA256 de l'identifiant, du chemin, de la taille, de la date et du
+  SHA-256 de l'icône, sous une clé de 128 bits tenue dans le fichier `app-launchers.id` (racine
+  des données). La clé ne quitte jamais ce fichier : ni base, ni sauvegarde, ni export, ni
+  journal, ni front (garde `install_key_stays_in_apps_module`). Fichier absent : créé ; contenu
+  invalide : remplacé (toutes les lignes deviennent « à confirmer », ce qui est sûr) ; erreur
+  d'E/S transitoire : rien n'est réécrit, les lignes sont « à confirmer » jusqu'au prochain accès
+  réussi. Sceau invalide (archive d'une autre installation ou fabriquée, clé perdue) : lancement
+  refusé, icône jamais envoyée au front, nouvel accord dans Réglages. Le libellé n'est pas scellé.
+- Icône : lue **après** l'accord seulement, en Rust pur (`apps/icon.rs`, seul fichier qui utilise
+  `object` et `ico`, garde `pe_and_icon_parsing_stay_in_icon_module`), lectures bornées avant
+  allocation (64 Kio d'en-têtes, 16 Mio de ressources, 1 Mio par image, 4096 entrées de tables,
+  3 images essayées, descente fixe de trois niveaux sans récursion). Dimensions (256 px au plus),
+  palette et blocs PNG contrôlés avant tout décodage ; PNG reconstruit sans bloc annexe compressé
+  (`iCCP`, `zTXt`, `iTXt`…) ; décodage sous `catch_unwind`, délai de 2 s, une seule extraction à la
+  fois, hors du fil principal. La WebView ne reçoit que des pixels réencodés en PNG par Homebase
+  (48 px au plus, 16 Kio au plus, scellés), en base64 revalidé par le front, liés au seul `src`
+  d'un `<img>` (CSP `img-src 'self' data:`, aucun `bypassSecurityTrust*`, aucun `innerHTML`).
+  Échec : pastille avec l'initiale.
+- Restauration : `backup/validate.rs` revérifie explicitement les lignes de `app_launchers`
+  (`SELECT count(*) … WHERE NOT (<conditions des CHECK de V10>)`, plus de 0 : `IntegrityFailed`),
+  car `PRAGMA integrity_check` sur la connexion `read_only` ne contrôle pas les `CHECK` (S12
+  infirmée en AL2) ; un test par `CHECK` de V10 garde la requête alignée sur la migration. Une
+  ligne forgée mais bien formée reste protégée par le sceau.
+- Reste ouvert : aucun `CHECK` des autres tables (V1 à V9) n'est revérifié à la restauration
+  (même cause, jamais exploité ici car l'archive est choisie par Marius). Tâche ROADMAP phase 3,
+  « Sauvegardes : contraintes `CHECK` non revérifiées à la restauration ».
+- Risques acceptés :
+  - R5 : surface résiduelle d'un XSS (lancer, renommer ou retirer des programmes déjà autorisés,
+    ouvrir des dialogues refusables), bornée par la fenêtre active exigée, l'anti-rafale et les
+    dialogues limités.
+  - R8 : défaut dans `object`, `ico`, `png` ou `fdeflate` (dont leur `unsafe` interne) déclenché par
+    un exécutable forgé ; l'analyse n'a lieu qu'après l'accord d'exécuter ce même fichier, les
+    entrées sont bornées et contrôlées avant chaque appel, `cargo audit` tourne en CI.
+  - Hors modèle : logiciel malveillant local aux droits de Marius.

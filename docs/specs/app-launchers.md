@@ -469,7 +469,9 @@ Icônes : extraction plus lente que 2 s (clé USB lente, antivirus qui analyse u
 
 ---
 
-## 14. Amendements proposés (à appliquer avec les lots, pas par cette spec)
+## 14. Amendements (appliqués le 2026-12-29)
+Amendements appliqués le 2026-12-29 aux documents ci-dessous ; les §15 et §16 les précisent et l'emportent en cas de conflit.
+
 - `docs/PLAN.md` l. 15 : remplacer « via un plugin d'ouverture/lancement restreint à une liste autorisée » par « via des commandes Rust (`app_launcher_*`) : programmes `.exe` choisis dans un sélecteur natif et autorisés par un dialogue natif, scellés par un HMAC sous une clé d'installation, lancés sans shell ni argument, icône lue dans l'exécutable et réencodée en PNG par le Rust (spec app-launchers) ». §5 « Raccourcis » : « liens URL (widget Raccourcis) et applications locales (widget Applications) ». §6 : préciser qu'aucun plugin de lancement n'est utilisé ; ajouter `object`, `ico` et `hmac` aux dépendances Rust.
 - `docs/adr/001-widget-contract.md` §3.8, ligne `launch-apps` : *Amendement (spec app-launchers)* : service `core/apps` `AppLauncher.list(ctx)` et `AppLauncher.launch(ctx, id)` ; commande `app_launcher_launch(id)` (au lieu de `launch_app(appId)`) ; liste dans la table Rust `app_launchers`, gérée par `app_launcher_*` depuis Réglages seulement, avec sélecteur et consentement natifs (aucun dialogue natif depuis un widget) ; `std::process` (CreateProcessW), aucun plugin, aucune permission `shell:`/`process:`.
 - `docs/adr/002-data-layer.md` : ajouter `app_launchers` (V10, dont `icon_png`, PNG réencodé ≤ 16 Kio, et `consent_mac`, sceau HMAC) aux tables Rust seules.

@@ -107,7 +107,12 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
 - [x] (S) Lot SW2 : logique du widget Statut (revu)
 - [x] (S) Lot SW3 : widget Statut des services (HTTP, TCP, Minecraft, NAS compris) (revu)
 - [x] Vérifications manuelles M-RW-1 à M-RW-9 et M-SW-1 à M-SW-12 : validées par Marius le 2026-12-29
-- [ ] (O→S) Raccourcis vers applications locales (liste autorisée, capacités Tauri)
+- [x] (O) Spec des applications locales (`docs/specs/app-launchers.md`, acceptée le 2026-12-29 ; A1, A4, A6, A7, A8 validées par Marius, A13 décidée par l'architecte sur délégation de Marius)
+- [x] (S) Lot AL1 (spec app-launchers) : migration V10, politique de chemin, sceau et clé d'installation, analyse d'icône, anti-rafale (revu)
+- [x] (S) Lot AL2 : commandes `app_launcher_*`, sélecteur et consentement natifs, lancement, capacités et gardes (revu)
+- [x] (S) Lot AL3 : couche `data/`, service `core/apps`, Réglages « Applications » (revu)
+- [x] (S) Lot AL4 : widget Applications (revu)
+- [ ] Vérifications manuelles M-AL-1 à M-AL-17 (Marius)
 - [ ] (S) Widget objectifs (édition manuelle, durées, étiquettes)
 - [ ] (O→S) Sauvegardes : contraintes `CHECK` non revérifiées à la restauration (`PRAGMA integrity_check` sur la connexion `read_only` de `backup/validate.rs` ne les contrôle pas, constaté en AL2 des raccourcis d'applications) ; concevoir une vérification explicite sans ouvrir l'archive en écriture
 - [x] (S) Bundle (arbitrage R5, option 3) : avertissement initial relevé de 500 à 525 kB ; référence enregistrée dans `apps/web/bundle-baseline.json` (482,83 kB, brut) que la CI fait respecter à 2 kB près (`check-initial-size.mjs`, mise à jour : `npm run web:bundle-baseline` après un build) ; réserve toujours disponible : PrimeIcons réduit aux icônes utilisées et palette Aura minimale (≈ −14 kB)
