@@ -823,3 +823,84 @@ fn no_runtime_capability_is_added() {
         );
     }
 }
+
+/// Spec app-launchers §7: the table of the launcher is read and written by the `apps` module
+/// only. `db.rs` is exempt for the name of the migration file in `include_str!` and the
+/// description of the migration (they must match the file name, see `registered_migrations_*`).
+#[test]
+fn app_launcher_sql_stays_in_apps_module() {
+    let mut files = Vec::new();
+    rust_sources(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut files,
+    );
+    for file in files {
+        let path = file.to_string_lossy().replace('\\', "/");
+        if path.ends_with("capability_tests.rs")
+            || path.contains("/src/apps/")
+            || path.ends_with("_tests.rs")
+        {
+            continue;
+        }
+        let text = fs::read_to_string(&file).expect("read source");
+        let mut production = production_part(&text).to_owned();
+        if path.ends_with("/src/db.rs") {
+            production = production
+                .replace("V10__app_launchers.sql", "")
+                .replace("description: \"app_launchers\"", "");
+        }
+        assert!(
+            !production.contains("app_launchers"),
+            "{path} mentions app_launchers outside the apps module"
+        );
+    }
+}
+
+/// Spec app-launchers §7: PE and image parsing live in `apps/icon.rs` (and its tests) only.
+#[test]
+fn pe_and_icon_parsing_stay_in_icon_module() {
+    let mut files = Vec::new();
+    rust_sources(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut files,
+    );
+    let (object, ico) = (["object", "::"].concat(), ["ico", "::"].concat());
+    for file in files {
+        let path = file.to_string_lossy().replace('\\', "/");
+        if path.ends_with("capability_tests.rs")
+            || path.ends_with("/src/apps/icon.rs")
+            || path.ends_with("/src/apps/icon_tests.rs")
+        {
+            continue;
+        }
+        let text = fs::read_to_string(&file).expect("read source");
+        for needle in [&object, &ico] {
+            assert!(
+                !text.contains(needle.as_str()),
+                "{path} uses {needle} outside the icon module"
+            );
+        }
+    }
+}
+
+/// Spec app-launchers §7: the installation key file is named in `apps/token.rs` only.
+#[test]
+fn install_key_stays_in_apps_module() {
+    let mut files = Vec::new();
+    rust_sources(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut files,
+    );
+    let name = ["app-launchers", ".id"].concat();
+    for file in files {
+        let path = file.to_string_lossy().replace('\\', "/");
+        if path.ends_with("capability_tests.rs") || path.ends_with("/src/apps/token.rs") {
+            continue;
+        }
+        let text = fs::read_to_string(&file).expect("read source");
+        assert!(
+            !text.contains(name.as_str()),
+            "{path} mentions the installation key file"
+        );
+    }
+}

@@ -37,6 +37,14 @@ pub trait WindowState: Send + Sync {
     fn can_host_dialog(&self) -> bool {
         self.is_visible() && !self.is_minimized()
     }
+
+    /// The window is the active one (app launcher, spec app-launchers A10). A default so that
+    /// implementations that do not care (network consent) stay unchanged.
+    // Read by the launch command of lot AL2.
+    #[allow(dead_code)]
+    fn is_focused(&self) -> bool {
+        false
+    }
 }
 
 type ResolveFuture<'a> = Pin<Box<dyn Future<Output = Result<(), ResolveError>> + Send + 'a>>;
@@ -83,6 +91,54 @@ impl ConsentGate {
             *slot = Some(clock.now().as_millisecond());
         }
     }
+
+    /// Opens a dialog session: the lock (`try_lock`), then the pause after a refusal, then a
+    /// visible and not minimised window, in this order. The session keeps the lock while it
+    /// lives. Shared by the network consent and the app launcher (one native dialog at a time in
+    /// the whole application).
+    pub(crate) fn begin<'a>(
+        &'a self,
+        clock: &'a dyn Clock,
+        window: &dyn WindowState,
+    ) -> Result<DialogSession<'a>, GateRefusal> {
+        let open = self.open.try_lock().map_err(|_| GateRefusal::Busy {
+            retry_after_ms: DIALOG_OPEN_RETRY_MS,
+        })?;
+        if let Some(left) = self.cooldown_left(clock) {
+            return Err(GateRefusal::Busy {
+                retry_after_ms: left,
+            });
+        }
+        if !window.can_host_dialog() {
+            return Err(GateRefusal::WindowHidden);
+        }
+        Ok(DialogSession {
+            _open: open,
+            gate: self,
+            clock,
+        })
+    }
+}
+
+/// Why `ConsentGate::begin` refused to open a dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GateRefusal {
+    Busy { retry_after_ms: u64 },
+    WindowHidden,
+}
+
+/// Holds the dialog lock while it lives.
+pub(crate) struct DialogSession<'a> {
+    _open: tokio::sync::MutexGuard<'a, ()>,
+    gate: &'a ConsentGate,
+    clock: &'a dyn Clock,
+}
+
+impl DialogSession<'_> {
+    /// Starts the pause that follows a refusal (or a cancelled picker).
+    pub(crate) fn record_refusal(&self) {
+        self.gate.record_decline(self.clock);
+    }
 }
 
 /// What a consent needs besides the database.
@@ -108,27 +164,21 @@ pub async fn obtain_consent(
     body: String,
 ) -> Result<(), NetCommandError> {
     {
-        let _open = env
+        let session = env
             .gate
-            .open
-            .try_lock()
-            .map_err(|_| NetCommandError::DialogBusy {
-                retry_after_ms: DIALOG_OPEN_RETRY_MS,
+            .begin(env.clock, env.window)
+            .map_err(|refusal| match refusal {
+                GateRefusal::Busy { retry_after_ms } => {
+                    NetCommandError::DialogBusy { retry_after_ms }
+                }
+                GateRefusal::WindowHidden => NetCommandError::WindowHidden,
             })?;
-        if let Some(left) = env.gate.cooldown_left(env.clock) {
-            return Err(NetCommandError::DialogBusy {
-                retry_after_ms: left,
-            });
-        }
-        if !env.window.can_host_dialog() {
-            return Err(NetCommandError::WindowHidden);
-        }
         let prompt = env.prompt.clone();
         let allowed = tauri::async_runtime::spawn_blocking(move || prompt.ask(&title, &body))
             .await
             .unwrap_or(false);
         if !allowed {
-            env.gate.record_decline(env.clock);
+            session.record_refusal();
             return Err(NetCommandError::Declined);
         }
     }
@@ -336,6 +386,12 @@ mod native {
             self.0
                 .get_webview_window("main")
                 .is_none_or(|w| w.is_minimized().unwrap_or(true))
+        }
+
+        fn is_focused(&self) -> bool {
+            self.0
+                .get_webview_window("main")
+                .is_some_and(|w| w.is_focused().unwrap_or(false))
         }
     }
 }

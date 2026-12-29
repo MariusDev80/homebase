@@ -32,7 +32,7 @@ pub use ffi::show;
 /// Construction of the dialog description. Compiled in tests too (it never references the call
 /// itself, so a test binary does not import comctl32).
 #[cfg(windows)]
-mod config {
+pub(crate) mod config {
     use super::{ID_ALLOW, ID_CANCEL_CUSTOM};
     use std::ffi::c_void;
     use windows_sys::Win32::UI::Controls::{

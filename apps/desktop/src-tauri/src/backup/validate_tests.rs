@@ -626,19 +626,19 @@ fn contiguous_history_beyond_the_supported_version_is_schema_too_new() {
         try_extract(&path).expect_err("refused"),
         BackupError::SchemaTooNew {
             archive: 99,
-            supported: 9
+            supported: 10
         }
     );
     // A schema that also differs from ours stays "too new" (R4).
     let dir = TempDir::new().expect("tmp");
     let path = db_archive(
         &dir,
-        9,
-        "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) VALUES (10, 'x', 1, X'00', 0); CREATE TABLE future (a)",
+        10,
+        "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) VALUES (11, 'x', 1, X'00', 0); CREATE TABLE future (a)",
     );
     assert!(matches!(
         try_extract(&path).expect_err("refused"),
-        BackupError::SchemaTooNew { archive: 10, .. }
+        BackupError::SchemaTooNew { archive: 11, .. }
     ));
 }
 
@@ -1342,6 +1342,27 @@ fn expected_schema_of_version_9_matches_a_real_database() {
         assert!(
             !v8.iter().any(|r| r.1 == table),
             "{table} present in the V8 schema"
+        );
+    }
+}
+
+#[test]
+fn expected_schema_of_version_10_matches_a_real_database() {
+    let dir = TempDir::new().expect("tmp");
+    let path = dir.path().join("homebase.db");
+    make_database(&path, 10, false);
+    let expected = run(expected_schema(10)).expect("expected");
+    assert_eq!(schema_of(&path), expected);
+    let v9 = run(expected_schema(9)).expect("v9");
+    assert_ne!(expected, v9);
+    for name in ["app_launchers", "app_launchers_path_idx"] {
+        assert!(
+            expected.iter().any(|r| r.1 == name),
+            "{name} missing from the V10 schema"
+        );
+        assert!(
+            !v9.iter().any(|r| r.1 == name),
+            "{name} present in the V9 schema"
         );
     }
 }

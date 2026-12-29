@@ -66,6 +66,7 @@ describe('migrations', () => {
         "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
       );
       expect(tables.map((t) => t.name)).toEqual([
+        'app_launchers',
         'dashboards',
         'feed_filters',
         'feed_items',

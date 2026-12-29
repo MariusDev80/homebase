@@ -1804,8 +1804,12 @@ version = "0.0.0"
 dependencies = [
  "chrono",
  "feed-rs",
+ "getrandom 0.3.4",
+ "hmac",
+ "ico",
  "idna",
  "jiff",
+ "object",
  "quick-xml",
  "reqwest",
  "rfd 0.16.0",
@@ -2936,6 +2940,15 @@ dependencies = [
  "objc2-app-kit",
  "objc2-core-foundation",
  "objc2-foundation",
+]
+
+[[package]]
+name = "object"
+version = "0.41.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "61d294bc254b94d6535104c15fed6c315463ff2fd097f2c8ee4786c70431001b"
+dependencies = [
+ "memchr",
 ]
 
 [[package]]
