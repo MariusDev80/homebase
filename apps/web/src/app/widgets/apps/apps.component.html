@@ -1,0 +1,168 @@
+<div role="status" class="sr-only" data-testid="apps-announce">
+  @for (key of [noticeSeq()]; track key) {
+    @if (launched(); as label) {
+      {{ 'widgets.apps.launched' | transloco: { label: isolate(label) } }}
+    }
+  }
+</div>
+
+@if (panelOpen()) {
+  <app-apps-panel [apps]="apps()" (closed)="closePanel()" />
+} @else {
+  @switch (loadState()) {
+    @case ('desktop-only') {
+      <p class="flash flash-attention" data-testid="apps-desktop-only">
+        <i class="pi pi-desktop" aria-hidden="true"></i>
+        {{ 'common.desktopOnly' | transloco }}
+      </p>
+    }
+    @case ('error') {
+      <div class="flex flex-col items-start gap-2" data-testid="apps-load-error">
+        <p role="alert" class="flash flash-danger">
+          <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
+          {{ 'widgets.apps.loadError' | transloco }}
+        </p>
+        <button type="button" class="btn btn-compact" data-testid="apps-retry" (click)="retry()">
+          {{ 'widgets.apps.retry' | transloco }}
+        </button>
+      </div>
+    }
+    @case ('loading') {
+      <p role="status" class="text-fg-muted" data-testid="apps-loading">
+        {{ 'widgets.apps.loading' | transloco }}
+      </p>
+    }
+    @default {
+      <div class="flex items-center justify-end gap-1">
+        <button
+          type="button"
+          class="btn btn-invisible btn-icon btn-compact"
+          data-testid="apps-settings"
+          data-focus-key="settings"
+          [attr.aria-label]="'widgets.apps.settings' | transloco"
+          (click)="openPanel('settings')"
+        >
+          <i class="pi pi-cog" aria-hidden="true"></i>
+        </button>
+      </div>
+
+      @if (launched(); as label) {
+        <p class="flash" data-testid="apps-launched" aria-hidden="true">
+          <i class="pi pi-check" aria-hidden="true"></i>
+          {{ 'widgets.apps.launched' | transloco: { label: isolate(label) } }}
+        </p>
+      }
+      @if (failure(); as problem) {
+        @for (key of [noticeSeq()]; track key) {
+          <p
+            role="alert"
+            class="flash"
+            data-testid="apps-failure"
+            [class.flash-danger]="problem.severity === 'danger'"
+            [class.flash-attention]="problem.severity === 'attention'"
+          >
+            <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
+            {{ problem.message.key | transloco: problem.message.params }}
+          </p>
+        }
+      }
+
+      @if (apps()?.length === 0) {
+        <div class="empty-state" data-testid="apps-none-allowed">
+          <i class="pi pi-th-large" aria-hidden="true"></i>
+          <p>{{ 'widgets.apps.noneAllowed' | transloco }}</p>
+          <a
+            routerLink="/settings"
+            fragment="apps"
+            class="btn"
+            data-testid="apps-open-settings-empty"
+            data-focus-key="choose"
+          >
+            {{ 'widgets.apps.openSettings' | transloco }}
+          </a>
+        </div>
+      } @else if (rows().length === 0) {
+        <div class="empty-state" data-testid="apps-empty">
+          <i class="pi pi-th-large" aria-hidden="true"></i>
+          <p>{{ 'widgets.apps.empty' | transloco }}</p>
+          <button
+            type="button"
+            class="btn"
+            data-testid="apps-choose"
+            data-focus-key="choose"
+            (click)="openPanel('choose')"
+          >
+            {{ 'widgets.apps.choose' | transloco }}
+          </button>
+        </div>
+      } @else {
+        <ul
+          class="m-0 flex min-h-0 list-none flex-col overflow-y-auto p-0"
+          data-testid="apps-list"
+          [attr.aria-label]="'widgets.apps.listLabel' | transloco"
+        >
+          @for (app of rows(); track app.id) {
+            <li
+              class="box-row flex items-center gap-2"
+              data-testid="apps-row"
+              [attr.data-app-id]="app.id"
+              [attr.data-status]="app.status"
+            >
+              @if (app.status === 'ready') {
+                <button
+                  type="button"
+                  class="btn btn-invisible min-w-0 flex-1 justify-start"
+                  data-testid="apps-launch"
+                  [attr.aria-disabled]="launchingId() !== null"
+                  [attr.aria-label]="
+                    'widgets.apps.launch' | transloco: { label: isolate(app.label) }
+                  "
+                  (click)="launch(app)"
+                >
+                  <app-launcher-icon [item]="app" />
+                  <span class="min-w-0 truncate"
+                    ><bdi>{{ app.label }}</bdi></span
+                  >
+                </button>
+              } @else {
+                <app-launcher-icon [item]="app" />
+                <span class="min-w-0 flex-1 truncate" [attr.title]="isolate(app.label)"
+                  ><bdi data-testid="apps-label">{{ app.label }}</bdi></span
+                >
+                <span class="flex flex-none items-center gap-1 text-xs text-attention">
+                  <i [class]="statusIcon(app.status)" aria-hidden="true"></i>
+                  <span data-testid="apps-state">{{
+                    'apps.status.' + app.status | transloco
+                  }}</span>
+                </span>
+                @if (confirmable(app.status)) {
+                  <a
+                    routerLink="/settings"
+                    fragment="apps"
+                    class="flex-none text-sm"
+                    data-testid="apps-verify"
+                    [queryParams]="{ app: app.id }"
+                    [attr.aria-label]="
+                      'widgets.apps.verifyLabel' | transloco: { label: isolate(app.label) }
+                    "
+                  >
+                    {{ 'widgets.apps.verify' | transloco }}
+                  </a>
+                } @else {
+                  <a
+                    routerLink="/settings"
+                    fragment="apps"
+                    class="flex-none text-sm"
+                    data-testid="apps-open-settings"
+                  >
+                    {{ 'widgets.apps.openSettings' | transloco }}
+                  </a>
+                }
+              }
+            </li>
+          }
+        </ul>
+      }
+    }
+  }
+}

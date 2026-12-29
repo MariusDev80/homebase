@@ -626,19 +626,19 @@ fn contiguous_history_beyond_the_supported_version_is_schema_too_new() {
         try_extract(&path).expect_err("refused"),
         BackupError::SchemaTooNew {
             archive: 99,
-            supported: 9
+            supported: 10
         }
     );
     // A schema that also differs from ours stays "too new" (R4).
     let dir = TempDir::new().expect("tmp");
     let path = db_archive(
         &dir,
-        9,
-        "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) VALUES (10, 'x', 1, X'00', 0); CREATE TABLE future (a)",
+        10,
+        "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) VALUES (11, 'x', 1, X'00', 0); CREATE TABLE future (a)",
     );
     assert!(matches!(
         try_extract(&path).expect_err("refused"),
-        BackupError::SchemaTooNew { archive: 10, .. }
+        BackupError::SchemaTooNew { archive: 11, .. }
     ));
 }
 
@@ -1346,6 +1346,27 @@ fn expected_schema_of_version_9_matches_a_real_database() {
     }
 }
 
+#[test]
+fn expected_schema_of_version_10_matches_a_real_database() {
+    let dir = TempDir::new().expect("tmp");
+    let path = dir.path().join("homebase.db");
+    make_database(&path, 10, false);
+    let expected = run(expected_schema(10)).expect("expected");
+    assert_eq!(schema_of(&path), expected);
+    let v9 = run(expected_schema(9)).expect("v9");
+    assert_ne!(expected, v9);
+    for name in ["app_launchers", "app_launchers_path_idx"] {
+        assert!(
+            expected.iter().any(|r| r.1 == name),
+            "{name} missing from the V10 schema"
+        );
+        assert!(
+            !v9.iter().any(|r| r.1 == name),
+            "{name} present in the V9 schema"
+        );
+    }
+}
+
 const REMINDER_ID: &str = "3f0c2a5e-8f0b-4c55-9a43-0d2a1d6c9b22";
 
 #[test]
@@ -1398,4 +1419,135 @@ fn v7_database_with_a_reminder_migrated_to_v8_keeps_it() {
         schema_of(&path),
         run(expected_schema(supported_schema_version())).expect("latest")
     );
+}
+
+const VALID_PNG: &str = "CAST(X'89504E470D0A1A0A' || zeroblob(60) AS BLOB)";
+
+/// A row of `app_launchers` written with the `CHECK`s switched off (a forged archive), with one
+/// column replaced by `value` (an SQL literal).
+fn forged_app_row(column: &str, value: &str) -> String {
+    let mut values = [
+        ("id", "'00000000-0000-4000-8000-000000000001'"),
+        ("label", "'App'"),
+        ("path", "'C:\\Apps\\a.exe'"),
+        ("file_size", "1"),
+        ("file_write_time", "0"),
+        ("icon_png", VALID_PNG),
+        (
+            "consent_mac",
+            "'abababababababababababababababababababababababababababababababab'",
+        ),
+        ("consented_at", "'2026-01-01T00:00:00.000Z'"),
+        ("created_at", "'2026-01-01T00:00:00.000Z'"),
+        ("updated_at", "'2026-01-01T00:00:00.000Z'"),
+    ];
+    for entry in &mut values {
+        if entry.0 == column {
+            entry.1 = value;
+        }
+    }
+    let names: Vec<&str> = values.iter().map(|v| v.0).collect();
+    let literals: Vec<&str> = values.iter().map(|v| v.1).collect();
+    format!(
+        "PRAGMA ignore_check_constraints = ON; INSERT INTO app_launchers ({}) VALUES ({})",
+        names.join(", "),
+        literals.join(", ")
+    )
+}
+
+/// Spec app-launchers §16.7 (S12 refuted): `integrity_check` does not report a CHECK violation
+/// on the read-only validation connection, so the rows are checked explicitly: one forged row
+/// per CHECK of V10, each refused.
+#[test]
+fn a_forged_app_launcher_row_breaking_a_check_is_refused() {
+    let long_label = format!("'{}'", "x".repeat(81));
+    let long_path = format!("'C:\\{}.exe'", "a".repeat(1100));
+    let cases: Vec<(&str, &str, String)> = vec![
+        ("id", "short", "'abc'".into()),
+        (
+            "id",
+            "uppercase",
+            "'00000000-0000-4000-8000-00000000000A'".into(),
+        ),
+        (
+            "id",
+            "NUL",
+            "'00000000-0000-4000-8000-0000000000' || char(0) || '1'".into(),
+        ),
+        ("label", "empty", "'  '".into()),
+        ("label", "81 characters", long_label),
+        ("label", "NUL", "'a' || char(0) || 'b'".into()),
+        ("path", "relative", "'a.exe'".into()),
+        ("path", "unc", "'\\\\srv\\s\\x.exe'".into()),
+        ("path", "not exe", "'C:\\Apps\\a.bat'".into()),
+        ("path", "stream", "'C:\\Apps\\a.exe:x.exe'".into()),
+        ("path", "slash", "'C:\\Apps/a.exe'".into()),
+        ("path", "too long", long_path),
+        ("file_size", "zero", "0".into()),
+        ("file_size", "negative", "-5".into()),
+        ("file_write_time", "negative", "-1".into()),
+        (
+            "icon_png",
+            "no signature",
+            "CAST(zeroblob(80) AS BLOB)".into(),
+        ),
+        (
+            "icon_png",
+            "56 bytes",
+            "CAST(X'89504E470D0A1A0A' || zeroblob(48) AS BLOB)".into(),
+        ),
+        (
+            "icon_png",
+            "16385 bytes",
+            "CAST(X'89504E470D0A1A0A' || zeroblob(16377) AS BLOB)".into(),
+        ),
+        (
+            "consent_mac",
+            "63 characters",
+            format!("'{}'", "a".repeat(63)),
+        ),
+        ("consent_mac", "uppercase", format!("'{}'", "A".repeat(64))),
+        ("consented_at", "bad shape", "'2026-01-01'".into()),
+        ("created_at", "bad shape", "'yesterday'".into()),
+        (
+            "updated_at",
+            "NUL",
+            "'2026-01-01T00:00:00.000Z' || char(0)".into(),
+        ),
+    ];
+    for (column, what, value) in &cases {
+        let dir = TempDir::new().expect("tmp");
+        let path = db_archive(
+            &dir,
+            supported_schema_version(),
+            &forged_app_row(column, value),
+        );
+        assert_eq!(
+            refused(&path),
+            ArchiveProblem::IntegrityFailed,
+            "{column}: {what}"
+        );
+    }
+}
+
+/// A valid row, and a valid PNG row sealed under another key (the seal is the launcher's
+/// business, which lists the row as « to confirm »), are accepted.
+#[test]
+fn valid_app_launcher_rows_are_accepted_by_the_validation() {
+    for sql in [
+        forged_app_row("id", "'00000000-0000-4000-8000-000000000001'"),
+        forged_app_row("icon_png", "NULL"),
+        forged_app_row(
+            "icon_png",
+            "CAST(X'89504E470D0A1A0A' || zeroblob(16376) AS BLOB)",
+        ),
+    ] {
+        let dir = TempDir::new().expect("tmp");
+        let path = db_archive(&dir, supported_schema_version(), &sql);
+        try_extract(&path).expect("accepted");
+    }
+    // An archive that predates the table is not checked.
+    let dir = TempDir::new().expect("tmp");
+    let path = db_archive(&dir, 9, "");
+    try_extract(&path).expect("accepted");
 }

@@ -60,6 +60,12 @@ fn main_window_permissions_are_exactly_the_expected_ones() {
             "allow-feed-items",
             "allow-feed-filter-set",
             "allow-probe-run",
+            "allow-app-launcher-list",
+            "allow-app-launcher-request",
+            "allow-app-launcher-reconfirm",
+            "allow-app-launcher-rename",
+            "allow-app-launcher-delete",
+            "allow-app-launcher-launch",
             "allow-backup-list",
             "allow-backup-create",
             "allow-backup-open-folder",
@@ -821,5 +827,184 @@ fn no_runtime_capability_is_added() {
             "{} adds a capability",
             file.display()
         );
+    }
+}
+
+/// Spec app-launchers §7: the table of the launcher is read and written by the `apps` module
+/// only. `db.rs` is exempt for the name of the migration file in `include_str!` and the
+/// description of the migration (they must match the file name, see `registered_migrations_*`).
+#[test]
+fn app_launcher_sql_stays_in_apps_module() {
+    let mut files = Vec::new();
+    rust_sources(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut files,
+    );
+    for file in files {
+        let path = file.to_string_lossy().replace('\\', "/");
+        if path.ends_with("capability_tests.rs")
+            || path.contains("/src/apps/")
+            || path.ends_with("/src/backup/validate.rs")
+            || path.ends_with("_tests.rs")
+        {
+            continue;
+        }
+        let text = fs::read_to_string(&file).expect("read source");
+        let mut production = production_part(&text).to_owned();
+        if path.ends_with("/src/db.rs") {
+            production = production
+                .replace("V10__app_launchers.sql", "")
+                .replace("description: \"app_launchers\"", "");
+        }
+        assert!(
+            !production.contains("app_launchers"),
+            "{path} mentions app_launchers outside the apps module"
+        );
+    }
+}
+
+/// Spec app-launchers §7: PE and image parsing live in `apps/icon.rs` (and its tests) only.
+#[test]
+fn pe_and_icon_parsing_stay_in_icon_module() {
+    let mut files = Vec::new();
+    rust_sources(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut files,
+    );
+    let (object, ico) = (["object", "::"].concat(), ["ico", "::"].concat());
+    for file in files {
+        let path = file.to_string_lossy().replace('\\', "/");
+        if path.ends_with("capability_tests.rs")
+            || path.ends_with("/src/apps/icon.rs")
+            || path.ends_with("/src/apps/icon_tests.rs")
+        {
+            continue;
+        }
+        let text = fs::read_to_string(&file).expect("read source");
+        for needle in [&object, &ico] {
+            assert!(
+                !text.contains(needle.as_str()),
+                "{path} uses {needle} outside the icon module"
+            );
+        }
+    }
+}
+
+/// Spec app-launchers §7: the installation key file is named in `apps/token.rs` only.
+#[test]
+fn install_key_stays_in_apps_module() {
+    let mut files = Vec::new();
+    rust_sources(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut files,
+    );
+    let name = ["app-launchers", ".id"].concat();
+    for file in files {
+        let path = file.to_string_lossy().replace('\\', "/");
+        if path.ends_with("capability_tests.rs") || path.ends_with("/src/apps/token.rs") {
+            continue;
+        }
+        let text = fs::read_to_string(&file).expect("read source");
+        assert!(
+            !text.contains(name.as_str()),
+            "{path} mentions the installation key file"
+        );
+    }
+}
+
+/// Spec app-launchers §7: six permissions for the six commands, nothing else.
+#[test]
+fn app_launcher_commands_add_exactly_six_permissions() {
+    let count = permissions()
+        .iter()
+        .filter(|p| {
+            p.as_str()
+                .is_some_and(|s| s.starts_with("allow-app-launcher-"))
+        })
+        .count();
+    assert_eq!(count, 6);
+}
+
+/// Spec app-launchers §7, T1: no launcher command takes a path, an argument, a directory, an
+/// icon, a seal or a key. Reads the source of every command of `src/apps/mod.rs` (the only file
+/// of the folder that declares one).
+#[test]
+fn app_launcher_commands_take_no_path() {
+    let production = include_str!("apps/mod.rs");
+    // Substrings, so that `exe_path` or `program_dir` do not slip through.
+    let forbidden = [
+        "path", "file", "exe", "program", "dir", "arg", "cwd", "command", "url", "icon", "mac",
+        "token", "key",
+    ];
+    let mut commands = 0;
+    for chunk in production.split("#[tauri::command").skip(1) {
+        commands += 1;
+        for name in parameter_names(chunk) {
+            assert!(
+                !forbidden.iter().any(|word| name.contains(word)),
+                "an app launcher command takes `{name}`"
+            );
+        }
+    }
+    assert_eq!(commands, 6, "commands of src/apps/mod.rs");
+    let mut files = Vec::new();
+    rust_sources(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src/apps"),
+        &mut files,
+    );
+    for file in files.iter().filter(|f| !f.ends_with("mod.rs")) {
+        let text = fs::read_to_string(file).expect("read source");
+        assert!(
+            !text.contains("#[tauri::command"),
+            "{} declares a command",
+            file.display()
+        );
+    }
+}
+
+/// Spec app-launchers §7: a process is created in `src/apps/launch.rs` only; the opener's
+/// `open_path` only in `src/backup/commands.rs`.
+#[test]
+fn process_spawn_only_in_launcher() {
+    for (path, text) in all_sources() {
+        let production = production_part(&text);
+        if !path.ends_with("/src/apps/launch.rs") {
+            for needle in [
+                "process::Command",
+                "Command::new",
+                "CreateProcess",
+                "ShellExecute",
+                "runas",
+            ] {
+                assert!(
+                    !production.contains(needle),
+                    "{path} contains {needle} outside the launcher"
+                );
+            }
+        }
+        if !path.ends_with("/src/backup/commands.rs") {
+            assert!(!production.contains("open_path"), "{path} uses open_path");
+        }
+    }
+}
+
+/// Spec app-launchers §7, A6: the launcher passes no argument, no environment, and names no
+/// interpreter.
+#[test]
+fn launcher_passes_no_argument() {
+    let production = production_part(include_str!("apps/launch.rs"));
+    for needle in [
+        ".arg(",
+        ".args(",
+        "raw_arg",
+        ".env(",
+        ".envs(",
+        ".stdin(",
+        ".stdout(",
+        ".stderr(",
+        "cmd",
+        "powershell",
+    ] {
+        assert!(!production.contains(needle), "launch.rs contains {needle}");
     }
 }
