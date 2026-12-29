@@ -112,10 +112,8 @@ async function dialogPart<T extends HTMLElement>(
   return found as unknown as T;
 }
 
-async function acknowledge(fixture: { detectChanges(): void }): Promise<HTMLButtonElement> {
-  const box = await dialogPart<HTMLInputElement>(fixture, 'restore-acknowledge');
-  box.click();
-  fixture.detectChanges();
+/** The "Restaurer…" button of the Homebase window (no checkbox any more). */
+async function confirmButton(fixture: { detectChanges(): void }): Promise<HTMLButtonElement> {
   return await dialogPart<HTMLButtonElement>(fixture, 'restore-confirm');
 }
 
@@ -256,7 +254,7 @@ describe('BackupSettingsComponent', () => {
     );
   });
 
-  it('restores an internal backup: mandatory box, focus on Annuler, flush first', async () => {
+  it('restores an internal backup: no checkbox, focus on Annuler, flush first', async () => {
     const { backup, fixture, el, settle } = await setup(true, overviewOf([info()]));
     const order: string[] = [];
     TestBed.inject(PendingWrites).register(async () => {
@@ -270,14 +268,20 @@ describe('BackupSettingsComponent', () => {
     const cancel = await dialogPart<HTMLButtonElement>(fixture, 'restore-cancel');
     await vi.waitFor(() => expect(document.activeElement).toBe(cancel));
     expect(inBody('restore-summary')?.textContent).toContain('Manuelle');
-    expect(document.body.textContent).toContain('Homebase redémarre immédiatement');
-    const confirm = await dialogPart<HTMLButtonElement>(fixture, 'restore-confirm');
+    expect(document.body.textContent).toContain('fenêtre Windows');
+    expect(inBody('restore-acknowledge')).toBeNull();
+    expect(document.body.querySelector('input[type="checkbox"]')).toBeNull();
+    const confirm = await confirmButton(fixture);
     expect(confirm.classList.contains('btn-danger')).toBe(true);
-    expect(confirm.disabled).toBe(true);
+    expect(confirm.textContent?.trim()).toBe('Restaurer…');
+    expect(confirm.disabled).toBe(false);
     expect(backup.restore).not.toHaveBeenCalled();
-    (await acknowledge(fixture)).click();
+    (await confirmButton(fixture)).click();
     await vi.waitFor(() =>
-      expect(backup.restore).toHaveBeenCalledWith({ kind: 'internal', id: info().id }),
+      expect(backup.restore).toHaveBeenCalledWith(
+        { kind: 'internal', id: info().id },
+        'Europe/Paris',
+      ),
     );
     expect(order).toEqual(['flush', 'restore']);
     await settle();
@@ -293,10 +297,10 @@ describe('BackupSettingsComponent', () => {
     let release!: () => void;
     backup.restore.mockReturnValue(new Promise<void>((resolve) => (release = resolve)));
     el.querySelector<HTMLButtonElement>('[data-testid="backup-restore"]')?.click();
-    (await acknowledge(fixture)).click();
+    (await confirmButton(fixture)).click();
     await vi.waitFor(() => expect(backup.restore).toHaveBeenCalled());
     await settle();
-    expect(inBody('restore-progress')?.textContent).toContain('Restauration en cours…');
+    expect(inBody('restore-progress')?.textContent).toContain('Vérification de la sauvegarde…');
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     await settle();
     expect(inBody('restore-confirm')).not.toBeNull();
@@ -338,9 +342,12 @@ describe('BackupSettingsComponent', () => {
     expect(summaryText).toContain('Quotidienne');
     expect(summaryText).toContain('0.1.0');
     expect(summaryText).toContain('Base seulement');
-    (await acknowledge(fixture)).click();
+    (await confirmButton(fixture)).click();
     await vi.waitFor(() =>
-      expect(backup.restore).toHaveBeenCalledWith({ kind: 'external', token: summary.token }),
+      expect(backup.restore).toHaveBeenCalledWith(
+        { kind: 'external', token: summary.token },
+        'Europe/Paris',
+      ),
     );
   });
 
@@ -353,20 +360,54 @@ describe('BackupSettingsComponent', () => {
     expect(inBody('restore-cancel')).toBeNull();
   });
 
-  it('unblocks the page, shows a translated error and unchecks the box when it fails', async () => {
+  it('unblocks the page and shows a translated error, the window staying open, when it fails', async () => {
     const { backup, fixture, el, settle } = await setup(true, overviewOf([info()]));
     backup.restore.mockRejectedValue(new BackupError({ kind: 'io', code: 'token_mismatch' }));
     el.querySelector<HTMLButtonElement>('[data-testid="backup-restore"]')?.click();
-    (await acknowledge(fixture)).click();
+    (await confirmButton(fixture)).click();
     await vi.waitFor(() => expect(backup.restore).toHaveBeenCalled());
     await settle();
     expect(TestBed.inject(AppLock).locked()).toBeNull();
     expect(inBody('restore-error')?.textContent).toContain(
       'Le fichier a changé depuis sa sélection',
     );
-    expect(inBody<HTMLInputElement>('restore-acknowledge')?.checked).toBe(false);
-    expect(inBody<HTMLButtonElement>('restore-confirm')?.disabled).toBe(true);
+    expect(inBody<HTMLButtonElement>('restore-confirm')?.disabled).toBe(false);
     expect(inBody<HTMLButtonElement>('restore-cancel')?.disabled).toBe(false);
+  });
+
+  it('closes the window on a refusal in the Windows dialog and says so calmly', async () => {
+    const { backup, fixture, el, settle } = await setup(true, overviewOf([info()]));
+    backup.restore.mockRejectedValue(new BackupError({ kind: 'declined' }));
+    const button = el.querySelector<HTMLButtonElement>('[data-testid="backup-restore"]');
+    button?.click();
+    (await confirmButton(fixture)).click();
+    await vi.waitFor(() => expect(backup.restore).toHaveBeenCalled());
+    await settle();
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(inBody('restore-cancel')).toBeNull();
+    });
+    expect(TestBed.inject(AppLock).locked()).toBeNull();
+    const status = el.querySelector('[role="status"]');
+    expect(status?.querySelector('[data-testid="backup-declined"]')?.textContent).toContain(
+      "Restauration annulée : rien n'a été modifié.",
+    );
+    expect(status?.querySelector('.pi-info-circle')).not.toBeNull();
+    expect(el.querySelector('[data-testid="backup-error"]')).toBeNull();
+    await vi.waitFor(() => expect(document.activeElement).toBe(button));
+  });
+
+  it('keeps the window open with the seconds to wait when another dialog is open', async () => {
+    const { backup, fixture, el, settle } = await setup(true, overviewOf([info()]));
+    backup.restore.mockRejectedValue(new BackupError({ kind: 'dialog_busy', retryAfterMs: 7_300 }));
+    el.querySelector<HTMLButtonElement>('[data-testid="backup-restore"]')?.click();
+    (await confirmButton(fixture)).click();
+    await vi.waitFor(() => expect(backup.restore).toHaveBeenCalled());
+    await settle();
+    expect(inBody('restore-error')?.textContent).toContain('Réessayez dans 8 s');
+    expect(inBody<HTMLButtonElement>('restore-confirm')?.disabled).toBe(false);
+    expect(inBody('restore-cancel')).not.toBeNull();
+    expect(TestBed.inject(AppLock).locked()).toBeNull();
   });
 
   it('shows a loading state, neither the empty state nor "no backup", during the first load', async () => {

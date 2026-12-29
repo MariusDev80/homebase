@@ -21,7 +21,7 @@ import {
   toBackupError,
 } from '../../core/backup';
 import type { BackupErrorDto, BackupInfo, RestoreSource } from '../../core/backup';
-import { CLOCK, TimeDisplay, TimeError } from '../../core/time';
+import { CLOCK, TimeDisplay, TimeError, UserTimeZone } from '../../core/time';
 import { PendingWrites } from '../../core/widgets';
 
 type Operation = 'create' | 'folder' | 'export' | 'pick';
@@ -150,6 +150,12 @@ interface BackupRow {
           }
           <!-- Permanent live region: only its content changes, so that the change is announced. -->
           <div role="status" class="w-full empty:hidden">
+            @if (declined()) {
+              <p class="flash" data-testid="backup-declined">
+                <i class="pi pi-info-circle" aria-hidden="true"></i>
+                {{ 'backup.restore.declined' | transloco }}
+              </p>
+            }
             @if (successKey(); as key) {
               <p class="flash" data-testid="backup-success">
                 <i class="pi pi-check" aria-hidden="true"></i>
@@ -236,17 +242,6 @@ interface BackupRow {
             <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
             {{ 'backup.restore.warning' | transloco }}
           </p>
-          <label class="flex items-start gap-2">
-            <input
-              #acknowledgeBox
-              type="checkbox"
-              data-testid="restore-acknowledge"
-              [checked]="acknowledged()"
-              [disabled]="busy()"
-              (change)="acknowledged.set(acknowledgeBox.checked)"
-            />
-            <span>{{ 'backup.restore.acknowledge' | transloco }}</span>
-          </label>
           @if (restoreError(); as text) {
             <p role="alert" class="flash flash-danger" data-testid="restore-error">
               <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
@@ -279,7 +274,7 @@ interface BackupRow {
               type="button"
               class="btn btn-danger"
               data-testid="restore-confirm"
-              [disabled]="!acknowledged() || busy()"
+              [disabled]="busy()"
               (click)="runRestore()"
             >
               {{ 'backup.restore.confirm' | transloco }}
@@ -298,6 +293,7 @@ export class BackupSettingsComponent implements OnInit {
   private readonly display = inject(TimeDisplay);
   private readonly clock = inject(CLOCK);
   private readonly pendingWrites = inject(PendingWrites);
+  private readonly zone = inject(UserTimeZone);
 
   protected readonly available = this.backup.isAvailable();
   protected readonly operation = signal<Operation | null>(null);
@@ -305,7 +301,7 @@ export class BackupSettingsComponent implements OnInit {
   private readonly error = signal<BackupErrorDto | null>(null);
   protected readonly successKey = signal<string | null>(null);
   protected readonly request = signal<RestoreRequest | null>(null);
-  protected readonly acknowledged = signal(false);
+  protected readonly declined = signal(false);
   private readonly restoreFailure = signal<BackupErrorDto | null>(null);
   private readonly cancelButton = viewChild<ElementRef<HTMLButtonElement>>('cancelButton');
   /** Bumped every minute so that the relative ages stay current. */
@@ -444,7 +440,7 @@ export class BackupSettingsComponent implements OnInit {
   }
 
   private askRestore(summary: string, source: RestoreSource): void {
-    this.acknowledged.set(false);
+    this.declined.set(false);
     this.restoreFailure.set(null);
     this.request.set({ summary, source });
   }
@@ -463,16 +459,17 @@ export class BackupSettingsComponent implements OnInit {
 
   protected async runRestore(): Promise<void> {
     const request = this.request();
-    if (request === null || !this.acknowledged() || this.busy()) return;
+    if (request === null || this.busy()) return;
     this.error.set(null);
     this.successKey.set(null);
+    this.declined.set(false);
     this.restoreFailure.set(null);
     this.store.lock('restore');
     this.restorePhase.set('running');
     try {
       // No deferred write (notes, layout) may be lost or reach the restored database.
       await this.pendingWrites.flushAll();
-      await this.backup.restore(request.source);
+      await this.backup.restore(request.source, this.zone.id());
       // The application restarts by itself; the page stays frozen until then.
       this.markRestarting();
     } catch (cause) {
@@ -481,11 +478,17 @@ export class BackupSettingsComponent implements OnInit {
         this.markRestarting();
         return;
       }
-      // The dialog stays open with the translated error; the box is unchecked to confirm again.
-      this.restoreFailure.set(dto);
-      this.acknowledged.set(false);
       this.restorePhase.set('idle');
       this.store.unlock();
+      if (dto.kind === 'declined') {
+        // Refused in the Windows dialog: not an error, nothing was changed.
+        this.request.set(null);
+        this.declined.set(true);
+        this.restoreFocus();
+        return;
+      }
+      // The dialog stays open with the translated error.
+      this.restoreFailure.set(dto);
     }
   }
 

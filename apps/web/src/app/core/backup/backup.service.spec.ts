@@ -148,17 +148,17 @@ describe('BackupService', () => {
     },
     {
       name: 'restore internal',
-      run: (s) => s.restore({ kind: 'internal', id: info.id }),
+      run: (s) => s.restore({ kind: 'internal', id: info.id }, 'Europe/Paris'),
       command: 'backup_restore',
-      args: { source: { kind: 'internal', id: info.id } },
+      args: { source: { kind: 'internal', id: info.id }, timeZone: 'Europe/Paris' },
       answer: null,
       result: undefined,
     },
     {
       name: 'restore external',
-      run: (s) => s.restore({ kind: 'external', token: summary.token }),
+      run: (s) => s.restore({ kind: 'external', token: summary.token }, 'Europe/Paris'),
       command: 'backup_restore',
-      args: { source: { kind: 'external', token: summary.token } },
+      args: { source: { kind: 'external', token: summary.token }, timeZone: 'Europe/Paris' },
       answer: null,
       result: undefined,
     },
@@ -247,9 +247,10 @@ describe('BackupService', () => {
 
     it('does not forward anything but the documented arguments for an external restore', async () => {
       invokeMock.mockResolvedValue(null);
-      await service.restore({ kind: 'external', token: 'abc', id: 'ignored' } as never);
+      await service.restore({ kind: 'external', token: 'abc', id: 'ignored' } as never, 'UTC');
       expect(invokeMock).toHaveBeenCalledWith('backup_restore', {
         source: { kind: 'external', token: 'abc' },
+        timeZone: 'UTC',
       });
     });
 
@@ -269,6 +270,10 @@ describe('BackupService', () => {
       { kind: 'io', code: 'token_mismatch' },
       { kind: 'io', code: 'destination_in_data_root' },
       { kind: 'database', code: '1555' },
+      { kind: 'declined' },
+      { kind: 'dialog_busy', retryAfterMs: 10_000 },
+      { kind: 'window_hidden' },
+      { kind: 'invalid_time_zone' },
     ];
 
     it.each(rustErrors)('propagates the Rust error %j', async (dto) => {
@@ -318,6 +323,10 @@ describe('BackupService', () => {
       expect((await rejection(service.pickExternal())).dto).toEqual({ kind: 'unknown' });
       invokeMock.mockRejectedValue({ kind: 'io' });
       expect((await rejection(service.pickExternal())).dto).toEqual({ kind: 'unknown' });
+      for (const bad of [{ kind: 'dialog_busy' }, { kind: 'dialog_busy', retryAfterMs: -1 }]) {
+        invokeMock.mockRejectedValue(bad);
+        expect((await rejection(service.pickExternal())).dto).toEqual({ kind: 'unknown' });
+      }
     });
 
     it('turns a SQLite busy automatic-backup error into busy', async () => {

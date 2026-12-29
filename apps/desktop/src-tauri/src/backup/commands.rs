@@ -11,12 +11,13 @@ use super::error::BackupError;
 use super::external::{export_archive_to, import_external, ArchiveSummary};
 use super::list::{list_backups, BackupInfo, BackupOverview};
 use super::names::{BackupKind, BackupName};
-use super::restore::{stage_restore, stage_restore_external};
+use super::restore_consent::{restore_with_consent, RestoreEnv, RestoreSource};
 use super::sqlite::supported_schema_version;
 use super::status::{acknowledge, read_status};
 use super::BackupState;
-use serde::Deserialize;
+use crate::net::targets::consent::{ConsentGate, MainWindow, NativePrompt};
 use std::fs;
+use std::sync::Arc;
 
 #[tauri::command]
 pub async fn backup_list(
@@ -59,57 +60,24 @@ pub async fn backup_open_folder(state: tauri::State<'_, BackupState>) -> Result<
     .await?
 }
 
-#[derive(Deserialize)]
-#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
-pub enum RestoreSource {
-    Internal {
-        id: String,
-    },
-    /// The archive prepared by `backup_pick_external`; `token` is the one returned in its summary.
-    External {
-        token: String,
-    },
-}
-
-/// Stages the restoration, then restarts the application: the exchange itself happens at the
-/// next startup (spec D6, 4.8, 4.11). The answer may never reach the front.
+/// Validates the archive, asks for the native confirmation, stages the restoration, then restarts
+/// the application: the exchange itself happens at the next startup (spec D6, 4.8, 4.11 and
+/// restore-native-confirm). The answer may never reach the front.
 #[tauri::command]
 pub async fn backup_restore<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     state: tauri::State<'_, BackupState>,
+    gate: tauri::State<'_, ConsentGate>,
     source: RestoreSource,
+    time_zone: String,
 ) -> Result<(), BackupError> {
-    let guard = state.try_acquire()?;
-    let (root, clock) = (state.root.clone(), state.clock.clone());
-    // Detached task: the staging then runs to completion even if the caller goes away.
-    let staging =
-        match source {
-            RestoreSource::Internal { id } => {
-                if BackupName::parse(&id).is_none() {
-                    return Err(BackupError::InvalidId);
-                }
-                let archive = state.root.backups().join(&id);
-                let exists = {
-                    let archive = archive.clone();
-                    blocking(move || archive.is_file()).await?
-                };
-                if !exists {
-                    return Err(BackupError::NotFound);
-                }
-                tauri::async_runtime::spawn(async move {
-                    stage_restore(root, clock, archive, vec![id]).await
-                })
-            }
-            RestoreSource::External { token } => tauri::async_runtime::spawn(async move {
-                stage_restore_external(root, clock, token).await
-            }),
-        };
-    staging.await.map_err(|_| BackupError::Io {
-        code: "join".into(),
-    })??;
-    // From here on every other backup operation is refused, then the lock is released.
-    state.mark_restart_pending();
-    drop(guard);
+    let env = RestoreEnv {
+        state: &state,
+        gate: &gate,
+        window: Arc::new(MainWindow(app.clone())),
+        prompt: Arc::new(NativePrompt(app.clone())),
+    };
+    restore_with_consent(&env, source, &time_zone).await?;
     app.request_restart();
     Ok(())
 }
@@ -224,28 +192,4 @@ pub async fn dashboard_delete(
     id: String,
 ) -> Result<(), BackupError> {
     delete_dashboard(&state, &id).await
-}
-
-#[cfg(test)]
-mod tests {
-    use super::RestoreSource;
-
-    #[test]
-    fn restore_source_rejects_unknown_fields() {
-        assert!(matches!(
-            serde_json::from_str::<RestoreSource>(r#"{"kind":"internal","id":"x"}"#),
-            Ok(RestoreSource::Internal { .. })
-        ));
-        assert!(matches!(
-            serde_json::from_str::<RestoreSource>(r#"{"kind":"external","token":"abc"}"#),
-            Ok(RestoreSource::External { .. })
-        ));
-        for bad in [
-            r#"{"kind":"internal","id":"x","path":"C:\x.zip"}"#,
-            r#"{"kind":"external","path":"C:\x.zip"}"#,
-            r#"{"kind":"external"}"#,
-        ] {
-            assert!(serde_json::from_str::<RestoreSource>(bad).is_err(), "{bad}");
-        }
-    }
 }

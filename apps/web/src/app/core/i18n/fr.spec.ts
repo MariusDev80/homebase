@@ -326,6 +326,7 @@ const BACKUP_KEYS = [
   'backup.title',
   'backup.create',
   'backup.restore.confirm',
+  'backup.restore.declined',
   'backup.restore.inProgress',
   'backup.alert.dismiss',
   'backup.alert.restore.applied',
@@ -358,6 +359,10 @@ const ERROR_KINDS = [
   'invalid_import',
   'io',
   'database',
+  'declined',
+  'dialog_busy',
+  'window_hidden',
+  'invalid_time_zone',
   'unavailable',
   'unknown',
 ];

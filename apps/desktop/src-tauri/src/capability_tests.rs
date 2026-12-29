@@ -1128,3 +1128,37 @@ fn debug_and_release_handler_lists_differ_only_by_the_spike_command() {
         "the debug and release handler lists of lib.rs must stay identical"
     );
 }
+
+/// Spec restore-native-confirm §7.1 (20): `backup_restore` goes through the native confirmation,
+/// and the unconfirmed staging helpers are not reachable from production code except in `restore.rs`.
+#[test]
+fn backup_restore_opens_the_native_confirmation() {
+    let commands =
+        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/backup/commands.rs"))
+            .expect("read commands.rs");
+    let start = commands
+        .find("pub async fn backup_restore")
+        .expect("backup_restore");
+    let rest = &commands[start..];
+    let end = rest.find("\n}\n").expect("end of backup_restore");
+    let block = &rest[..end];
+    let consent = block
+        .find("restore_with_consent")
+        .expect("backup_restore calls restore_with_consent");
+    assert!(!block.contains("stage_restore"));
+    assert!(
+        block
+            .find("request_restart()")
+            .is_none_or(|at| at > consent),
+        "the restart must come after the confirmation"
+    );
+    for (path, text) in all_sources() {
+        if path.ends_with("/src/backup/restore.rs") {
+            continue;
+        }
+        assert!(
+            !production_part(&text).contains("stage_restore"),
+            "{path} stages a restoration without the native confirmation"
+        );
+    }
+}

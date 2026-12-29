@@ -139,6 +139,10 @@ export type BackupErrorDto =
   | { readonly kind: 'invalid_import'; readonly problem: ImportProblem }
   | { readonly kind: 'io'; readonly code: string }
   | { readonly kind: 'database'; readonly code: string }
+  | { readonly kind: 'declined' }
+  | { readonly kind: 'dialog_busy'; readonly retryAfterMs: number }
+  | { readonly kind: 'window_hidden' }
+  | { readonly kind: 'invalid_time_zone' }
   | { readonly kind: 'unavailable' }
   | { readonly kind: 'unknown' };
 

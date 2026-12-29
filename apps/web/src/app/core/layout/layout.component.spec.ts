@@ -56,7 +56,7 @@ describe('LayoutComponent', () => {
       expect(region?.closest('[inert]')).toBeNull();
       expect(region?.textContent).toContain(
         {
-          restore: 'Restauration en cours',
+          restore: 'Vérification de la sauvegarde…',
           import: 'Opération en cours',
           delete: 'Suppression du tableau en cours',
         }[kind],

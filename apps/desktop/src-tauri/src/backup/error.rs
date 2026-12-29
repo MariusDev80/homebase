@@ -1,8 +1,13 @@
+use crate::net::targets::consent::GateRefusal;
 use serde::Serialize;
 use std::io;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
 pub enum BackupError {
     Busy,
     RestartPending,
@@ -31,6 +36,25 @@ pub enum BackupError {
     Database {
         code: String,
     },
+    /// The native restore confirmation was refused, closed, or could not be shown.
+    Declined,
+    /// Another native dialog is open, or one was refused less than 10 s ago.
+    DialogBusy {
+        retry_after_ms: u64,
+    },
+    /// The main window is hidden, minimised or not the active window.
+    WindowHidden,
+    /// `timeZone` is not a valid IANA zone (ADR-003).
+    InvalidTimeZone,
+}
+
+impl From<GateRefusal> for BackupError {
+    fn from(refusal: GateRefusal) -> Self {
+        match refusal {
+            GateRefusal::Busy { retry_after_ms } => BackupError::DialogBusy { retry_after_ms },
+            GateRefusal::WindowHidden => BackupError::WindowHidden,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -165,6 +189,49 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&BackupError::Busy).expect("json"),
             r#"{"kind":"busy"}"#
+        );
+    }
+
+    #[test]
+    fn restore_confirmation_variants_serialize_exactly() {
+        let json = |e: BackupError| serde_json::to_string(&e).expect("json");
+        assert_eq!(json(BackupError::Declined), r#"{"kind":"declined"}"#);
+        assert_eq!(
+            json(BackupError::DialogBusy {
+                retry_after_ms: 10_000
+            }),
+            r#"{"kind":"dialog_busy","retryAfterMs":10000}"#
+        );
+        assert_eq!(
+            json(BackupError::WindowHidden),
+            r#"{"kind":"window_hidden"}"#
+        );
+        assert_eq!(
+            json(BackupError::InvalidTimeZone),
+            r#"{"kind":"invalid_time_zone"}"#
+        );
+        assert_eq!(
+            json(BackupError::SchemaTooNew {
+                archive: 5,
+                supported: 3
+            }),
+            r#"{"kind":"schema_too_new","archive":5,"supported":3}"#
+        );
+    }
+
+    #[test]
+    fn gate_refusals_convert() {
+        assert_eq!(
+            BackupError::from(GateRefusal::Busy {
+                retry_after_ms: 1_000
+            }),
+            BackupError::DialogBusy {
+                retry_after_ms: 1_000
+            }
+        );
+        assert_eq!(
+            BackupError::from(GateRefusal::WindowHidden),
+            BackupError::WindowHidden
         );
     }
 }

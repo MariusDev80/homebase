@@ -46,6 +46,8 @@ export function backupErrorText(transloco: TranslocoService, dto: BackupErrorDto
         : t('backup.errors.io', { code: dto.code });
     case 'database':
       return t('backup.errors.database', { code: dto.code });
+    case 'dialog_busy':
+      return t('backup.errors.dialog_busy', { s: Math.max(1, Math.ceil(dto.retryAfterMs / 1000)) });
     default:
       return t(`backup.errors.${dto.kind}`);
   }
