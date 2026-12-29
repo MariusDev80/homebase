@@ -260,6 +260,19 @@ describe('ServiceStatusComponent', () => {
     expect(t.api.callCount).toBe(0);
   });
 
+  it('inside Tauri, unavailable shows the restore-or-outside wording', async () => {
+    vi.stubGlobal('__TAURI_INTERNALS__', {});
+    try {
+      const t = await render({
+        seed: threeTargets,
+        listFailure: new NetAccessError('unavailable', 'x'),
+      });
+      expect(t.q('ss-desktop-only')?.textContent).toContain('restauration en attente');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('a list read error offers a retry', async () => {
     const t = await render({
       seed: threeTargets,
@@ -395,7 +408,7 @@ describe('ServiceStatusComponent', () => {
     const age = t.q('ss-age');
     expect(age?.className).toContain('text-attention');
     expect(age?.textContent).toContain('Donnée ancienne');
-    expect(age?.textContent).toContain('Vérifié il y a 4 min');
+    expect(age?.textContent).toContain('Vérifié il y a 4 minutes');
   });
 
   it('pauses when offline and resumes when back online', async () => {
@@ -426,6 +439,20 @@ describe('ServiceStatusComponent', () => {
     expect(t.text('ss-announce')).toBe(
       'S1 : Hors ligne. S2 : Hors ligne. S3 : Hors ligne. Et 2 autres changements.',
     );
+  });
+
+  it('leaves no timer behind after destroy, even with an announcement pending', async () => {
+    const t = await render({
+      seed: nas,
+      prepare: (api) => {
+        api.respond(HTTP_OK('net-1'));
+        api.respond(REFUSED('net-1'));
+      },
+    });
+    await t.click(t.q('ss-refresh'));
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    t.fixture.destroy();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('announces nothing while the window is hidden', async () => {

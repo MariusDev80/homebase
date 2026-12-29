@@ -5,7 +5,6 @@ import {
   DestroyRef,
   ElementRef,
   Injector,
-  afterNextRender,
   computed,
   effect,
   inject,
@@ -14,6 +13,7 @@ import {
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
+import { focusByKey } from '../../core/focus';
 import { FeedService, toFeedError } from '../../core/feeds';
 import type { FeedError, FeedSnapshot } from '../../core/feeds';
 import { UrlOpener } from '../../core/system';
@@ -22,6 +22,7 @@ import { injectWidgetContext } from '../../core/widgets';
 import type { InstantIso } from '../../data';
 import type { NetTarget } from '../../data/net-access';
 import { NET_ACCESS_REPOSITORY } from '../../data/net.tokens';
+import type { NetAccessRepository } from '../../data/repositories';
 import { mergeItems, linkHost } from './rss-merge';
 import type { RssRow, RssSourceItems } from './rss-merge';
 import { sourceIssue } from './rss-messages';
@@ -79,7 +80,8 @@ export class RssComponent {
   protected readonly ctx = injectWidgetContext<RssConfig>();
   private readonly feeds = inject(FeedService);
   /** Read-only use (spec W11): `list` and `getSettings` only. */
-  private readonly netAccess = inject(NET_ACCESS_REPOSITORY);
+  private readonly netAccess: Pick<NetAccessRepository, 'list' | 'getSettings'> =
+    inject(NET_ACCESS_REPOSITORY);
   private readonly urlOpener = inject(UrlOpener);
   private readonly clock = inject(CLOCK);
   private readonly timeDisplay = inject(TimeDisplay);
@@ -305,17 +307,7 @@ export class RssComponent {
       return;
     }
     this.panelOpen.set(false);
-    afterNextRender(
-      () => {
-        const host = this.host.nativeElement;
-        const target =
-          host.querySelector<HTMLElement>(`[data-focus-key="${this.opener}"]`) ??
-          host.querySelector<HTMLElement>('[data-focus-key="settings"]') ??
-          host;
-        target.focus();
-      },
-      { injector: this.injector },
-    );
+    focusByKey(this.host.nativeElement, this.injector, this.opener, 'settings');
   }
 
   protected async onRefresh(): Promise<void> {

@@ -211,7 +211,7 @@ export class GoalDetailComponent {
     }
     if (this.dirty() && !this.confirmingDiscard()) {
       this.confirmingDiscard.set(true);
-      this.focusTestId('goal-discard-keep');
+      this.focusKey('goal-discard-keep');
       return;
     }
     this.closed.emit('cancelled');
@@ -234,18 +234,18 @@ export class GoalDetailComponent {
 
   protected askDelete(): void {
     this.confirmingDelete.set(true);
-    this.focusTestId('goal-delete-cancel');
+    this.focusKey('goal-delete-cancel');
   }
 
   protected cancelDelete(): void {
     this.confirmingDelete.set(false);
-    this.focusTestId('goal-delete');
+    this.focusKey('goal-delete');
   }
 
-  private focusTestId(id: string): void {
+  private focusKey(id: string): void {
     afterNextRender(
       () => {
-        this.host.nativeElement.querySelector<HTMLElement>(`[data-testid="${id}"]`)?.focus();
+        this.host.nativeElement.querySelector<HTMLElement>(`[data-focus-key="${id}"]`)?.focus();
       },
       { injector: this.injector },
     );

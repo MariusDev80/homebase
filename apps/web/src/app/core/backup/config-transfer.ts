@@ -14,7 +14,7 @@ import type {
   ImportIssueCode,
   ImportPreview,
 } from './backup.types';
-import { codePointLength, hbTrim } from './hb-trim';
+import { codePointLength, hbTrim } from '../text';
 
 /**
  * Pure part of the configuration export / import (spec backup-restore 4.12). No Angular, no I/O.

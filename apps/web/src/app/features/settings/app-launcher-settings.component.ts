@@ -21,6 +21,7 @@ import {
   appLauncherMessageSeverity,
 } from '../../core/apps';
 import { TimeDisplay, TimeError, UserTimeZone } from '../../core/time';
+import { HIDDEN_CHARS, hbTrim, isolate } from '../../core/text';
 import {
   APP_LAUNCHER_LABEL_MAX,
   APP_LAUNCHER_LIMIT,
@@ -30,6 +31,7 @@ import {
 } from '../../data/app-launchers';
 import type { AppLauncher, AppLauncherStatus } from '../../data/app-launchers';
 import { APP_LAUNCHER_REPOSITORY } from '../../data/app-launchers.tokens';
+import { flashClass } from './flash-class';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -114,6 +116,7 @@ interface AppRow {
                           autocomplete="off"
                           spellcheck="false"
                           data-testid="app-rename-input"
+                          data-focus-key="app-rename-input"
                           [id]="'app-name-' + row.app.id"
                           [attr.maxlength]="labelMax"
                           [attr.aria-invalid]="renameEmpty()"
@@ -136,7 +139,10 @@ interface AppRow {
                             class="w-full text-xs text-danger"
                             data-testid="app-name-error"
                           >
-                            {{ 'apps.errors.nameEmpty' | transloco }}
+                            {{
+                              (renameHidden() ? 'apps.errors.nameInvalid' : 'apps.errors.nameEmpty')
+                                | transloco
+                            }}
                           </p>
                         }
                         <button
@@ -193,6 +199,7 @@ interface AppRow {
                         type="button"
                         class="btn btn-compact"
                         data-testid="app-remove-no"
+                        data-focus-key="app-remove-no"
                         (click)="cancelRemove(row.app)"
                       >
                         {{ 'apps.cancel' | transloco }}
@@ -204,6 +211,7 @@ interface AppRow {
                         type="button"
                         class="btn btn-compact"
                         data-testid="app-reconfirm"
+                        data-focus-key="app-reconfirm"
                         [disabled]="dialogPending()"
                         [attr.aria-label]="
                           'apps.reconfirmLabel' | transloco: { label: iso(row.app.label) }
@@ -217,6 +225,7 @@ interface AppRow {
                       type="button"
                       class="btn btn-compact"
                       data-testid="app-rename"
+                      data-focus-key="app-rename"
                       [disabled]="renaming()"
                       [attr.aria-label]="
                         'apps.renameLabel' | transloco: { label: iso(row.app.label) }
@@ -229,6 +238,7 @@ interface AppRow {
                       type="button"
                       class="btn btn-compact"
                       data-testid="app-remove"
+                      data-focus-key="app-remove"
                       [disabled]="removing()"
                       [attr.aria-label]="
                         'apps.removeLabel' | transloco: { label: iso(row.app.label) }
@@ -263,6 +273,7 @@ interface AppRow {
               type="button"
               class="btn"
               data-testid="app-add"
+              data-focus-key="app-add"
               [disabled]="dialogPending() || limitReached()"
               (click)="add()"
             >
@@ -304,6 +315,8 @@ export class AppLauncherSettingsComponent implements OnInit {
   protected readonly renameValue = signal('');
   protected readonly renaming = signal(false);
   protected readonly renameEmpty = signal(false);
+  /** The refused name contains a hidden character (rather than being empty). */
+  protected readonly renameHidden = signal(false);
   private readonly errorContext = signal<'request' | 'reconfirm'>('request');
   private readonly error = signal<unknown>(null);
 
@@ -328,13 +341,7 @@ export class AppLauncherSettingsComponent implements OnInit {
     const message = appLauncherMessage(error, this.errorContext());
     if (message === null) return null;
     const severity = appLauncherMessageSeverity(error);
-    const className =
-      severity === 'danger'
-        ? 'flash flash-danger'
-        : severity === 'attention'
-          ? 'flash flash-attention'
-          : 'flash';
-    return { message, className };
+    return { message, className: flashClass(severity) };
   });
 
   /** `?app=<id>` of the link of the widget; only a UUID is kept. */
@@ -362,7 +369,7 @@ export class AppLauncherSettingsComponent implements OnInit {
         this.afterRender(() => {
           const row = this.row(id);
           row?.scrollIntoView?.();
-          return row?.querySelector<HTMLElement>('[data-testid="app-reconfirm"]') ?? row ?? null;
+          return row?.querySelector<HTMLElement>('[data-focus-key="app-reconfirm"]') ?? row ?? null;
         });
       });
     });
@@ -419,15 +426,13 @@ export class AppLauncherSettingsComponent implements OnInit {
     }
   }
 
-  /** Isolates the label from the surrounding text (FSI ... PDI): a bidi override cannot leak out. */
-  protected iso(label: string): string {
-    return '\u2068' + label + '\u2069';
-  }
+  protected readonly iso = isolate;
 
   protected openRename(app: AppLauncher): void {
     if (this.renaming()) return;
     this.error.set(null);
     this.renameEmpty.set(false);
+    this.renameHidden.set(false);
     this.confirmingId.set(null);
     this.renameValue.set(app.label);
     this.renamingId.set(app.id);
@@ -437,6 +442,7 @@ export class AppLauncherSettingsComponent implements OnInit {
   protected onRenameInput(event: Event): void {
     this.renameValue.set((event.target as HTMLInputElement).value);
     this.renameEmpty.set(false);
+    this.renameHidden.set(false);
   }
 
   protected cancelRename(app: AppLauncher): void {
@@ -448,8 +454,9 @@ export class AppLauncherSettingsComponent implements OnInit {
   protected async submitRename(event: Event, app: AppLauncher): Promise<void> {
     event.preventDefault();
     if (this.renaming()) return;
-    const label = this.renameValue().trim();
-    if (label === '') {
+    const label = hbTrim(this.renameValue());
+    if (label === '' || HIDDEN_CHARS.test(label)) {
+      this.renameHidden.set(label !== '');
       this.renameEmpty.set(true);
       return;
     }
@@ -525,23 +532,23 @@ export class AppLauncherSettingsComponent implements OnInit {
     afterNextRender(() => find()?.focus(), { injector: this.injector });
   }
 
-  private element(testId: string): HTMLElement | null {
-    if (testId === 'apps-heading') {
+  private element(focusKey: string): HTMLElement | null {
+    if (focusKey === 'apps-heading') {
       return this.host.nativeElement.querySelector<HTMLElement>('#apps-heading');
     }
-    return this.host.nativeElement.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+    return this.host.nativeElement.querySelector<HTMLElement>(`[data-focus-key="${focusKey}"]`);
   }
 
   private row(id: string): HTMLElement | null {
     return (
-      Array.from(
-        this.host.nativeElement.querySelectorAll<HTMLElement>('[data-testid="app-row"]'),
-      ).find((li) => li.dataset['appId'] === id) ?? null
+      Array.from(this.host.nativeElement.querySelectorAll<HTMLElement>('[data-app-id]')).find(
+        (li) => li.dataset['appId'] === id,
+      ) ?? null
     );
   }
 
-  private control(testId: string, id: string): HTMLElement | null {
-    return this.row(id)?.querySelector<HTMLElement>(`[data-testid="${testId}"]`) ?? null;
+  private control(focusKey: string, id: string): HTMLElement | null {
+    return this.row(id)?.querySelector<HTMLElement>(`[data-focus-key="${focusKey}"]`) ?? null;
   }
 
   private formatDate(iso: string): string {

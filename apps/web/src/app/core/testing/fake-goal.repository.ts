@@ -6,13 +6,12 @@ import {
   type GoalInput,
   type GoalRepository,
 } from '../../data';
-import { hbTrim } from '../backup/hb-trim';
+import { HIDDEN_CHARS, hbTrim } from '../text';
 import { isValidLocalDate } from '../time/time-format';
 import { ManualClock } from '../time/testing/manual-clock';
 
-// Same set as `has_hidden_char` (Rust): control characters, then the bidi and format characters.
-// eslint-disable-next-line no-control-regex
-const HIDDEN = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/u;
+// Same set as `has_hidden_char` (Rust).
+const HIDDEN = HIDDEN_CHARS;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const FIRST_DAY = '1900-01-01';
 const LAST_DAY = '2199-12-31';

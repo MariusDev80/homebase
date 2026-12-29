@@ -19,6 +19,7 @@ import {
   toLocalDate,
 } from '../../core/time';
 import { injectWidgetContext } from '../../core/widgets';
+import { unavailableTextKey } from '../../tauri-runtime';
 import { DataError, GOAL_LIMITS } from '../../data';
 import type { Goal, LocalDateIso } from '../../data';
 import { GoalDetailComponent } from './goal-detail.component';
@@ -109,6 +110,8 @@ export class GoalsComponent {
   protected readonly visible = computed(() =>
     sortGoals(visibleGoals(this.store.goals(), this.config()), this.config().sort),
   );
+
+  protected readonly unavailableKey = unavailableTextKey;
 
   protected readonly view = computed<View>(() => {
     const error = this.store.error();
@@ -330,7 +333,7 @@ export class GoalsComponent {
   private actionKey(error: unknown): string {
     if (error instanceof DataError) {
       if (error.kind === 'forbidden') return 'widgets.goals.limit';
-      if (error.kind === 'unavailable') return 'common.desktopOnly';
+      if (error.kind === 'unavailable') return unavailableTextKey();
     }
     return 'widgets.goals.actionError';
   }

@@ -4,11 +4,11 @@ import {
   DestroyRef,
   ElementRef,
   Injector,
-  afterNextRender,
   computed,
   inject,
   signal,
 } from '@angular/core';
+import { focusByKey } from '../../core/focus';
 import { RouterLink } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 import {
@@ -19,6 +19,8 @@ import {
 } from '../../core/apps';
 import type { AppLauncherMessage, AppLauncherMessageSeverity } from '../../core/apps';
 import { injectWidgetContext } from '../../core/widgets';
+import { isolate } from '../../core/text';
+import { unavailableTextKey } from '../../tauri-runtime';
 import { AppLauncherError } from '../../data/app-launchers';
 import type { AppLauncher, AppLauncherStatus } from '../../data/app-launchers';
 import { AppsPanelComponent } from './apps-panel.component';
@@ -61,6 +63,8 @@ export class AppsComponent {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   protected readonly apps = signal<readonly AppLauncher[] | null>(null);
+  /** Text of the `desktop-only` state (an `unavailable` error is not always "outside Tauri"). */
+  protected readonly unavailableKey = unavailableTextKey;
   protected readonly loadState = signal<LoadState>('loading');
   protected readonly panelOpen = signal(false);
   protected readonly launchingId = signal<string | null>(null);
@@ -92,10 +96,7 @@ export class AppsComponent {
     void this.load(true);
   }
 
-  protected isolate(label: string): string {
-    // First-strong isolate ... pop directional isolate: a label cannot reorder the text around it.
-    return `\u2068${label}\u2069`;
-  }
+  protected readonly isolate = isolate;
 
   /** The program is a link to Settings (changed / unconfirmed) or plain text (missing / invalid). */
   protected confirmable(status: AppLauncherStatus): boolean {
@@ -116,17 +117,7 @@ export class AppsComponent {
   protected closePanel(): void {
     if (!this.panelOpen()) return;
     this.panelOpen.set(false);
-    afterNextRender(
-      () => {
-        const host = this.host.nativeElement;
-        const target =
-          host.querySelector<HTMLElement>(`[data-focus-key="${this.opener}"]`) ??
-          host.querySelector<HTMLElement>('[data-focus-key="settings"]') ??
-          host;
-        target.focus();
-      },
-      { injector: this.injector },
-    );
+    focusByKey(this.host.nativeElement, this.injector, this.opener, 'settings');
   }
 
   protected retry(): void {

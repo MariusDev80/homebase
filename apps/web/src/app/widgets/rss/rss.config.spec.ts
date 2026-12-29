@@ -15,8 +15,16 @@ describe('rssConfigSchema', () => {
     expect(v.safeParse(rssConfigSchema, { targetIds: ids(11) }).success).toBe(false);
   });
 
-  it('refuses a duplicate id', () => {
-    expect(v.safeParse(rssConfigSchema, { targetIds: [id(1), id(1)] }).success).toBe(false);
+  it('de-duplicates ids, the first one winning, instead of refusing the config', () => {
+    const result = v.safeParse(rssConfigSchema, { targetIds: [id(1), id(2), id(1)] });
+    expect(result.success).toBe(true);
+    expect(result.output).toEqual({ targetIds: [id(1), id(2)] });
+  });
+
+  it('counts the limit after de-duplication', () => {
+    const ids = Array.from({ length: 10 }, (_, i) => id(i));
+    expect(v.safeParse(rssConfigSchema, { targetIds: [...ids, ...ids] }).success).toBe(true);
+    expect(v.safeParse(rssConfigSchema, { targetIds: [...ids, id(10)] }).success).toBe(false);
   });
 
   it.each([

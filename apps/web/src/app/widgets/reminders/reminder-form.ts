@@ -1,4 +1,5 @@
 import { commandErrorDetails } from '../../core/schedule';
+import { HIDDEN_CHARS } from '../../core/text';
 import {
   COUNT_MAX,
   INTERVAL_MAX,
@@ -297,7 +298,11 @@ export function formToInput(
   const result = scheduleOf(state, timeZone, now, baseline);
   const errors: FormErrors = 'errors' in result ? { ...result.errors } : {};
   const title = state.title.trim();
-  if (title === '' || [...title].length > SCHEDULE_LIMITS.titleMaxChars) {
+  if (
+    title === '' ||
+    [...title].length > SCHEDULE_LIMITS.titleMaxChars ||
+    HIDDEN_CHARS.test(title)
+  ) {
     errors.title = ERR + 'title';
   }
   if ('errors' in result || errors.title !== undefined) return { errors };

@@ -1,3 +1,4 @@
+import { HIDDEN_CHARS, hbTrim } from '../../core/text';
 import {
   NetAccessError,
   type NetAccessErrorKind,
@@ -51,7 +52,7 @@ export type BuildResult =
   | { readonly ok: false; readonly field: NetFormField };
 
 function parsePort(text: string): number | null {
-  const trimmed = text.trim();
+  const trimmed = hbTrim(text);
   if (!/^\d{1,5}$/.test(trimmed)) return null;
   const port = Number(trimmed);
   return port >= 1 && port <= 65535 ? port : null;
@@ -63,13 +64,13 @@ function hostForUrl(ip: string): string {
 }
 
 function normalizePath(path: string): string {
-  const trimmed = path.trim();
+  const trimmed = hbTrim(path);
   if (trimmed === '') return DEFAULT_PATH;
   return trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
 }
 
 function withLabel<T extends NetTargetInput>(input: T, label: string): T {
-  const trimmed = label.trim();
+  const trimmed = hbTrim(label);
   return trimmed === '' ? input : { ...input, label: trimmed };
 }
 
@@ -83,11 +84,12 @@ const NOT_AN_IP = /[/?#@\s]/;
 
 /** Form to the Rust input. Only what cannot be built (empty field, unusable port) is refused here. */
 export function buildInput(form: NetTargetForm, options: BuildOptions = {}): BuildResult {
-  if (options.requireLabel === true && form.label.trim() === '') {
+  const label = hbTrim(form.label);
+  if ((options.requireLabel === true && label === '') || HIDDEN_CHARS.test(label)) {
     return { ok: false, field: 'label' };
   }
   if (form.mode === 'lan') {
-    const ip = form.ip.trim();
+    const ip = hbTrim(form.ip);
     if (ip === '' || NOT_AN_IP.test(ip)) return { ok: false, field: 'ip' };
     const port = parsePort(form.port);
     if (port === null) return { ok: false, field: 'port' };
@@ -99,11 +101,11 @@ export function buildInput(form: NetTargetForm, options: BuildOptions = {}): Bui
     return { ok: true, input: withLabel({ kind: 'http_probe', url }, form.label) };
   }
   if (form.kind === 'feed' || form.kind === 'http_probe') {
-    const url = form.url.trim();
+    const url = hbTrim(form.url);
     if (url === '') return { ok: false, field: 'url' };
     return { ok: true, input: withLabel({ kind: form.kind, url }, form.label) };
   }
-  const host = form.host.trim();
+  const host = hbTrim(form.host);
   if (host === '') return { ok: false, field: 'host' };
   const port = parsePort(form.port);
   if (port === null) return { ok: false, field: 'port' };

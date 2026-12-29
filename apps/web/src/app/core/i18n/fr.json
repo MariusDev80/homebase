@@ -334,12 +334,7 @@
         "s": "{{ value }} s"
       },
       "latencySr": "Latence : {{ value }}",
-      "age": {
-        "justNow": "Vérifié à l'instant",
-        "minutes": "Vérifié il y a {{ minutes }} min",
-        "hours": "Vérifié il y a {{ hours }} h",
-        "date": "Vérifié le {{ date }}"
-      },
+      "age": "Vérifié {{ when }}",
       "stale": "Donnée ancienne",
       "missing": {
         "label": "Service inconnu",
@@ -1199,7 +1194,8 @@
     "days": "{{ d }} j {{ h }} h"
   },
   "common": {
-    "desktopOnly": "Disponible uniquement dans l'application Windows."
+    "desktopOnly": "Disponible uniquement dans l'application Windows.",
+    "unavailable": "Indisponible (restauration en attente de redémarrage, ou application lancée hors Homebase)."
   },
   "netAccess": {
     "title": "Accès réseau",
@@ -1283,7 +1279,7 @@
         "ip": "Saisissez seulement l'adresse IP, sans chemin, port ni identifiant.",
         "port": "Saisissez un port entre 1 et 65535.",
         "path": "Chemin invalide.",
-        "label": "Le nom ne peut pas être vide."
+        "label": "Le nom est vide ou contient un caractère de contrôle ou de mise en forme."
       },
       "forbiddenAddress": "Cette adresse est interdite (machine locale, adresse réservée ou réseau privé).",
       "privateName": "Ce nom désigne un appareil du réseau local : saisissez son adresse IP.",
@@ -1337,6 +1333,7 @@
       "declined": "Ajout annulé.",
       "declinedReconfirm": "Autorisation non renouvelée.",
       "nameEmpty": "Le nom ne peut pas être vide.",
+      "nameInvalid": "Le nom contient un caractère de contrôle ou de mise en forme.",
       "dialogBusy": "Une fenêtre de confirmation est déjà ouverte ou vient d'être refusée. Réessayez dans {{ s }} s.",
       "windowHidden": "Affichez la fenêtre de Homebase pour lancer un programme.",
       "unsupportedFile": {

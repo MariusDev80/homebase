@@ -155,7 +155,8 @@ export class RssPanelComponent {
 
   constructor() {
     afterNextRender(
-      () => this.host.nativeElement.querySelector<HTMLElement>('[data-testid="rss-back"]')?.focus(),
+      () =>
+        this.host.nativeElement.querySelector<HTMLElement>('[data-focus-key="rss-back"]')?.focus(),
       { injector: this.injector },
     );
   }

@@ -273,7 +273,7 @@ describe('RssComponent', () => {
     expect(f.api.fetchCalls).toHaveLength(2);
   });
 
-  it('8. Refresh: all-cached answers show upToDate; the button is disabled only while in flight', async () => {
+  it('8. Refresh: all-cached answers show upToDate; the button is aria-disabled (keeps the focus) only while in flight', async () => {
     const t = await render({
       prepare: (api) => {
         api.respondItems(snap(A, [art(1)]));
@@ -281,15 +281,27 @@ describe('RssComponent', () => {
       },
     });
     const button = t.q<HTMLButtonElement>('rss-refresh');
-    expect(button?.disabled).toBe(false);
+    expect(button?.getAttribute('aria-disabled')).toBe('false');
+    button?.focus();
     await t.click(button);
     expect(t.api.fetchCalls.at(-1)).toEqual({ targetId: A, force: true });
-    expect(button?.disabled).toBe(true);
+    const calls = t.api.fetchCalls.length;
+    expect(button?.disabled).toBe(false);
+    expect(button?.getAttribute('aria-disabled')).toBe('true');
+    expect(button?.getAttribute('aria-busy')).toBe('true');
+    expect(document.activeElement).toBe(button);
+    await t.click(button);
+    expect(t.api.fetchCalls).toHaveLength(calls);
     expect(t.q('rss-refreshing')).not.toBeNull();
     t.api.resolveNext(snap(A, [art(1)], { fromCache: true }));
     await t.settle();
-    expect(button?.disabled).toBe(false);
+    expect(button?.getAttribute('aria-disabled')).toBe('false');
     expect(t.q('rss-up-to-date')).not.toBeNull();
+  });
+
+  it('the settings button has no aria-expanded', async () => {
+    const t = await render({ prepare: (api) => api.respondItems(snap(A, [])) });
+    expect(t.q('rss-settings')?.hasAttribute('aria-expanded')).toBe(false);
   });
 
   it('9. online forces a fetch per source, none for a source in flight', async () => {

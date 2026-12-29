@@ -1,4 +1,5 @@
-import { codePointLength, hbTrim } from '../../core/backup/hb-trim';
+import { unavailableTextKey } from '../../tauri-runtime';
+import { HIDDEN_CHARS, codePointLength, hbTrim } from '../../core/text';
 import { commandErrorDetails } from '../../core/schedule';
 import { addDays, addMonths, isValidLocalDate } from '../../core/time';
 import { DataError, GOAL_LIMITS } from '../../data';
@@ -28,8 +29,6 @@ export type GoalFormResult = { readonly input: GoalInput } | { readonly errors: 
 const ERR = 'widgets.goals.errors.';
 const FIRST_DAY = '1900-01-01';
 const LAST_DAY = '2199-12-31';
-// Same set as `has_hidden_char` (Rust): control characters, zero-width and bidi formatting.
-const HIDDEN = /[\p{Cc}\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/u;
 
 /** Bounds of the due date input (`<input type="date">`). */
 export const DUE_MIN: LocalDateIso = FIRST_DAY;
@@ -57,7 +56,7 @@ function plain(raw: string, max: number): { text: string } | { code: TextCode } 
   const text = hbTrim(raw);
   if (text === '') return { code: 'required' };
   if (codePointLength(text) > max) return { code: 'tooLong' };
-  if (HIDDEN.test(text)) return { code: 'invalidChar' };
+  if (HIDDEN_CHARS.test(text)) return { code: 'invalidChar' };
   return { text };
 }
 
@@ -142,7 +141,7 @@ export function problemOf(error: unknown): GoalProblem {
   if (!(error instanceof DataError)) return { field: 'form', key: `${ERR}unknown` };
   switch (error.kind) {
     case 'unavailable':
-      return { field: 'form', key: 'common.desktopOnly' };
+      return { field: 'form', key: unavailableTextKey() };
     case 'forbidden':
       return { field: 'form', key: 'widgets.goals.limit' };
     case 'busy':

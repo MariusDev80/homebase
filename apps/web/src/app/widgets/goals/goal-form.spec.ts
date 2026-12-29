@@ -96,6 +96,15 @@ describe('goal form', () => {
       expect(formToInput(state({ title: '\u{1F600}'.repeat(200) }), [])).toHaveProperty('input');
     });
 
+    it.each(['\u2028', '\u2029', '\u2060', '\u061C', '\u180E'])(
+      'refuses U+%s (Rust has_hidden_char) in title, tag and unit',
+      (c) => {
+        expect(errorsOf({ title: `a${c}b` }).title).toBe('widgets.goals.errors.title.invalidChar');
+        expect(errorsOf({ tag: `a${c}b` }).tag).toBe('widgets.goals.errors.tag.invalidChar');
+        expect(errorsOf({ unit: `a${c}b` }).unit).toBe('widgets.goals.errors.unit.invalidChar');
+      },
+    );
+
     it('tag and unit: tooLong, invalidChar; empty is null', () => {
       expect(errorsOf({ tag: 'a'.repeat(33) }).tag).toBe('widgets.goals.errors.tag.tooLong');
       expect(errorsOf({ tag: 'a\u200Bb' }).tag).toBe('widgets.goals.errors.tag.invalidChar');
@@ -168,6 +177,15 @@ describe('goal form', () => {
       });
       expect(problemOf(invalid('dueOn')).field).toBe('dueOn');
       expect(problemOf(invalid('title')).field).toBe('title');
+    });
+
+    it('words unavailable by the runtime', () => {
+      vi.stubGlobal('__TAURI_INTERNALS__', {});
+      try {
+        expect(problemOf(new DataError('unavailable', 'x')).key).toBe('common.unavailable');
+      } finally {
+        vi.unstubAllGlobals();
+      }
     });
 
     it('keeps other failures on the form', () => {

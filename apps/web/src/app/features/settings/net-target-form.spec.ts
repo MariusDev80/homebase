@@ -34,6 +34,22 @@ function target(over: Partial<NetTarget>): NetTarget {
   };
 }
 
+describe('label with a hidden character', () => {
+  it.each(['\u2028', '\u2029', '\u2060', '\u061C', '\u180E'])(
+    'refuses U+%s on the label field',
+    (c) => {
+      const form = {
+        ...emptyForm(),
+        kind: 'minecraft_probe' as const,
+        host: 'mc.example.com',
+        port: '25565',
+      };
+      expect(buildInput({ ...form, label: `a${c}b` })).toEqual({ ok: false, field: 'label' });
+      expect(buildInput({ ...form, label: 'Mon serveur' })).toMatchObject({ ok: true });
+    },
+  );
+});
+
 describe('Minecraft target', () => {
   it('builds a public input from host and port, with no URL or path', () => {
     expect(

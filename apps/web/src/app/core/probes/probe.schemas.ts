@@ -1,6 +1,6 @@
 import * as v from 'valibot';
 import { hasInstantShape } from '../../data';
-import { REMOVED_TEXT_CHARS } from '../feeds/feed.schemas';
+import { REMOVED_TEXT_CHARS } from '../text';
 import { ProbeError } from './probe-error';
 import { PROBE_FAILURES } from './probe.types';
 import type { ProbeResult } from './probe.types';

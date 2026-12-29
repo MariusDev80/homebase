@@ -253,6 +253,7 @@
           type="button"
           class="btn btn-compact"
           data-testid="goal-discard-keep"
+          data-focus-key="goal-discard-keep"
           (click)="keepEditing()"
         >
           {{ 'widgets.goals.form.keepEditing' | transloco }}
@@ -285,6 +286,7 @@
             type="button"
             class="btn btn-compact"
             data-testid="goal-delete-cancel"
+            data-focus-key="goal-delete-cancel"
             (click)="cancelDelete()"
           >
             {{ 'widgets.goals.cancel' | transloco }}
@@ -295,6 +297,7 @@
           type="button"
           class="btn btn-danger"
           data-testid="goal-delete"
+          data-focus-key="goal-delete"
           (click)="askDelete()"
         >
           {{ 'widgets.goals.delete' | transloco }}
