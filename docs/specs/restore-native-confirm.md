@@ -1,6 +1,6 @@
 # Mini-spec : confirmation Windows avant toute restauration (R1)
 
-- **Statut** : proposée
+- **Statut** : acceptée (DM1 = a, DM2 = a, validées par Marius le 2026-12-29)
 - **Date** : 2026-12-29
 - **Auteur** : architect (Opus)
 - **Tâche** : `docs/ROADMAP.md`, phase 3, « Suivis de la revue, Rust : confirmation native (`TaskDialogIndirect`, « Annuler » par défaut) avant toute restauration (R1) ». Décision de Marius : R1 = a (2026-12-29).
@@ -487,7 +487,7 @@ Arrêt : `fr.spec.ts` exige une clé anglaise ou un autre format ; un test de `s
 
 ---
 
-## 11. Décisions pour Marius
+## 11. Décisions pour Marius (tranchées le 2026-12-29 : DM1 = a, DM2 = a)
 
 **DM1. Confirmation dans la fenêtre Homebase (case à cocher)**
 - (a) **Recommandé** : retirer la case et garder la fenêtre Homebase (résumé, avertissement, suivi « Vérification… », erreurs). Parcours : « Restaurer… », puis « Restaurer… », puis la fenêtre Windows.
