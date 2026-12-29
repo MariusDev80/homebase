@@ -460,6 +460,24 @@ async fn inspect(conn: &mut SqliteConnection, manifest: &Manifest) -> Result<i64
         }
     }
 
+    // The same for `goals` (spec goals-widget §4.4, from schema version 11): the condition is
+    // `GOAL_SANE_SQL`, the constant of `data/goals.rs`, kept identical to the CHECKs of V11 (and
+    // the storage types, which `STRICT` guarantees only for rows written under it) by the tests
+    // that forge one row per CHECK. `COALESCE`: a `NULL` condition counts as a violation.
+    if version >= 11 {
+        let sql = format!(
+            "SELECT count(*) FROM goals WHERE NOT COALESCE(({}), 0)",
+            crate::data::goals::GOAL_SANE_SQL
+        );
+        let bad: i64 = sqlx::query_scalar(&sql)
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(|e| corruption(e.into()))?;
+        if bad > 0 {
+            return Err(invalid(ArchiveProblem::IntegrityFailed));
+        }
+    }
+
     // 6. manifest
     if manifest.schema_version != version {
         return Err(invalid(ArchiveProblem::ManifestMismatch));

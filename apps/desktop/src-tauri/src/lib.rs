@@ -118,6 +118,12 @@ fn invoke_handler<R: tauri::Runtime>(
         data::todos::todo_reorder,
         data::todos::todo_clear_completed,
         data::todos::todo_search,
+        data::goals::goal_list,
+        data::goals::goal_create,
+        data::goals::goal_update,
+        data::goals::goal_add_progress,
+        data::goals::goal_set_archived,
+        data::goals::goal_delete,
     ]
 }
 
@@ -221,6 +227,12 @@ fn invoke_handler<R: tauri::Runtime>(
         data::todos::todo_reorder,
         data::todos::todo_clear_completed,
         data::todos::todo_search,
+        data::goals::goal_list,
+        data::goals::goal_create,
+        data::goals::goal_update,
+        data::goals::goal_add_progress,
+        data::goals::goal_set_archived,
+        data::goals::goal_delete,
     ]
 }
 
@@ -514,6 +526,12 @@ mod tests {
             "data::todos::todo_reorder",
             "data::todos::todo_clear_completed",
             "data::todos::todo_search",
+            "data::goals::goal_list",
+            "data::goals::goal_create",
+            "data::goals::goal_update",
+            "data::goals::goal_add_progress",
+            "data::goals::goal_set_archived",
+            "data::goals::goal_delete",
         ] {
             assert_eq!(
                 production.matches(&format!("        {command},")).count(),
@@ -621,6 +639,12 @@ mod tests {
             "todo_reorder",
             "todo_clear_completed",
             "todo_search",
+            "goal_list",
+            "goal_create",
+            "goal_update",
+            "goal_add_progress",
+            "goal_set_archived",
+            "goal_delete",
         ] {
             assert!(build.contains(&format!("\"{command}\",")), "{command}");
         }

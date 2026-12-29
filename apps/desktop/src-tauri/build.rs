@@ -116,6 +116,12 @@ fn main() {
                 "todo_reorder",
                 "todo_clear_completed",
                 "todo_search",
+                "goal_list",
+                "goal_create",
+                "goal_update",
+                "goal_add_progress",
+                "goal_set_archived",
+                "goal_delete",
             ])),
     )
     .expect("failed to run tauri-build");

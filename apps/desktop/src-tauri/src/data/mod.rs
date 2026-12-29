@@ -29,6 +29,7 @@ pub(crate) use with_conn;
 pub mod bootstrap;
 pub mod dashboards;
 pub mod error;
+pub mod goals;
 pub mod notes;
 pub mod search;
 pub mod settings;
@@ -44,6 +45,8 @@ pub const MAX_DASHBOARDS: i64 = 100;
 pub const MAX_WIDGETS_PER_DASHBOARD: i64 = 200;
 pub const MAX_WIDGETS: i64 = 1_000;
 pub const MAX_SETTINGS: i64 = 200;
+/// Goals, archived ones included (spec goals-widget GT8).
+pub const MAX_GOALS: i64 = 200;
 /// Largest batch (`updateLayout`, `reorder`).
 pub const MAX_BATCH: usize = 1_000;
 
@@ -107,6 +110,7 @@ pub(crate) mod tests {
     mod ctx_tests;
     mod dashboards_tests;
     mod error_tests;
+    mod goals_tests;
     mod notes_tests;
     mod search_tests;
     mod settings_tests;

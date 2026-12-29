@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-goal-set-archived"
+description = "Enables the goal_set_archived command without any pre-configured scope."
+commands.allow = ["goal_set_archived"]
+
+[[permission]]
+identifier = "deny-goal-set-archived"
+description = "Denies the goal_set_archived command without any pre-configured scope."
+commands.deny = ["goal_set_archived"]

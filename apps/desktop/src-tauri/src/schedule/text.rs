@@ -6,7 +6,7 @@ use crate::backup::names::is_uuid_shape;
 
 /// C0 controls, DEL and C1 controls, plus invisible format characters that can spoof the text
 /// direction or hide content in a toast: U+200B..U+200F, U+202A..U+202E, U+2066..U+2069, U+FEFF.
-fn has_control(s: &str) -> bool {
+pub(crate) fn has_control(s: &str) -> bool {
     s.chars().any(|c| {
         c.is_control()
             || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}')

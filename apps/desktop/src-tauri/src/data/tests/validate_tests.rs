@@ -315,3 +315,85 @@ fn widget_type_name_and_version_bounds_match_the_import() {
     assert_eq!(config_version(10_001), invalid("configVersion"));
     assert_eq!(dashboard_name("a\0b"), Err(DataError::invalid("name")));
 }
+
+// Spec goals-widget CA-G1-7.
+
+#[test]
+fn hidden_characters_are_the_control_and_bidi_set() {
+    for c in [
+        '\u{0000}', '\u{0009}', '\u{000A}', '\u{001F}', '\u{007F}', '\u{0085}', '\u{009F}',
+        '\u{200B}', '\u{200F}', '\u{202A}', '\u{202E}', '\u{2066}', '\u{2069}', '\u{FEFF}',
+    ] {
+        assert!(has_hidden_char(&format!("a{c}b")), "U+{:04X}", c as u32);
+    }
+    for c in [
+        ' ',
+        '\u{00A0}',
+        '\u{202F}',
+        '\u{2010}',
+        '\u{206A}',
+        '\u{200A}',
+        '\u{2070}',
+        '\u{00E9}',
+        '\u{1F600}',
+    ] {
+        assert!(!has_hidden_char(&format!("a{c}b")), "U+{:04X}", c as u32);
+    }
+    assert!(!has_hidden_char(""));
+}
+
+#[test]
+fn plain_text_trims_then_counts_code_points() {
+    assert_eq!(plain_text("  Farming  ", 200, "title"), Ok("Farming"));
+    assert_eq!(plain_text("", 200, "title"), invalid_text("title"));
+    assert_eq!(plain_text(" \u{00A0} ", 200, "tag"), invalid_text("tag"));
+    // 200 characters pass, 201 do not (counted after the trim).
+    assert!(plain_text(&"\u{E9}".repeat(200), 200, "title").is_ok());
+    assert_eq!(
+        plain_text(&"\u{E9}".repeat(201), 200, "title"),
+        invalid_text("title")
+    );
+    assert!(plain_text(&format!(" {} ", "a".repeat(200)), 200, "title").is_ok());
+    // Code points, not UTF-16 units: 32 emoji are 64 units but fit a 32-character bound.
+    assert!(plain_text(&"\u{1F600}".repeat(32), 32, "tag").is_ok());
+    assert_eq!(
+        plain_text(&"\u{1F600}".repeat(33), 32, "tag"),
+        invalid_text("tag")
+    );
+}
+
+#[test]
+fn plain_text_refuses_hidden_characters_inside_but_trims_them_at_the_edges() {
+    for c in [
+        '\u{202E}', '\u{2066}', '\u{200B}', '\u{FEFF}', '\u{000A}', '\u{0085}', '\u{0000}',
+    ] {
+        assert_eq!(
+            plain_text(&format!("a{c}b"), 200, "title"),
+            invalid_text("title"),
+            "U+{:04X}",
+            c as u32
+        );
+    }
+    for c in ['\u{202F}', '\u{2010}', '\u{206A}'] {
+        let text = format!("a{c}b");
+        assert_eq!(plain_text(&text, 200, "title"), Ok(text.as_str()));
+    }
+    // Trimmed at the edges: U+FEFF, `\n`, U+0085 and U+202F.
+    for c in ['\u{FEFF}', '\u{000A}', '\u{0085}', '\u{202F}'] {
+        assert_eq!(
+            plain_text(&format!("{c}ab{c}"), 200, "title"),
+            Ok("ab"),
+            "U+{:04X}",
+            c as u32
+        );
+    }
+    // Bidi controls are not whitespace: refused at the edges too.
+    assert_eq!(
+        plain_text("\u{202E}ab", 200, "title"),
+        invalid_text("title")
+    );
+}
+
+fn invalid_text(field: &str) -> Result<&'static str, DataError> {
+    Err(DataError::invalid(field))
+}

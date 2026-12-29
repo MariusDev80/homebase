@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-goal-list"
+description = "Enables the goal_list command without any pre-configured scope."
+commands.allow = ["goal_list"]
+
+[[permission]]
+identifier = "deny-goal-list"
+description = "Denies the goal_list command without any pre-configured scope."
+commands.deny = ["goal_list"]

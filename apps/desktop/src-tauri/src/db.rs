@@ -69,6 +69,12 @@ pub fn migrations() -> Vec<Migration> {
             sql: include_str!("../migrations/V10__app_launchers.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 11,
+            description: "goals",
+            sql: include_str!("../migrations/V11__goals.sql"),
+            kind: MigrationKind::Up,
+        },
     ]
 }
 
