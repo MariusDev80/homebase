@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Dates</title>
+    <item><title>epoch</title><guid>d1</guid><pubDate>Thu, 01 Jan 1970 00:00:00 +0000</pubDate></item>
+    <item><title>future</title><guid>d2</guid><pubDate>Mon, 01 Jan 2099 00:00:00 +0000</pubDate></item>
+    <item><title>ok</title><guid>d3</guid><pubDate>Mon, 02 Mar 2026 10:00:00 +0000</pubDate></item>
+    <item><title>none</title><guid>d4</guid></item>
+    <item><title>soon</title><guid>d5</guid><pubDate>Wed, 04 Mar 2026 10:00:00 +0000</pubDate></item>
+    <item><title>too soon</title><guid>d6</guid><pubDate>Sat, 07 Mar 2026 10:00:00 +0000</pubDate></item>
+  </channel>
+</rss>

@@ -49,6 +49,17 @@ fn main_window_permissions_are_exactly_the_expected_ones() {
             "allow-set-autostart",
             "allow-weather-forecast",
             "allow-weather-geocode",
+            "allow-net-target-list",
+            "allow-net-target-request",
+            "allow-net-target-update",
+            "allow-net-target-rename",
+            "allow-net-target-delete",
+            "allow-net-settings-get",
+            "allow-net-settings-set",
+            "allow-feed-fetch",
+            "allow-feed-items",
+            "allow-feed-filter-set",
+            "allow-probe-run",
             "allow-backup-list",
             "allow-backup-create",
             "allow-backup-open-folder",
@@ -381,6 +392,361 @@ fn data_commands_of_lot_tc3_add_exactly_twenty_five_permissions() {
     assert_eq!(count("allow-note-"), 5);
     assert_eq!(count("allow-shortcut-"), 6);
     assert_eq!(count("allow-todo-"), 14);
+}
+
+/// Outbound allowlist, final count after lot OH4: five permissions for the targets, two for the
+/// settings, three for the feeds and one for the probes. Still no `dialog:` permission.
+#[test]
+fn net_commands_add_exactly_eleven_permissions() {
+    let count = |prefix: &str| {
+        permissions()
+            .iter()
+            .filter(|p| p.as_str().is_some_and(|s| s.starts_with(prefix)))
+            .count()
+    };
+    assert_eq!(count("allow-net-target-"), 5);
+    assert_eq!(count("allow-net-settings-"), 2);
+    assert_eq!(count("allow-feed-"), 3);
+    assert_eq!(count("allow-probe-"), 1);
+    assert_eq!(
+        count("allow-net-target-")
+            + count("allow-net-settings-")
+            + count("allow-feed-")
+            + count("allow-probe-"),
+        11
+    );
+}
+
+/// CA-OH3-5: the feed commands only take a target id (the URL always comes from the consented
+/// Parameter names of the first `fn` of `chunk` (one line or several): the text between the
+/// parenthesis that follows `fn` and the first closing one, split on commas, type removed.
+fn parameter_names(chunk: &str) -> Vec<String> {
+    let after_fn = chunk.split("fn ").nth(1).expect("a fn");
+    let params = after_fn
+        .split_once('(')
+        .and_then(|(_, rest)| rest.split_once(')'))
+        .expect("parameter list")
+        .0;
+    params
+        .split(',')
+        .filter_map(|piece| piece.split(':').next())
+        .map(|name| {
+            name.trim()
+                .trim_start_matches("mut ")
+                .trim_start_matches("r#")
+                .to_owned()
+        })
+        .collect()
+}
+
+#[test]
+fn parameter_names_reads_single_and_multi_line_signatures() {
+    assert_eq!(
+        parameter_names("fn f(url: String, mut r#host: u8) {"),
+        ["url", "host"]
+    );
+    let multi = parameter_names(
+        "
+pub async fn f(
+    a: State<'_, X>,
+    port: u16,
+) -> R {",
+    );
+    assert!(multi.contains(&"a".to_owned()) && multi.contains(&"port".to_owned()));
+}
+
+/// CA-OH3-5, CA-OH4-3: the feed and probe commands only take a target id (the URL, host and port
+/// always come from the consented target). Reads the source of every `#[tauri::command]` in
+/// `src/feed/mod.rs` and `src/probe/mod.rs`; no other file of those folders declares a command.
+#[test]
+fn outbound_commands_take_no_url() {
+    // No inline test module in these files: the whole source is production code.
+    for (folder, production, expected) in [
+        ("feed", include_str!("feed/mod.rs"), 3),
+        ("probe", include_str!("probe/mod.rs"), 1),
+    ] {
+        let mut commands = 0;
+        for chunk in production.split("#[tauri::command").skip(1) {
+            commands += 1;
+            for name in parameter_names(chunk) {
+                assert!(
+                    !["url", "host", "port"].contains(&name.as_str()),
+                    "a {folder} command takes `{name}`"
+                );
+            }
+        }
+        assert_eq!(commands, expected, "commands of src/{folder}");
+        let mut files = Vec::new();
+        rust_sources(
+            &Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("src")
+                .join(folder),
+            &mut files,
+        );
+        for file in files.iter().filter(|f| !f.ends_with("mod.rs")) {
+            let text = fs::read_to_string(file).expect("read source");
+            assert!(
+                !text.contains("#[tauri::command"),
+                "{} declares a command",
+                file.display()
+            );
+        }
+    }
+}
+
+/// §13: the LAN client (HTTP in clear towards an IP literal of the LAN) and the transports built on
+/// the clients stay private to `src/net/`: the probes only reach them through `NetClient::probe_http`.
+#[test]
+fn lan_client_is_only_used_by_probes() {
+    let mut found = false;
+    for (path, text) in all_sources() {
+        let production = production_part(&text);
+        let names = [
+            "lan_client",
+            "public_client",
+            "lan_transport",
+            "public_transport",
+            "transport_for",
+        ];
+        if names.iter().any(|name| production.contains(name)) {
+            found = true;
+            assert!(
+                path.contains("/src/net/"),
+                "{path} uses a client or a transport of the network core"
+            );
+        }
+    }
+    assert!(found, "the LAN client must exist");
+}
+
+/// §13, CA-OH4-3: a raw TCP connection is only opened by `src/probe/tcp.rs` (the probes, and later
+/// the Minecraft probe through `connect_with_timeout`).
+#[test]
+fn raw_tcp_only_in_probes() {
+    let mut found = false;
+    for (path, text) in all_sources() {
+        if ["TcpStream::connect", "TcpSocket", "socket2"]
+            .iter()
+            .any(|needle| production_part(&text).contains(needle))
+        {
+            found = true;
+            assert!(
+                path.ends_with("/src/probe/tcp.rs"),
+                "{path} opens a raw TCP connection"
+            );
+        }
+    }
+    assert!(found, "src/probe/tcp.rs must open the connection");
+}
+
+/// N19: `unsafe_code` is denied crate-wide by the compiler (`[lints.rust]` in Cargo.toml); this guard
+/// checks that the denial is there, and that the only exception, the Win32 bindings and the task
+/// dialog call live in `task_dialog.rs`, which never enables hyperlinks.
+#[test]
+fn unsafe_and_win32_bindings_are_confined_to_the_task_dialog() {
+    let cargo = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"))
+        .expect("read Cargo.toml");
+    let lints = cargo
+        .split("[lints.rust]")
+        .nth(1)
+        .expect("[lints.rust]")
+        .split("\n[")
+        .next()
+        .expect("section");
+    assert!(
+        lints.replace(' ', "").contains("unsafe_code=\"deny\""),
+        "unsafe_code must be denied"
+    );
+    let allowed = "/src/net/targets/task_dialog.rs";
+    let mut found = false;
+    for (path, text) in all_sources() {
+        let production = production_part(&text);
+        let is_allowed = path.ends_with(allowed);
+        if is_allowed {
+            found = true;
+            assert!(
+                production.contains("allow(unsafe_code)"),
+                "{path} lacks its exception"
+            );
+            assert!(
+                !production.contains("TDF_ENABLE_HYPERLINKS"),
+                "{path} enables hyperlinks"
+            );
+        }
+        for needle in [
+            "allow(unsafe_code)",
+            "windows_sys",
+            "TaskDialogIndirect",
+            "extern \"",
+        ] {
+            assert!(
+                is_allowed || !production.contains(needle),
+                "{path} contains {needle}"
+            );
+        }
+    }
+    assert!(found, "src/net/targets/task_dialog.rs must exist");
+}
+
+/// CA-OH4-2: the LAN client is built with the resolver that refuses every name, no redirect, no
+/// proxy, and no weakened TLS (the global `danger_accept_invalid` guard also applies).
+#[test]
+fn lan_client_is_built_without_resolution_redirect_proxy_or_tls_escape() {
+    let net = production_part(include_str!("net/mod.rs"));
+    let builder = net
+        .split("fn build_lan_client()")
+        .nth(1)
+        .expect("build_lan_client")
+        .split("\n}\n")
+        .next()
+        .expect("body");
+    for needed in [
+        ".dns_resolver(DenyAllResolver)",
+        "redirect::Policy::none()",
+        ".no_proxy()",
+        ".https_only(false)",
+        ".tls_backend_native()",
+    ] {
+        assert!(builder.contains(needed), "the LAN client lacks {needed}");
+    }
+    // Exactly one redirect policy and one resolver in the LAN builder.
+    assert_eq!(builder.matches(".redirect(").count(), 1);
+    assert_eq!(builder.matches(".dns_resolver(").count(), 1);
+    assert!(!builder.contains("danger_accept_invalid"));
+    assert!(!builder.contains("GuardedResolver"));
+}
+
+/// Production part of a source file: what precedes its test module. Cutting at
+/// the first `#[cfg(test)]` would skip almost all of `lib.rs`, whose second
+/// line is `#[cfg(test)] mod capability_tests;`.
+fn production_part(text: &str) -> &str {
+    let normalized_cut = ["#[cfg(test)]\nmod tests", "#[cfg(test)]\r\nmod tests"]
+        .iter()
+        .filter_map(|marker| text.find(marker))
+        .min();
+    match normalized_cut {
+        Some(at) => &text[..at],
+        None => text,
+    }
+}
+
+fn all_sources() -> Vec<(String, String)> {
+    let mut files = Vec::new();
+    rust_sources(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut files,
+    );
+    files
+        .into_iter()
+        .map(|file| {
+            let path = file.to_string_lossy().replace('\\', "/");
+            let text = fs::read_to_string(&file).expect("read source");
+            (path, text)
+        })
+        .filter(|(path, _)| {
+            !path.ends_with("/capability_tests.rs")
+                && !path.ends_with("/tests.rs")
+                && !path.ends_with("_tests.rs")
+                && !path.contains("/fixtures/")
+        })
+        .collect()
+}
+
+/// §13: the feed sources are Marius' data, never code.
+#[test]
+fn no_hardcoded_feed_hosts() {
+    for (path, text) in all_sources() {
+        assert!(
+            !production_part(&text).contains("hypixel.net"),
+            "{path} hardcodes a feed host"
+        );
+    }
+}
+
+/// §13: no certificate or proxy escape hatch, no extra HTTP stack.
+#[test]
+fn no_dangerous_tls_or_proxy() {
+    for (path, text) in all_sources() {
+        let production = production_part(&text);
+        for needle in ["danger_accept_invalid", ".proxy("] {
+            assert!(!production.contains(needle), "{path} uses {needle}");
+        }
+    }
+    let cargo = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"))
+        .expect("read Cargo.toml");
+    let line = |name: &str| {
+        cargo
+            .lines()
+            .find(|l| l.trim_start().starts_with(name))
+            .unwrap_or_else(|| panic!("{name} not in Cargo.toml"))
+            .to_owned()
+    };
+    let reqwest = line("reqwest");
+    for feature in [
+        "gzip",
+        "brotli",
+        "zstd",
+        "deflate",
+        "cookies",
+        "http2",
+        "system-proxy",
+        "rustls",
+        "default-tls",
+    ] {
+        assert!(!reqwest.contains(feature), "reqwest enables {feature}");
+    }
+    assert!(!line("feed-rs").contains("sanitize"));
+    for forbidden in ["tauri-plugin-http", "hickory", "trust-dns"] {
+        assert!(
+            !cargo.contains(forbidden),
+            "Cargo.toml mentions {forbidden}"
+        );
+    }
+}
+
+#[test]
+fn net_sql_stays_in_net_modules() {
+    let mut files = Vec::new();
+    rust_sources(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+        &mut files,
+    );
+    let tables = ["net_targets", "net_settings", "feed_filters", "feed_items"];
+    for file in files {
+        let path = file.to_string_lossy().replace('\\', "/");
+        // Allowed locations (spec http-client 12); tests and this guard are exempt.
+        if path.ends_with("capability_tests.rs")
+            || path.contains("/net/targets/")
+            || path.ends_with("/net/settings.rs")
+            || path.contains("/feed/")
+            || path.ends_with("_tests.rs")
+        {
+            continue;
+        }
+        let text = fs::read_to_string(&file).expect("read source");
+        let production = text
+            .split(
+                "#[cfg(test)]
+mod tests",
+            )
+            .next()
+            .expect("production part");
+        // The command identifiers (invoke handler of lib.rs) are not SQL.
+        let production = if path.ends_with("/src/lib.rs") {
+            production
+                .replace("net_settings_get", "")
+                .replace("net_settings_set", "")
+                .replace("feed::feed_items", "")
+        } else {
+            production.to_owned()
+        };
+        for table in tables {
+            assert!(
+                !production.contains(table),
+                "{path} mentions {table} outside the net modules"
+            );
+        }
+    }
 }
 
 fn read_json(name: &str) -> Value {

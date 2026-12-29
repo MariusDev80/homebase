@@ -38,10 +38,20 @@ impl From<NetError> for WeatherError {
             NetError::Unavailable => WeatherError::ClientUnavailable,
             NetError::Forbidden => WeatherError::Forbidden,
             NetError::Timeout => WeatherError::Timeout,
-            NetError::Network => WeatherError::Network,
+            NetError::Network | NetError::Refused | NetError::Unreachable | NetError::Tls => {
+                WeatherError::Network
+            }
             NetError::Status(status) => WeatherError::UpstreamStatus { status },
             NetError::TooLarge => WeatherError::TooLarge,
             NetError::UnexpectedContentType => WeatherError::InvalidResponse,
+            NetError::ForbiddenUrl(_)
+            | NetError::ForbiddenAddress
+            | NetError::LocalName
+            | NetError::TooManyRedirects
+            | NetError::InsecureRedirect
+            | NetError::InvalidRedirect => WeatherError::Forbidden,
+            NetError::Dns => WeatherError::Network,
+            NetError::Challenge => WeatherError::UpstreamStatus { status: 403 },
         }
     }
 }
@@ -782,6 +792,25 @@ mod tests {
         assert_eq!(
             WeatherError::from(NetError::UnexpectedContentType),
             WeatherError::InvalidResponse
+        );
+    }
+
+    #[test]
+    fn new_net_errors_keep_the_weather_contract() {
+        for error in [
+            NetError::ForbiddenUrl(crate::net::url_policy::UrlPolicyError::ForbiddenAddress),
+            NetError::ForbiddenAddress,
+            NetError::LocalName,
+            NetError::TooManyRedirects,
+            NetError::InsecureRedirect,
+            NetError::InvalidRedirect,
+        ] {
+            assert_eq!(WeatherError::from(error), WeatherError::Forbidden);
+        }
+        assert_eq!(WeatherError::from(NetError::Dns), WeatherError::Network);
+        assert_eq!(
+            WeatherError::from(NetError::Challenge),
+            WeatherError::UpstreamStatus { status: 403 }
         );
     }
 }

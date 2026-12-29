@@ -67,8 +67,12 @@ describe('migrations', () => {
       );
       expect(tables.map((t) => t.name)).toEqual([
         'dashboards',
+        'feed_filters',
+        'feed_items',
         'habit_checks',
         'habits',
+        'net_settings',
+        'net_targets',
         'notes',
         'reminder_deliveries',
         'reminders',

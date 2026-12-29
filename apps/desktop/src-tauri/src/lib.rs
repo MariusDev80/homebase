@@ -3,7 +3,9 @@ mod backup;
 mod capability_tests;
 mod data;
 mod db;
+mod feed;
 mod net;
+mod probe;
 mod schedule;
 mod spike;
 mod time;
@@ -23,6 +25,17 @@ fn invoke_handler<R: tauri::Runtime>(
         spike::set_autostart,
         weather::weather_forecast,
         weather::weather_geocode,
+        net::targets::commands::net_target_list,
+        net::targets::commands::net_target_request,
+        net::targets::commands::net_target_update,
+        net::targets::commands::net_target_rename,
+        net::targets::commands::net_target_delete,
+        net::settings::net_settings_get,
+        net::settings::net_settings_set,
+        feed::feed_fetch,
+        feed::feed_items,
+        feed::feed_filter_set,
+        probe::probe_run,
         backup::commands::backup_list,
         backup::commands::backup_create,
         backup::commands::backup_open_folder,
@@ -109,6 +122,17 @@ fn invoke_handler<R: tauri::Runtime>(
         spike::set_autostart,
         weather::weather_forecast,
         weather::weather_geocode,
+        net::targets::commands::net_target_list,
+        net::targets::commands::net_target_request,
+        net::targets::commands::net_target_update,
+        net::targets::commands::net_target_rename,
+        net::targets::commands::net_target_delete,
+        net::settings::net_settings_get,
+        net::settings::net_settings_set,
+        feed::feed_fetch,
+        feed::feed_items,
+        feed::feed_filter_set,
+        probe::probe_run,
         backup::commands::backup_list,
         backup::commands::backup_create,
         backup::commands::backup_open_folder,
@@ -209,6 +233,10 @@ pub fn run() {
         tauri::Builder::default().plugin(tauri_plugin_single_instance::init(on_second_launch));
     register_dialog(builder)
         .manage(net::NetClient::new())
+        .manage(net::targets::consent::ConsentGate::default())
+        .manage(net::settings::NetSettingsState::default())
+        .manage(feed::FeedState::default())
+        .manage(probe::ProbeState::default())
         .plugin(tauri_plugin_notification::init())
         .plugin(
             tauri_plugin_opener::Builder::new()
@@ -391,6 +419,17 @@ mod tests {
             "backup::commands::dashboard_delete",
             "weather::weather_forecast",
             "weather::weather_geocode",
+            "net::targets::commands::net_target_list",
+            "net::targets::commands::net_target_request",
+            "net::targets::commands::net_target_update",
+            "net::targets::commands::net_target_rename",
+            "net::targets::commands::net_target_delete",
+            "net::settings::net_settings_get",
+            "net::settings::net_settings_set",
+            "feed::feed_fetch",
+            "feed::feed_items",
+            "feed::feed_filter_set",
+            "probe::probe_run",
             "time::commands::time_validate",
             "time::commands::time_expand",
             "schedule::commands::reminder_list",
@@ -470,6 +509,17 @@ mod tests {
         for command in [
             "weather_forecast",
             "weather_geocode",
+            "net_target_list",
+            "net_target_request",
+            "net_target_update",
+            "net_target_rename",
+            "net_target_delete",
+            "net_settings_get",
+            "net_settings_set",
+            "feed_fetch",
+            "feed_items",
+            "feed_filter_set",
+            "probe_run",
             "backup_list",
             "backup_create",
             "backup_open_folder",

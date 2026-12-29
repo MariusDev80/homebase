@@ -626,19 +626,19 @@ fn contiguous_history_beyond_the_supported_version_is_schema_too_new() {
         try_extract(&path).expect_err("refused"),
         BackupError::SchemaTooNew {
             archive: 99,
-            supported: 8
+            supported: 9
         }
     );
     // A schema that also differs from ours stays "too new" (R4).
     let dir = TempDir::new().expect("tmp");
     let path = db_archive(
         &dir,
-        8,
-        "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) VALUES (9, 'x', 1, X'00', 0); CREATE TABLE future (a)",
+        9,
+        "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) VALUES (10, 'x', 1, X'00', 0); CREATE TABLE future (a)",
     );
     assert!(matches!(
         try_extract(&path).expect_err("refused"),
-        BackupError::SchemaTooNew { archive: 9, .. }
+        BackupError::SchemaTooNew { archive: 10, .. }
     ));
 }
 
@@ -1325,6 +1325,27 @@ fn expected_schema_of_version_8_matches_a_real_database() {
     assert!(!reminders_sql(&v7).contains("habit_id"));
 }
 
+#[test]
+fn expected_schema_of_version_9_matches_a_real_database() {
+    let dir = TempDir::new().expect("tmp");
+    let path = dir.path().join("homebase.db");
+    make_database(&path, 9, false);
+    let expected = run(expected_schema(9)).expect("expected");
+    assert_eq!(schema_of(&path), expected);
+    let v8 = run(expected_schema(8)).expect("v8");
+    assert_ne!(expected, v8);
+    for table in ["net_targets", "feed_filters", "feed_items", "net_settings"] {
+        assert!(
+            expected.iter().any(|r| r.1 == table),
+            "{table} missing from the V9 schema"
+        );
+        assert!(
+            !v8.iter().any(|r| r.1 == table),
+            "{table} present in the V8 schema"
+        );
+    }
+}
+
 const REMINDER_ID: &str = "3f0c2a5e-8f0b-4c55-9a43-0d2a1d6c9b22";
 
 #[test]
@@ -1373,5 +1394,8 @@ fn v7_database_with_a_reminder_migrated_to_v8_keeps_it() {
     assert_eq!(habit_id, None);
     assert_eq!(next_at, "2026-11-17T08:00:00.000Z");
     assert_eq!(next_key, "2026-11-17T09:00:00");
-    assert_eq!(schema_of(&path), run(expected_schema(8)).expect("v8"));
+    assert_eq!(
+        schema_of(&path),
+        run(expected_schema(supported_schema_version())).expect("latest")
+    );
 }

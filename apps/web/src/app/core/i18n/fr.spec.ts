@@ -383,6 +383,33 @@ describe('fr.json', () => {
     expect((value as string).length).toBeGreaterThan(0);
   });
 
+  it.each(['label', 'option', 'oneMinute', 'hint', 'error'])(
+    'defines netAccess.probeInterval.%s',
+    (key) => {
+      const value = lookup(`netAccess.probeInterval.${key}`);
+      expect(typeof value).toBe('string');
+      expect((value as string).length).toBeGreaterThan(0);
+    },
+  );
+
+  it.each([
+    ...['title', 'description', 'listLabel', 'empty', 'choose', 'refresh', 'settings'],
+    ...['loading', 'loadError', 'retry', 'stale', 'latencySr'],
+    ...['online', 'degraded', 'offline', 'unknown', 'checking', 'missing'].map((k) => `level.${k}`),
+    ...['http', 'httpProtected', 'httpLimited', 'reachable', 'mcPlayers'].map((k) => `detail.${k}`),
+    ...['mcPlayersOnline', 'mcVersion'].map((k) => `detail.${k}`),
+    ...['subMs', 'ms', 's'].map((k) => `latency.${k}`),
+    ...['justNow', 'minutes', 'hours', 'date'].map((k) => `age.${k}`),
+    ...['label', 'notFound', 'wrongKind', 'remove', 'removeLabel'].map((k) => `missing.${k}`),
+    ...['change', 'more'].map((k) => `announce.${k}`),
+    ...['back', 'title', 'available', 'order', 'none', 'manage', 'hint', 'moveUp'].map(
+      (k) => `panel.${k}`,
+    ),
+    ...['moveDown', 'limit', 'saving', 'saved', 'saveError'].map((k) => `panel.${k}`),
+  ])('defines widgets.serviceStatus.%s', (key) => {
+    expect(typeof lookup(`widgets.serviceStatus.${key}`)).toBe('string');
+  });
+
   it.each(['edit', 'editLabel', 'save', 'cancel', 'dueLabel', 'clearDue'])(
     'no longer defines widgets.todo.%s',
     (key) => {

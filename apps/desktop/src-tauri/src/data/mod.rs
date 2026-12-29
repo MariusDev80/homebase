@@ -24,6 +24,8 @@ macro_rules! with_conn {
     }};
 }
 
+pub(crate) use with_conn;
+
 pub mod bootstrap;
 pub mod dashboards;
 pub mod error;
@@ -100,7 +102,7 @@ pub async fn close(conn: SqliteConnection) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     mod bootstrap_tests;
     mod ctx_tests;
     mod dashboards_tests;
@@ -109,7 +111,7 @@ mod tests {
     mod search_tests;
     mod settings_tests;
     mod shortcuts_tests;
-    mod support;
+    pub(crate) mod support;
     mod todos_tests;
     mod validate_tests;
     mod widgets_tests;

@@ -91,12 +91,25 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
 ## Phase 3 : Données externes et applications locales
 - [x] (O→S) **Avant tout contenu externe** : O3 de l'ADR-002, remplacer `sql:allow-execute`/`sql:allow-select` par des commandes Rust typées (un XSS ne doit plus donner d'accès SQL complet ni d'écriture de fichier via `ATTACH`/`VACUUM INTO`) ; durcir les tests de capabilities (CSP comparée en chaîne exacte, liste exacte de `debug.json`) ; toute suppression de tableau passe par `dashboard_delete` (spec `docs/specs/typed-data-commands.md` ; lots TC1 à TC4 réalisés et revus le 2026-11-25 ; vérifications manuelles MC1 à MC8 validées par Marius le 2026-12-10 ; `widget_list` médian 2,8 ms)
 - [x] (H, scout) Lister les flux RSS des sources de Marius (`docs/rss-sources.md` : 3 flux hypixel.net, dont les notes Alpha filtrées sur l'auteur « Hypixel Team »)
-- [ ] (O) Spec du client HTTP sortant en Rust (liste d'hôtes, anti-SSRF, exception NAS)
-- [ ] (S) Widget RSS
-- [ ] (S) Statut de services (sondes HTTP/TCP, NAS compris)
+- [x] (O) Spec du client HTTP sortant en Rust (`docs/specs/http-client.md`, acceptée le 2026-12-10 ; N1 à N16 validées, amendements N5, N12, N13, N16 ; N17 et N18 validées le 2026-12-10)
+- [x] (S) Lot OH1 (spec http-client) : cœur `net` (adresses, politique d'URL, résolveur gardé, redirections, régulateur par hôte) (revu)
+- [x] (S) Lot OH2 : migration V9, `net_targets`, consentement natif, commandes `net_target_*` (ajout, modification, renommage, retrait), Réglages « Accès réseau » (revu)
+- [x] (S) Lot OH3 : flux (`feed_fetch`, `feed_items`, `feed_filter_set`, feed-rs, texte brut, auteur, filtre, historique), réglage d'actualisation (`net_settings_*`), `core/feeds` ; fixture XenForo Hypixel (revu)
+- [x] (S) Lot OH4 : sondes TCP et HTTP (`probe_run`, client LAN, HTTP en clair vers le NAS), `core/probes` (revu)
+- [x] (S) Lot OH5 : sonde Minecraft (Server List Ping, texte brut) (OH5a revu ; OH5b, front, relu sans revue dédiée : couvert par la revue de fin de phase)
+- [x] (O) N19 : bouton par défaut du dialogue de consentement : « Annuler » (décision de Marius du 2026-12-11, option A : `TaskDialogIndirect` direct pour ce seul dialogue)
+- [x] Vérifications manuelles M-OH1 à M-OH5 (spec http-client), dont M-OH2-8 : validées par Marius le 2026-12-29
+- [x] (O) Mini-specs des widgets RSS et Statut de services (`docs/specs/rss-widget.md`, `docs/specs/service-status-widget.md`, acceptées le 2026-12-11 ; W1, W3, W5, W9 et S2, S3, S5, S7, S9 validées par Marius)
+- [x] (S) Lot RW1 (spec rss-widget) : logique pure et config du widget RSS (revu)
+- [x] (S) Lot RW2 : composant RSS (états, rafraîchissement, liens) (revu)
+- [x] (S) Lot RW3 : panneau RSS (sources, filtre) et aide Réglages (revu)
+- [x] (S) Lot SW1 (spec service-status-widget) : réglage de cadence des sondes (revu)
+- [x] (S) Lot SW2 : logique du widget Statut (revu)
+- [x] (S) Lot SW3 : widget Statut des services (HTTP, TCP, Minecraft, NAS compris) (revu)
+- [x] Vérifications manuelles M-RW-1 à M-RW-9 et M-SW-1 à M-SW-12 : validées par Marius le 2026-12-29
 - [ ] (O→S) Raccourcis vers applications locales (liste autorisée, capacités Tauri)
 - [ ] (S) Widget objectifs (édition manuelle, durées, étiquettes)
-- [ ] (S) Bundle (arbitrage R5, option 3) : relever l'avertissement initial de 500 à 525 kB avec une valeur de référence enregistrée que la CI fait respecter à 2 kB près ; réserve : PrimeIcons réduit aux icônes utilisées et palette Aura minimale (≈ −14 kB)
+- [x] (S) Bundle (arbitrage R5, option 3) : avertissement initial relevé de 500 à 525 kB ; référence enregistrée dans `apps/web/bundle-baseline.json` (482,83 kB, brut) que la CI fait respecter à 2 kB près (`check-initial-size.mjs`, mise à jour : `npm run web:bundle-baseline` après un build) ; réserve toujours disponible : PrimeIcons réduit aux icônes utilisées et palette Aura minimale (≈ −14 kB)
 - [x] (S) Rappels : retirer des `exdates` les dates déjà passées (sinon un rappel quotidien souvent ignoré atteint la limite de 366 et « Ignorer » est refusé) — fait côté Rust : élagage paresseux (`prune_past_exdates`, create/update) au-delà de 366 seulement, des entrées antérieures à `now - CATCHUP_WINDOW` (7 j), les plus anciennes d’abord ; sinon les exdates sont conservées (historique du calendrier)
 **Sortie** : informations externes et lancement d'applications, sans surface d'attaque inutile.
 

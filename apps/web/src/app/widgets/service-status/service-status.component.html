@@ -1,0 +1,171 @@
+<div role="status" class="sr-only" data-testid="ss-announce">{{ announcement() }}</div>
+
+@if (panelOpen()) {
+  <app-service-status-panel [targets]="targets()" (closed)="closePanel()" />
+} @else {
+  @switch (loadState()) {
+    @case ('desktop-only') {
+      <p class="flash flash-attention" data-testid="ss-desktop-only">
+        <i class="pi pi-desktop" aria-hidden="true"></i>
+        {{ 'common.desktopOnly' | transloco }}
+      </p>
+    }
+    @case ('error') {
+      <div class="flex flex-col items-start gap-2" data-testid="ss-load-error">
+        <p role="alert" class="flash flash-danger">
+          <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
+          {{ 'widgets.serviceStatus.loadError' | transloco }}
+        </p>
+        <button type="button" class="btn btn-compact" data-testid="ss-retry" (click)="retry()">
+          {{ 'widgets.serviceStatus.retry' | transloco }}
+        </button>
+      </div>
+    }
+    @case ('loading') {
+      <p role="status" class="text-fg-muted" data-testid="ss-loading">
+        {{ 'widgets.serviceStatus.loading' | transloco }}
+      </p>
+    }
+    @default {
+      <div class="flex items-center justify-end gap-1">
+        <button
+          type="button"
+          class="btn btn-invisible btn-icon btn-compact"
+          data-testid="ss-refresh"
+          [attr.aria-disabled]="refreshing()"
+          [class.opacity-50]="refreshing()"
+          [attr.aria-busy]="refreshing()"
+          [attr.aria-label]="'widgets.serviceStatus.refresh' | transloco"
+          (click)="onRefresh()"
+        >
+          <i class="pi pi-refresh" aria-hidden="true"></i>
+        </button>
+        <button
+          type="button"
+          class="btn btn-invisible btn-icon btn-compact"
+          data-testid="ss-settings"
+          data-focus-key="settings"
+          [attr.aria-label]="'widgets.serviceStatus.settings' | transloco"
+          (click)="openPanel('settings')"
+        >
+          <i class="pi pi-cog" aria-hidden="true"></i>
+        </button>
+      </div>
+
+      @if (actionError()) {
+        <p role="alert" class="flash flash-danger" data-testid="ss-action-error">
+          <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
+          {{ 'widgets.serviceStatus.panel.saveError' | transloco }}
+        </p>
+      }
+
+      @if (!hasTargetIds()) {
+        <div class="empty-state" data-testid="ss-empty">
+          <i class="pi pi-server" aria-hidden="true"></i>
+          <p>{{ 'widgets.serviceStatus.empty' | transloco }}</p>
+          <button
+            type="button"
+            class="btn"
+            data-testid="ss-choose"
+            data-focus-key="choose"
+            (click)="openPanel('choose')"
+          >
+            {{ 'widgets.serviceStatus.choose' | transloco }}
+          </button>
+        </div>
+      } @else {
+        <ul
+          class="m-0 flex min-h-0 list-none flex-col overflow-y-auto p-0"
+          data-testid="ss-list"
+          [attr.aria-label]="'widgets.serviceStatus.listLabel' | transloco"
+        >
+          @for (row of rows(); track row.id) {
+            <li
+              class="box-row flex flex-col gap-0.5"
+              data-testid="ss-row"
+              [attr.data-level]="row.level"
+            >
+              <div class="flex items-center gap-2">
+                <i [class]="row.icon + ' ' + row.tone" aria-hidden="true"></i>
+                <span class="min-w-0 flex-1 truncate" [attr.title]="row.label">{{
+                  row.label
+                }}</span>
+                <span
+                  data-testid="ss-level"
+                  [class]="compact() ? 'sr-only' : 'text-xs ' + row.tone"
+                >
+                  {{ row.levelKey | transloco }}
+                </span>
+                @if (row.latency !== null) {
+                  <span class="text-xs tabular-nums text-fg-muted" data-testid="ss-latency">
+                    <span class="sr-only">{{ row.latencySr }}</span>
+                    <span aria-hidden="true">{{ row.latency }}</span>
+                  </span>
+                }
+              </div>
+
+              @if (!compact()) {
+                @if (row.missingReason !== null) {
+                  <div class="flex items-center gap-2 text-xs text-fg-muted">
+                    <span class="min-w-0 flex-1 truncate" [attr.title]="row.detail">{{
+                      row.detail
+                    }}</span>
+                    <button
+                      type="button"
+                      class="btn btn-compact"
+                      data-testid="ss-remove-missing"
+                      [attr.aria-label]="
+                        'widgets.serviceStatus.missing.removeLabel'
+                          | transloco: { label: row.label }
+                      "
+                      (click)="removeFromWidget(row.id)"
+                    >
+                      {{ 'widgets.serviceStatus.missing.remove' | transloco }}
+                    </button>
+                  </div>
+                } @else {
+                  @if (row.detail !== null || row.summary !== null) {
+                    <p
+                      class="m-0 text-xs text-fg-muted"
+                      [class.truncate]="!large()"
+                      [attr.title]="row.title"
+                      data-testid="ss-detail"
+                    >
+                      @if (row.detail !== null) {
+                        {{ row.detail }}
+                      }
+                      @if (row.summary !== null) {
+                        {{ row.summary }}
+                      }
+                    </p>
+                  }
+                  @if (row.motd.length > 0) {
+                    <div class="text-xs text-fg-muted" data-testid="ss-motd">
+                      @for (line of large() ? row.motd : row.motd.slice(0, 1); track $index) {
+                        <span class="block truncate" [attr.title]="line">{{ line }}</span>
+                      }
+                    </div>
+                  }
+                  @if (row.age !== null && (large() || row.stale)) {
+                    <span
+                      class="text-xs"
+                      [class.text-attention]="row.stale"
+                      [class.text-fg-muted]="!row.stale"
+                      data-testid="ss-age"
+                    >
+                      @if (row.stale) {
+                        <i class="pi pi-clock" aria-hidden="true"></i>
+                        <span class="sr-only">{{ 'widgets.serviceStatus.stale' | transloco }}</span>
+                      }
+                      {{ row.age }}
+                    </span>
+                  }
+                }
+              }
+            </li>
+          }
+        </ul>
+      }
+    }
+  }
+}

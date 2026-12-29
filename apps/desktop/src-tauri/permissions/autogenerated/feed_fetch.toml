@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-feed-fetch"
+description = "Enables the feed_fetch command without any pre-configured scope."
+commands.allow = ["feed_fetch"]
+
+[[permission]]
+identifier = "deny-feed-fetch"
+description = "Denies the feed_fetch command without any pre-configured scope."
+commands.deny = ["feed_fetch"]

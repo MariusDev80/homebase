@@ -1,0 +1,143 @@
+<div
+  role="group"
+  class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto"
+  data-testid="ss-panel"
+  [attr.aria-label]="'widgets.serviceStatus.panel.title' | transloco"
+  (keydown.escape)="closed.emit()"
+>
+  <div>
+    <button
+      type="button"
+      class="btn btn-invisible btn-compact"
+      #back
+      data-testid="ss-panel-back"
+      (click)="closed.emit()"
+    >
+      <i class="pi pi-arrow-left" aria-hidden="true"></i>
+      {{ 'widgets.serviceStatus.panel.back' | transloco }}
+    </button>
+  </div>
+
+  <section class="flex flex-col gap-1" [attr.aria-labelledby]="prefix + '-available-title'">
+    <h3 [id]="prefix + '-available-title'" class="text-xs font-semibold">
+      {{ 'widgets.serviceStatus.panel.available' | transloco }}
+    </h3>
+    @if (available().length === 0) {
+      <p class="text-fg-muted" data-testid="ss-panel-none">
+        {{ 'widgets.serviceStatus.panel.none' | transloco }}
+      </p>
+    } @else {
+      <ul class="m-0 flex list-none flex-col p-0" data-testid="ss-panel-available">
+        @for (target of available(); track target.id) {
+          <li class="box-row flex items-center gap-2">
+            <input
+              type="checkbox"
+              [id]="prefix + '-pick-' + target.id"
+              [attr.data-testid]="'ss-pick-' + target.id"
+              [checked]="isChecked(target.id)"
+              [disabled]="!isChecked(target.id) && atLimit()"
+              (change)="onPick(target.id, $event)"
+            />
+            <label
+              class="flex min-w-0 flex-1 items-center gap-2"
+              [for]="prefix + '-pick-' + target.id"
+            >
+              <span class="truncate">{{ target.label }}</span>
+              <span class="text-xs text-fg-muted">{{ kindKey(target) | transloco }}</span>
+              @if (target.scope === 'lan') {
+                <span class="text-xs text-fg-muted">{{ 'netAccess.scope.lan' | transloco }}</span>
+              }
+            </label>
+          </li>
+        }
+      </ul>
+    }
+    @if (atLimit()) {
+      <p class="text-xs text-fg-muted" data-testid="ss-panel-limit">
+        {{ 'widgets.serviceStatus.panel.limit' | transloco: { max: max } }}
+      </p>
+    }
+  </section>
+
+  @if (ordered().length > 0) {
+    <section class="flex flex-col gap-1" [attr.aria-labelledby]="prefix + '-order-title'">
+      <h3 [id]="prefix + '-order-title'" class="text-xs font-semibold">
+        {{ 'widgets.serviceStatus.panel.order' | transloco }}
+      </h3>
+      <ol class="m-0 flex list-none flex-col p-0" data-testid="ss-panel-order">
+        @for (row of ordered(); track row.id; let first = $first; let last = $last) {
+          @let label = row.label ?? ('widgets.serviceStatus.missing.label' | transloco);
+          <li class="box-row flex items-center gap-1" data-testid="ss-panel-order-row">
+            <span class="min-w-0 flex-1 truncate" [class.text-fg-muted]="row.missing">
+              {{ label }}
+            </span>
+            @if (row.missing) {
+              <button
+                type="button"
+                class="btn btn-compact"
+                data-testid="ss-panel-remove"
+                [attr.aria-label]="
+                  'widgets.serviceStatus.missing.removeLabel' | transloco: { label: label }
+                "
+                (click)="remove(row.id)"
+              >
+                {{ 'widgets.serviceStatus.missing.remove' | transloco }}
+              </button>
+            }
+            <button
+              type="button"
+              class="btn btn-invisible btn-icon btn-compact"
+              data-testid="ss-panel-up"
+              [disabled]="first"
+              [attr.aria-label]="'widgets.serviceStatus.panel.moveUp' | transloco: { label: label }"
+              (click)="move(row.id, -1)"
+            >
+              <i class="pi pi-arrow-up" aria-hidden="true"></i>
+            </button>
+            <button
+              type="button"
+              class="btn btn-invisible btn-icon btn-compact"
+              data-testid="ss-panel-down"
+              [disabled]="last"
+              [attr.aria-label]="
+                'widgets.serviceStatus.panel.moveDown' | transloco: { label: label }
+              "
+              (click)="move(row.id, 1)"
+            >
+              <i class="pi pi-arrow-down" aria-hidden="true"></i>
+            </button>
+          </li>
+        }
+      </ol>
+    </section>
+  }
+
+  <p class="m-0 min-h-4 text-xs text-fg-muted" role="status" data-testid="ss-panel-status">
+    @switch (status()) {
+      @case ('saving') {
+        {{ 'widgets.serviceStatus.panel.saving' | transloco }}
+      }
+      @case ('saved') {
+        {{ 'widgets.serviceStatus.panel.saved' | transloco }}
+      }
+    }
+  </p>
+  @if (status() === 'error') {
+    <p role="alert" class="flash flash-danger" data-testid="ss-panel-error">
+      <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
+      {{ 'widgets.serviceStatus.panel.saveError' | transloco }}
+    </p>
+  }
+
+  <div class="flex flex-col gap-1 border-t border-muted pt-2">
+    <p class="text-xs text-fg-muted">{{ 'widgets.serviceStatus.panel.hint' | transloco }}</p>
+    <a
+      routerLink="/settings"
+      fragment="network-access"
+      class="text-sm"
+      data-testid="ss-panel-manage"
+    >
+      {{ 'widgets.serviceStatus.panel.manage' | transloco }}
+    </a>
+  </div>
+</div>

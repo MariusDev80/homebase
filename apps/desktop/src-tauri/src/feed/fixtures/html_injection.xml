@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>Inj &lt;script&gt;alert(1)&lt;/script&gt;Feed</title>
+    <link>javascript:alert(1)</link>
+    <item>
+      <title>&lt;img src=x onerror=alert(1)&gt;Title &lt;script&gt;evil()&lt;/script&gt;ok</title>
+      <link>javascript:alert(document.cookie)</link>
+      <guid>inj-1</guid>
+      <description><![CDATA[<p onclick="x()">Text</p><script>steal()</script><style>p{}</style><iframe src="http://evil"></iframe><a href="javascript:x()">link</a> <img src=x onerror=alert(1)>end]]></description>
+      <dc:creator>&lt;b&gt;Mallory&lt;/b&gt;</dc:creator>
+    </item>
+    <item>
+      <title>Data link</title>
+      <link>data:text/html,&lt;script&gt;alert(1)&lt;/script&gt;</link>
+      <guid>inj-2</guid>
+      <description>Unclosed &lt;img src="x onerror=alert(1)</description>
+    </item>
+  </channel>
+</rss>

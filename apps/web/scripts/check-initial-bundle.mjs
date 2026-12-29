@@ -1,49 +1,34 @@
 // Fails when the initial chunks (index.html scripts + modulepreload + their static imports) contain
-// the command names of the lazy content repositories (todo, note, shortcut: data/content.tokens.ts). Those
+// the command names of the lazy content repositories (todo, note, shortcut: data/content.tokens.ts) and of the RSS feed API (feed_fetch). Those
 // repositories must only be reachable through dynamic imports (lazy widgets / calendar sources).
 // It also fails when `plugin:sql` appears in ANY file of the dist: the front has no SQL plugin access.
 // Usage: node scripts/check-initial-bundle.mjs [distDir]
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { BuildOutputError, collectInitial } from './initial-graph.mjs';
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const dist = path.resolve(process.argv[2] ?? path.join(scriptDir, '..', 'dist', 'web', 'browser'));
-// Command names owned by the lazy content repositories (data/tauri/tauri-{todo,note,shortcut}).
-const FORBIDDEN = ['todo_list_items', 'note_search', 'shortcut_reorder'];
+// Command names owned by the lazy repositories (data/tauri/tauri-{todo,note,shortcut,net-access})
+// and by the lazy feed API (core/feeds, used by the RSS widget only: `feed_fetch`).
+const FORBIDDEN = [
+  'todo_list_items',
+  'note_search',
+  'shortcut_reorder',
+  'net_target_list',
+  'feed_fetch',
+];
 // Must appear in no .js file of the dist at all (no relevance guard: absence is the goal).
 const FORBIDDEN_EVERYWHERE = ['plugin:sql'];
 
-const indexPath = path.join(dist, 'index.html');
-if (!existsSync(indexPath)) {
-  console.error(`Build output not found: ${indexPath} (run the web build first)`);
+let initial;
+try {
+  initial = collectInitial(dist).js;
+} catch (e) {
+  if (!(e instanceof BuildOutputError)) throw e;
+  console.error(e.message);
   process.exit(2);
-}
-
-const html = readFileSync(indexPath, 'utf8');
-const roots = [
-  ...html.matchAll(/<script[^>]*\ssrc="([^"]+\.js)"/g),
-  ...html.matchAll(/<link[^>]*rel="modulepreload"[^>]*href="([^"]+\.js)"/g),
-].map((m) => m[1]);
-if (roots.length === 0) {
-  console.error('No script / modulepreload found in index.html');
-  process.exit(2);
-}
-
-// Static imports only: `from"./x.js"` and `import"./x.js"`; dynamic `import("./x.js")` is skipped.
-const STATIC_IMPORT = /(?:\bfrom|\bimport)\s*["'](\.\/[^"']+\.js)["']/g;
-const initial = new Set();
-const queue = [...roots];
-while (queue.length > 0) {
-  const name = queue.pop().replace(/^\.\//, '');
-  if (initial.has(name)) continue;
-  const file = path.join(dist, name);
-  if (!existsSync(file)) {
-    console.error(`Initial chunk missing on disk: ${name}`);
-    process.exit(2);
-  }
-  initial.add(name);
-  for (const m of readFileSync(file, 'utf8').matchAll(STATIC_IMPORT)) queue.push(m[1]);
 }
 
 // Relevance: each forbidden pattern must exist somewhere in the dist (lazy chunks), else the guard

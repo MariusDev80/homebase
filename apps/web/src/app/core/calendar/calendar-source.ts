@@ -51,7 +51,7 @@ export interface CalendarEvent {
   readonly sourceId: string;
   /** Occurrence key (ADR-003 3.5.4) or null for a non-recurring item. */
   readonly occurrenceKey: string | null;
-  /** User data: rendered by interpolation, never innerHTML. */
+  /** User data: rendered by interpolation, never as raw HTML. */
   readonly title: string;
   readonly time: CalendarEventTime;
   readonly tone: CalendarTone;

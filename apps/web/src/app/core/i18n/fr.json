@@ -175,6 +175,71 @@
       },
       "removeConfirm": "Supprimer ce widget et toutes ses tâches ? Cette action est irréversible."
     },
+    "rss": {
+      "title": "Flux RSS",
+      "description": "Derniers articles des flux autorisés dans Réglages › Accès réseau.",
+      "empty": "Choisissez les flux à afficher.",
+      "chooseSources": "Choisir des flux",
+      "settings": "Réglages du widget Flux RSS",
+      "back": "Retour",
+      "refresh": "Actualiser les flux",
+      "retry": "Réessayer",
+      "loading": "Chargement des articles…",
+      "refreshing": "Actualisation…",
+      "updated": "Actualisé {{ age }}",
+      "notYetUpdated": "Articles gardés, pas encore actualisés depuis le démarrage",
+      "upToDate": "Déjà actualisé récemment : Homebase attend avant de redemander au site.",
+      "articlesLabel": "Articles",
+      "untitled": "Sans titre",
+      "opensBrowser": "(s'ouvre dans le navigateur)",
+      "byAuthor": "par {{ author }}",
+      "seenAgo": "vu {{ age }}",
+      "unnamedSource": "Flux",
+      "emptyNoItems": "Aucun article pour l'instant.",
+      "emptyFiltered": "Aucun article ne correspond au filtre.",
+      "editFilter": "Modifier le filtre",
+      "filterActive": "Filtre actif",
+      "offline": "Hors ligne : derniers articles connus.",
+      "sourceError": "{{ source }} : {{ message }}",
+      "retryAt": "Nouvel essai vers {{ time }}.",
+      "blockedHint": "Homebase ne contourne pas ce blocage.",
+      "checkSource": "Vérifier l'adresse du flux dans Réglages › Accès réseau",
+      "errorsMany": "Aucun flux n'a pu être chargé.",
+      "missingOne": "Une source de ce widget a été retirée des accès réseau.",
+      "missingMany": "{{ count }} sources de ce widget ont été retirées des accès réseau.",
+      "missingAll": "Les flux de ce widget ont été retirés des accès réseau.",
+      "linkError": "Impossible d'ouvrir le lien.",
+      "sourcesLegend": "Flux affichés",
+      "sourcesHint": "10 flux au plus, fusionnés du plus récent au plus ancien.",
+      "maxSources": "10 flux au plus : décochez-en un pour en choisir un autre.",
+      "targetsError": "Impossible de lire la liste des flux.",
+      "noFeeds": "Aucun flux autorisé pour l'instant.",
+      "manageSources": "Ajouter ou modifier des flux dans Réglages › Accès réseau",
+      "removedSource": "Source retirée",
+      "saving": "Enregistrement…",
+      "saved": "Enregistré",
+      "saveError": "Impossible d'enregistrer le choix des flux.",
+      "filter": {
+        "none": "Aucun filtre",
+        "summaryAuthors": "Auteurs : {{ list }}",
+        "summaryTitle": "Titre contenant : {{ list }}",
+        "edit": "Modifier le filtre de {{ source }}",
+        "authors": "Auteurs autorisés",
+        "titleContains": "Le titre contient",
+        "hint": "Un par ligne, 10 au plus, 100 caractères chacun. Vide : tout afficher.",
+        "example": "Hypixel Team",
+        "shared": "Ce filtre s'applique à ce flux dans tous les widgets.",
+        "history": "Les articles déjà écartés ne reviennent que s'ils figurent encore dans le flux.",
+        "save": "Enregistrer le filtre",
+        "cancel": "Annuler",
+        "loadError": "Impossible de lire le filtre actuel.",
+        "errors": {
+          "tooMany": "10 lignes au plus.",
+          "tooLong": "100 caractères au plus par ligne.",
+          "invalidChar": "Caractère invisible ou de contrôle refusé."
+        }
+      }
+    },
     "search": {
       "title": "Recherche",
       "description": "Raccourcis, notes et tâches, puis le web",
@@ -205,6 +270,74 @@
       "unplaced": "Ce widget ne tient pas sur la grille de son tableau.",
       "webError": "Impossible de lancer la recherche web.",
       "engineError": "Impossible d'enregistrer le moteur de recherche."
+    },
+    "serviceStatus": {
+      "title": "Statut des services",
+      "description": "Surveille vos services, votre NAS et des serveurs Minecraft.",
+      "listLabel": "Services surveillés",
+      "empty": "Aucun service suivi.",
+      "choose": "Choisir les services",
+      "refresh": "Actualiser",
+      "settings": "Réglages du widget",
+      "loading": "Chargement…",
+      "loadError": "Impossible de lire la liste des accès.",
+      "retry": "Réessayer",
+      "level": {
+        "online": "En ligne",
+        "degraded": "Dégradé",
+        "offline": "Hors ligne",
+        "unknown": "Inconnu",
+        "checking": "Vérification…",
+        "missing": "Accès retiré"
+      },
+      "detail": {
+        "http": "HTTP {{ status }}",
+        "httpProtected": "HTTP {{ status }} (accès protégé)",
+        "httpLimited": "HTTP {{ status }} (le site demande de ralentir)",
+        "reachable": "Port ouvert",
+        "mcPlayers": "{{ online }} / {{ max }} joueurs",
+        "mcPlayersOnline": "{{ online }} joueurs",
+        "mcVersion": "Version {{ version }}"
+      },
+      "latency": {
+        "subMs": "< 1 ms",
+        "ms": "{{ value }} ms",
+        "s": "{{ value }} s"
+      },
+      "latencySr": "Latence : {{ value }}",
+      "age": {
+        "justNow": "Vérifié à l'instant",
+        "minutes": "Vérifié il y a {{ minutes }} min",
+        "hours": "Vérifié il y a {{ hours }} h",
+        "date": "Vérifié le {{ date }}"
+      },
+      "stale": "Donnée ancienne",
+      "missing": {
+        "label": "Service inconnu",
+        "notFound": "Cet accès a été retiré dans Réglages.",
+        "wrongKind": "Cet accès n'est pas une sonde.",
+        "remove": "Retirer du widget",
+        "removeLabel": "Retirer {{ label }} du widget"
+      },
+      "announce": {
+        "change": "{{ label }} : {{ level }}.",
+        "more": "Et {{ count }} autres changements."
+      },
+      "panel": {
+        "back": "Retour",
+        "title": "Services suivis",
+        "available": "Sondes autorisées",
+        "order": "Ordre d'affichage",
+        "none": "Aucune sonde autorisée pour l'instant.",
+        "manage": "Gérer les accès réseau",
+        "hint": "Les services se déclarent dans Réglages › Accès réseau : Windows vous demande de confirmer chaque accès.",
+        "moveUp": "Monter {{ label }}",
+        "moveDown": "Descendre {{ label }}",
+        "limit": "{{ max }} services au plus par widget.",
+        "saving": "Enregistrement…",
+        "saved": "Enregistré",
+        "saveError": "Enregistrement impossible."
+      }
     },
     "weather": {
       "title": "Météo",
@@ -908,6 +1041,156 @@
   },
   "common": {
     "desktopOnly": "Disponible uniquement dans l'application Windows."
+  },
+  "netAccess": {
+    "title": "Accès réseau",
+    "description": "Sites et appareils que Homebase est autorisé à contacter.",
+    "empty": "Aucun accès autorisé.",
+    "feedUrlHint": "Les articles gardés et le filtre sont conservés. Pour repartir de zéro, retirez ce flux puis ajoutez-en un nouveau.",
+    "add": "Ajouter un accès",
+    "edit": "Modifier",
+    "editTitle": "Modifier l'accès",
+    "editLabel": "Modifier l'accès {{ label }}",
+    "save": "Enregistrer",
+    "cancel": "Annuler",
+    "remove": "Retirer",
+    "removeLabel": "Retirer l'accès {{ label }}",
+    "removeConfirm": "Retirer l'accès à {{ label }} ? Les widgets qui l'utilisent ne pourront plus l'actualiser, et les articles gardés seront effacés.",
+    "consentHint": "Windows vous demandera de confirmer.",
+    "waiting": "En attente de votre confirmation dans la fenêtre Windows…",
+    "loading": "Chargement…",
+    "loadError": "Impossible de lire la liste des accès.",
+    "retry": "Réessayer",
+    "listLabel": "Accès autorisés",
+    "lanHint": "Pour un NAS ou une box, choisissez HTTP ou TCP : HTTPS échoue avec un certificat auto-signé.",
+    "mode": {
+      "internet": "Site ou service Internet",
+      "lan": "Appareil du réseau local"
+    },
+    "kind": {
+      "feed": "Flux",
+      "httpProbe": "Page web",
+      "tcpProbe": "Port TCP",
+      "minecraftProbe": "Serveur Minecraft"
+    },
+    "field": {
+      "kind": "Type",
+      "url": "Adresse",
+      "host": "Hôte",
+      "ip": "Adresse IP",
+      "port": "Port",
+      "protocol": "Protocole",
+      "path": "Chemin",
+      "label": "Nom"
+    },
+    "protocol": {
+      "http": "HTTP (non chiffré)",
+      "https": "HTTPS",
+      "tcp": "TCP (connexion seule)",
+      "minecraft": "Minecraft"
+    },
+    "scope": {
+      "lan": "Réseau local"
+    },
+    "consentedOn": "Autorisé le {{ date }}",
+    "interval": {
+      "label": "Actualisation des flux",
+      "option": "Toutes les {{ minutes }} min",
+      "hour": "Toutes les heures",
+      "twoHours": "Toutes les 2 heures",
+      "hint": "Homebase espace toujours d'au moins une minute deux demandes au même site et respecte les demandes d'attente des sites."
+    },
+    "probeInterval": {
+      "label": "Actualisation des sondes",
+      "option": "Toutes les {{ minutes }} min",
+      "oneMinute": "Toutes les minutes",
+      "hint": "Rythme du widget Statut des services, fenêtre ouverte. Homebase ne sonde jamais une même cible plus d'une fois toutes les 30 secondes, ni un même site Internet plus d'une fois par minute.",
+      "error": "Enregistrement impossible."
+    },
+    "errors": {
+      "forbiddenUrl": {
+        "invalid": "Adresse invalide.",
+        "scheme": "Seules les adresses https:// sont acceptées pour un site Internet.",
+        "credentials": "L'adresse ne doit contenir ni identifiant ni mot de passe.",
+        "tooLong": "Adresse trop longue.",
+        "port": "Ce port n'est pas autorisé.",
+        "localName": "Nom local : saisissez l'adresse IP de l'appareil.",
+        "singleLabel": "Nom local : saisissez l'adresse IP de l'appareil.",
+        "lanNotAllowed": "Les adresses du réseau local ne sont acceptées que pour les sondes, par leur adresse IP."
+      },
+      "field": {
+        "url": "Saisissez l'adresse du site.",
+        "host": "Saisissez le nom de l'hôte.",
+        "ip": "Saisissez seulement l'adresse IP, sans chemin, port ni identifiant.",
+        "port": "Saisissez un port entre 1 et 65535.",
+        "path": "Chemin invalide.",
+        "label": "Le nom ne peut pas être vide."
+      },
+      "forbiddenAddress": "Cette adresse est interdite (machine locale, adresse réservée ou réseau privé).",
+      "privateName": "Ce nom désigne un appareil du réseau local : saisissez son adresse IP.",
+      "dns": "Nom introuvable.",
+      "alreadyExists": "Cet accès existe déjà.",
+      "limitReached": "Nombre maximal d'accès atteint (50).",
+      "declined": "Accès non autorisé.",
+      "dialogBusy": "Une demande d'autorisation est déjà en cours, ou vient d'être refusée : réessayez dans quelques secondes.",
+      "windowHidden": "Ouvrez la fenêtre de Homebase pour autoriser cet accès.",
+      "wrongKind": "Un flux ne peut pas devenir une sonde, ni l'inverse : retirez-le puis ajoutez-en un autre.",
+      "notFound": "Cet accès n'existe plus.",
+      "invalidInput": "Valeur refusée.",
+      "busy": "Base occupée, réessayez.",
+      "unavailable": "Indisponible (restauration en attente de redémarrage, ou application lancée hors Homebase).",
+      "storage": "Enregistrement impossible.",
+      "unknown": "Erreur inattendue."
+    }
+  },
+  "feeds": {
+    "errors": {
+      "invalidInput": "Valeur refusée.",
+      "forbiddenAddress": "Cette adresse est interdite (machine locale, adresse réservée ou réseau privé).",
+      "dns": "Nom introuvable.",
+      "notFound": "Ce flux n'est plus autorisé.",
+      "wrongKind": "Cet accès n'est pas un flux.",
+      "clientUnavailable": "Le client réseau n'est pas disponible.",
+      "network": "Connexion impossible.",
+      "timeout": "Le site met trop de temps à répondre.",
+      "upstreamStatus": "Le site a répondu par une erreur ({{ status }}).",
+      "blocked": "Le site bloque les lecteurs automatiques pour le moment.",
+      "tooManyRedirects": "Trop de redirections.",
+      "insecureRedirect": "Redirection vers une adresse non sécurisée refusée.",
+      "tooLarge": "Le flux est trop volumineux.",
+      "notAFeed": "Cette adresse ne renvoie pas un flux.",
+      "invalidResponse": "Réponse du site illisible.",
+      "throttled": "Le site demande d'attendre : nouvelle tentative plus tard.",
+      "busy": "Base occupée, réessayez.",
+      "unavailable": "Indisponible (restauration en attente de redémarrage, ou application lancée hors Homebase).",
+      "storage": "Enregistrement impossible.",
+      "unknown": "Erreur inattendue."
+    }
+  },
+  "probes": {
+    "errors": {
+      "invalidInput": "Valeur refusée.",
+      "notFound": "Cette cible n'est plus autorisée.",
+      "wrongKind": "Cette cible n'est pas une sonde.",
+      "clientUnavailable": "Le client réseau n'est pas disponible.",
+      "throttled": "Sonde trop fréquente : nouvelle tentative dans un instant.",
+      "busy": "Base occupée, réessayez.",
+      "unavailable": "Indisponible (restauration en attente de redémarrage, ou application lancée hors Homebase).",
+      "storage": "Lecture de la cible impossible.",
+      "invalidResponse": "Réponse de la sonde illisible.",
+      "unknown": "Erreur inattendue."
+    },
+    "failure": {
+      "timeout": "Pas de réponse dans le délai imparti.",
+      "refused": "Connexion refusée : aucun service n'écoute sur ce port.",
+      "unreachable": "Machine ou réseau injoignable.",
+      "dns": "Nom introuvable.",
+      "tls": "Certificat non vérifiable (par exemple auto-signé). Pour un appareil du réseau local, utilisez plutôt une sonde HTTP ou TCP.",
+      "forbiddenAddress": "Adresse interdite (machine locale, adresse réservée ou réseau privé non autorisé).",
+      "blocked": "Le site bloque les sondes automatiques pour le moment.",
+      "network": "Connexion impossible.",
+      "invalidResponse": "Le service a répondu autrement qu'un serveur Minecraft."
+    }
   },
   "backup": {
     "title": "Sauvegardes",

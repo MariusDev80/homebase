@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-feed-filter-set"
+description = "Enables the feed_filter_set command without any pre-configured scope."
+commands.allow = ["feed_filter_set"]
+
+[[permission]]
+identifier = "deny-feed-filter-set"
+description = "Denies the feed_filter_set command without any pre-configured scope."
+commands.deny = ["feed_filter_set"]
