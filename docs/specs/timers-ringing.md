@@ -16,9 +16,10 @@
 ## 2. Décisions
 
 - **T-D1** Homebase **joue lui-même** la sonnerie, côté Rust, sans dépendre des notifications Windows, y compris fenêtre masquée. Le toast est toujours envoyé, muet quand la sonnerie joue. Amende M7 pour les minuteurs et les alarmes ; rappels ordinaires et pomodoro gardent le son du toast.
-- **T-D2** Un minuteur ou une alarme arrivé à l'heure (retard ≤ `GRACE`) sonne **en boucle jusqu'à un geste** : « Terminer », « Relancer » (minuteur) ou « Couper la sonnerie » dans la zone de notification. Pas d'arrêt automatique : c'est la demande.
+- **T-D2** Un minuteur ou une alarme arrivé à l'heure (retard ≤ `GRACE`) sonne **en boucle jusqu'à un geste** : « Terminer », « Relancer » (minuteur) ou « Couper la sonnerie » dans la zone de notification. Sans geste, le son s'arrête au bout de **10 minutes** (demande de Marius du 2026-12-30) ; la ligne reste affichée, sans son, jusqu'à « Terminer ».
 - **T-D3** L'état « à acquitter » est en base ; le son est en mémoire. Après un redémarrage, ou pour une échéance rattrapée en retard, la ligne reste affichée jusqu'à « Terminer », sans son.
 - **T-D4** « Couper la sonnerie » arrête le son sans acquitter.
+- **T-D8** Le son ne tient qu'aux éléments qui l'ont déclenché : une ancienne ligne silencieuse (retard, redémarrage, 10 minutes passées, son coupé) ne le prolonge pas. Un nouvel élément à l'heure relance 10 minutes.
 - **T-D5** Pause et reprise pour les chronos **et** les minuteurs (la maquette montre une pause sur les minuteurs). Amende M4. Pas de pause pour le pomodoro.
 - **T-D6** Une alarme reste un rappel (M1), marqué `alarm`. Elle reste donc visible dans le widget Rappels. Les alarmes créées avant V13 restent des rappels ordinaires.
 - **T-D7** Trois onglets : Minuteur, Chrono, Alarme. Ce qui sonne s'affiche au-dessus des onglets, quel que soit l'onglet.
@@ -70,7 +71,7 @@ ALTER TABLE reminders ADD COLUMN alarm INTEGER NOT NULL DEFAULT 0 CHECK (alarm I
 - `schedule/ringer.rs` : trait `Ringer { fn start(&self); fn stop(&self); }`, `RecordingRinger` de test, implémentation Windows par `PlaySoundW` (`windows-sys`, feature `Win32_Media_Audio`) avec `SND_MEMORY | SND_ASYNC | SND_LOOP | SND_NODEFAULT` ; `stop` = `PlaySoundW(null, null, 0)`. Aucun fichier, nom ou chemin venant d'une saisie.
 - Son : WAV PCM 16 bits mono, généré une fois en mémoire et gardé en vie jusqu'à la fin du processus (`LazyLock`) : carillon doux de deux notes à décroissance, puis silence, environ 2 s, sans clic au bouclage. Ni fichier binaire ni licence.
 - `unsafe` : seul ce fichier s'ajoute à la garde de `capability_tests.rs`, avec `allow(unsafe_code)` au plus étroit et une justification `SAFETY`.
-- `SchedulerCtx.ringer`. **Démarrer et arrêter toujours en tenant `gate`** : sinon un acquittement peut se glisser entre l'écriture et le démarrage, et la sonnerie ne s'arrêterait plus. Démarrage après écriture réussie. Arrêt dès qu'il ne reste rien à acquitter (acquittement, relance, suppression de session ou de rappel, livraison vue), et à l'arrêt de l'application.
+- `SchedulerCtx.ringer`. **Démarrer et arrêter toujours en tenant `gate`** : sinon un acquittement peut se glisser entre l'écriture et le démarrage, et la sonnerie ne s'arrêterait plus. Démarrage après écriture réussie. Arrêt dès qu'aucun élément qui a déclenché le son n'est encore à acquitter (acquittement, relance, suppression de session ou de rappel, livraison vue), après `RING_MAX` (10 min), et à l'arrêt de l'application.
 - Fin d'un minuteur : `ringing = 1` dans le même `UPDATE`, sauf retard > `CATCHUP_WINDOW`. Son si retard ≤ `GRACE`.
 - Toast : `sound: Option<&'static str>` ; `None` (muet) pour un minuteur ou une alarme à l'heure.
 - Attention demandée à la barre des tâches (`request_user_attention`) quand la sonnerie démarre ; la fenêtre n'est ni montrée ni mise au premier plan.
@@ -94,7 +95,7 @@ Inspiration : la maquette de Marius, avec les tokens de DESIGN.md. L'en-tête de
 
 ## 6. Critères d'acceptation
 
-- CA-T1 : à l'échéance, un seul démarrage de sonnerie, même pour plusieurs éléments ; arrêt au dernier acquittement seulement.
+- CA-T1 : à l'échéance, un seul démarrage de sonnerie, même pour plusieurs éléments ; arrêt au dernier acquittement des éléments qui sonnent, ou après 10 minutes.
 - CA-T2 : 10 min lancées, 4 min écoulées, pause de 1 h, reprise : fin 6 min après la reprise ; aucune sonnerie pendant la pause.
 - CA-T3 : arrêt en pause : durée d'historique sans la pause.
 - CA-T4 : redémarrage avec un élément à acquitter : affiché, silencieux ; sonne de nouveau pour une nouvelle échéance.
@@ -108,4 +109,5 @@ Inspiration : la maquette de Marius, avec les tokens de DESIGN.md. L'en-tête de
 - M-T3 : « Relancer » depuis un minuteur qui sonne.
 - M-T4 : pause et reprise d'un chrono et d'un minuteur.
 - M-T5 : alarme dans une minute, puis « Terminer ».
+- M-T7 : laisser sonner 10 minutes : le son s'arrête, la ligne reste.
 - M-T6 : les trois onglets, au clavier, en clair et en sombre.
