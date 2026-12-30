@@ -145,10 +145,10 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
 - [x] (S) R5 : rendu Markdown assaini
 - [x] (S) R6 : navigation, liste, catégories en arbre, filtres
 - [x] (S) R7 : lecture, création, éditeur avec aperçu
-- [ ] (S) R8 : images dans l'éditeur (collage, bouton, redimensionnement) et CSP
+- [x] (S) R8 : images dans l'éditeur (collage, bouton, redimensionnement) et CSP
 - [x] (S) R9 : recherche plein texte (MiniSearch) dans la barre globale
 - [x] (S) R10 : choix de liens mémorisés (Rust)
-- [ ] (S) R11 : avertissement avant un lien externe, section Réglages
+- [x] (S) R11 : avertissement avant un lien externe, section Réglages
 - [ ] (S) R12 : sélecteur d'article pour les liens internes
 - [ ] (O) Revue : XSS (Markdown, images, liens), poids de la sauvegarde
 - [ ] (Marius) Vérifications manuelles M-RE-1 à M-RE-13
