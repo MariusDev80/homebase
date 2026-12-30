@@ -1,0 +1,221 @@
+// Markdown of a resource article to a safe DOM fragment (spec resources section 4). Nothing here
+// returns markup: `marked` output only goes through DOMPurify, then the fragment is finished by hand.
+// No link keeps an `href` and no image gets a `src`, so the WebView can neither navigate nor load.
+import DOMPurify, { type Config } from 'dompurify';
+import { Marked } from 'marked';
+import type { ResourceImage } from '../../../data/resources';
+import { parseWebUrl } from '../../../core/system/web-url';
+
+export type ResourceLink =
+  | { readonly kind: 'external'; readonly url: string; readonly text: string }
+  | { readonly kind: 'article'; readonly id: string };
+
+export interface MarkdownContext {
+  readonly images: readonly ResourceImage[];
+  /** Titles by id; null = list not read yet: the internal link stays active. */
+  readonly articleTitles: ReadonlyMap<string, string> | null;
+  readonly missingImage: (alt: string) => string;
+  readonly missingArticle: (text: string) => string;
+}
+
+export interface RenderedMarkdown {
+  readonly fragment: DocumentFragment;
+  readonly links: ReadonlyMap<Element, ResourceLink>;
+  readonly images: readonly { readonly element: HTMLImageElement; readonly imageId: string }[];
+}
+
+/** Class of the text that stands for a missing image or article. */
+export const MISSING_CLASS = 'hb-markdown-missing';
+
+const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const EXACT_UUID = new RegExp(`^${UUID}$`);
+const ARTICLE_HREF = new RegExp(`^resources/(${UUID})$`);
+const IMAGE_HREF = new RegExp(`^images/(${UUID})\\.(?:webp|gif)$`);
+
+const ENTITIES: Readonly<Record<string, string>> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;',
+};
+
+/** Shows raw markup as text. */
+function escapeText(text: string): string {
+  return text.replace(/[&<>"']/g, (char) => ENTITIES[char]);
+}
+
+/** For `alt`: like escapeText, but an entity written in the Markdown stays an entity. */
+function escapeAttribute(text: string): string {
+  return text.replace(
+    /[<>"']|&(?!(?:#\d{1,7}|#[Xx][0-9a-fA-F]{1,6}|\w+);)/g,
+    (char) => ENTITIES[char],
+  );
+}
+
+// A private instance: the global `marked` is never configured.
+const markdown = new Marked({ gfm: true, breaks: false, async: false });
+markdown.use({
+  renderer: {
+    html({ text, block }) {
+      return block ? `<p>${escapeText(text)}</p>\n` : escapeText(text);
+    },
+    heading({ tokens, depth }) {
+      const level = Math.min(depth + 1, 6);
+      return `<h${level}>${this.parser.parseInline(tokens)}</h${level}>\n`;
+    },
+    link({ href, tokens }) {
+      const article = ARTICLE_HREF.exec(href);
+      // false: the original rendering of marked.
+      if (article === null) return false;
+      return `<a data-hb-article="${article[1]}">${this.parser.parseInline(tokens)}</a>`;
+    },
+    image({ href, text, tokens }) {
+      const alt = escapeAttribute(
+        tokens ? this.parser.parseInline(tokens, this.parser.textRenderer) : text,
+      );
+      const image = IMAGE_HREF.exec(href);
+      return image === null
+        ? `<img alt="${alt}">`
+        : `<img alt="${alt}" data-hb-image="${image[1]}">`;
+    },
+    checkbox({ checked }) {
+      return checked ? '☑ ' : '☐ ';
+    },
+  },
+});
+
+// Exactly the configuration of spec resources 4.1. Never add to it.
+const SANITIZE_CONFIG: Config & { RETURN_DOM_FRAGMENT: true } = {
+  ALLOWED_TAGS: [
+    'h2',
+    'h3',
+    'h4',
+    'h5',
+    'h6',
+    'p',
+    'br',
+    'hr',
+    'strong',
+    'em',
+    'del',
+    'a',
+    'img',
+    'ul',
+    'ol',
+    'li',
+    'blockquote',
+    'code',
+    'pre',
+    'table',
+    'thead',
+    'tbody',
+    'tr',
+    'th',
+    'td',
+  ],
+  ALLOWED_ATTR: ['href', 'title', 'alt', 'start', 'data-hb-image', 'data-hb-article'],
+  ADD_URI_SAFE_ATTR: ['start', 'data-hb-image', 'data-hb-article'],
+  ALLOWED_URI_REGEXP: /^https?:\/\//i,
+  ALLOW_DATA_ATTR: false,
+  ALLOW_ARIA_ATTR: false,
+  RETURN_DOM_FRAGMENT: true,
+};
+
+export function renderMarkdown(source: string, context: MarkdownContext): RenderedMarkdown {
+  return sanitizeRendered(markdown.parse(source, { async: false }), context);
+}
+
+/** Sanitising and finishing only, exported for the tests of spec resources 4.3. */
+export function sanitizeRendered(markup: string, context: MarkdownContext): RenderedMarkdown {
+  const fragment = DOMPurify.sanitize(markup, SANITIZE_CONFIG);
+  // null: input that cannot be parsed (the typing of the XML mode). Fail closed.
+  if (fragment === null) throw new Error('Markdown could not be sanitised');
+  const links = new Map<Element, ResourceLink>();
+  for (const anchor of fragment.querySelectorAll('a')) {
+    // A link nested in one that was replaced by a text is gone with it.
+    if (fragment.contains(anchor)) finishLink(anchor, context, links);
+  }
+  // DOMPurify allows these two on every element; only the finishing above may act on them.
+  for (const element of fragment.querySelectorAll('*')) {
+    element.removeAttribute('href');
+    element.removeAttribute('data-hb-article');
+  }
+  const images: { element: HTMLImageElement; imageId: string }[] = [];
+  for (const element of fragment.querySelectorAll('img')) {
+    const imageId = element.getAttribute('data-hb-image');
+    const image = context.images.find((candidate) => candidate.id === imageId);
+    if (image === undefined) {
+      const text = context.missingImage(element.getAttribute('alt') ?? '');
+      element.replaceWith(missingText(element, text));
+    } else {
+      element.setAttribute('width', String(image.width));
+      element.setAttribute('height', String(image.height));
+      images.push({ element, imageId: image.id });
+    }
+  }
+  return { fragment, links, images };
+}
+
+/** Turns a sanitised `a` into an inert element with a known target, or removes it. */
+function finishLink(
+  anchor: HTMLAnchorElement,
+  context: MarkdownContext,
+  links: Map<Element, ResourceLink>,
+): void {
+  const articleId = anchor.getAttribute('data-hb-article');
+  const href = anchor.getAttribute('href');
+  anchor.removeAttribute('data-hb-article');
+  anchor.removeAttribute('href');
+  const empty = anchor.textContent?.trim() === '' && anchor.querySelector('img') === null;
+
+  // The internal marker wins over any address.
+  if (articleId !== null) {
+    if (!EXACT_UUID.test(articleId)) {
+      unwrap(anchor);
+      return;
+    }
+    const title = context.articleTitles?.get(articleId);
+    if (context.articleTitles !== null && title === undefined) {
+      anchor.replaceWith(
+        missingText(anchor, context.missingArticle(empty ? '' : (anchor.textContent ?? ''))),
+      );
+      return;
+    }
+    if (title === undefined) {
+      anchor.removeAttribute('title');
+    } else {
+      anchor.setAttribute('title', title);
+      if (empty) anchor.textContent = title;
+    }
+    activate(anchor, { kind: 'article', id: articleId }, links);
+    return;
+  }
+
+  const parsed = href === null ? null : parseWebUrl(href);
+  if (parsed === null || !parsed.ok) {
+    unwrap(anchor);
+    return;
+  }
+  // The normalised address is what the tooltip shows (punycode visible) and what will be opened.
+  anchor.setAttribute('title', parsed.url);
+  if (empty) anchor.textContent = parsed.url;
+  activate(anchor, { kind: 'external', url: parsed.url, text: anchor.textContent ?? '' }, links);
+}
+
+function activate(anchor: Element, link: ResourceLink, links: Map<Element, ResourceLink>): void {
+  anchor.setAttribute('role', 'link');
+  anchor.setAttribute('tabindex', '0');
+  links.set(anchor, link);
+}
+
+function unwrap(element: Element): void {
+  element.replaceWith(...element.childNodes);
+}
+
+function missingText(replaced: Element, text: string): HTMLSpanElement {
+  const span = replaced.ownerDocument.createElement('span');
+  span.className = MISSING_CLASS;
+  span.textContent = text;
+  return span;
+}

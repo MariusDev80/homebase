@@ -1,0 +1,91 @@
+.hb-markdown {
+  display: block;
+  overflow-wrap: anywhere;
+  color: var(--hb-fg);
+}
+.hb-markdown > :first-child {
+  margin-top: 0;
+}
+.hb-markdown :is(p, ul, ol, blockquote, pre, table) {
+  margin-block: 12px;
+}
+.hb-markdown :is(h2, h3, h4, h5, h6) {
+  margin-block: 24px 8px;
+  font-weight: 600;
+}
+.hb-markdown h2 {
+  font-size: 20px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--hb-border-muted);
+}
+.hb-markdown h3 {
+  font-size: 16px;
+}
+.hb-markdown ul {
+  padding-left: 24px;
+  list-style: disc;
+}
+.hb-markdown ol {
+  padding-left: 24px;
+  list-style: decimal;
+}
+.hb-markdown blockquote {
+  padding-left: 12px;
+  border-left: 4px solid var(--hb-border);
+  color: var(--hb-fg-muted);
+}
+.hb-markdown hr {
+  margin-block: 24px;
+  border-top: 1px solid var(--hb-border);
+}
+.hb-markdown :is(code, pre) {
+  font-family:
+    ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+  font-size: 12px;
+  background: var(--hb-bg-inset);
+  border: 1px solid var(--hb-border-muted);
+  border-radius: 6px;
+}
+.hb-markdown code {
+  padding: 0 4px;
+}
+.hb-markdown pre {
+  padding: 12px;
+  overflow-x: auto;
+  overflow-wrap: normal;
+}
+.hb-markdown pre code {
+  padding: 0;
+  border: 0;
+}
+.hb-markdown table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+.hb-markdown :is(th, td) {
+  padding: 4px 12px;
+  border: 1px solid var(--hb-border);
+  text-align: left;
+}
+.hb-markdown th {
+  font-weight: 600;
+  background: var(--hb-bg-subtle);
+}
+.hb-markdown img {
+  max-width: 100%;
+  height: auto;
+}
+.hb-markdown [role='link'] {
+  color: var(--hb-accent);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.hb-markdown [role='link']:focus-visible {
+  outline: 2px solid var(--hb-focus);
+  outline-offset: 2px;
+}
+.hb-markdown .hb-markdown-missing {
+  color: var(--hb-fg-muted);
+  font-style: italic;
+}
