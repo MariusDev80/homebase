@@ -282,7 +282,7 @@ pub(crate) fn placement_error(nodes: &[(String, Option<String>)], id: &str, pare
 ```
 Refus si le parent est inconnu, si le parent est `id` ou un de ses descendants, si `profondeur(parent) + hauteur(sous-arbre de id) > 4`, ou si la remontée rencontre un cycle. Suppression : sous-catégorie présente → `Conflict` ; sinon `category_id` des articles prend la valeur du parent (sans toucher leur `updated_at`), puis suppression, dans la même transaction. Absente → `Ok(false)`.
 
-**Articles.** `title` : `plain_text`. `body` : `note_body` (100 000 unités UTF-16 et 400 000 octets), plus refus de NUL ; gardé tel quel. Le Rust n'interprète ni liens ni Markdown. Plafond cumulé : `SUM(octet_length(body))` hors article courant, plus le nouveau corps. `resource_article_update` ne renvoie que le résumé : pas d'écho de 400 ko à chaque enregistrement. Liste triée par `updated_at DESC, id`. `images` : images de l'article, triées par `created_at, id`.
+**Articles.** `title` : `plain_text`. `body` : `note_body` (100 000 unités UTF-16 et 400 000 octets ; la première borne limite de fait un corps à 300 000 octets), plus refus de NUL ; gardé tel quel. Le Rust n'interprète ni liens ni Markdown. Plafond cumulé : `SUM(octet_length(body))` hors article courant, plus le nouveau corps. `resource_article_update` ne renvoie que le résumé : pas d'écho de 400 ko à chaque enregistrement. Liste triée par `updated_at DESC, id`. `images` : images de l'article, triées par `created_at, id`.
 
 **Tags.** Chaque entrée : `plain_text(…, 32, "tags")`, clé en minuscules ; doublons fusionnés (premier gardé) ; plus de 10 après fusion → `InvalidInput`. Dans la transaction : supprimer les tags de l'article, puis pour chacun reprendre l'orthographe `tag` d'un **autre** article portant la même clé, sinon la saisie. Rendus triés par `tag_key`.
 
@@ -418,6 +418,8 @@ export function sanitizeRendered(markup: string, context: MarkdownContext): Rend
    - `link` : `<a data-hb-article="<uuid>">…</a>` pour un lien interne exact ; sinon le rendu d'origine de `marked` ;
    - `image` : `<img alt="…" data-hb-image="<uuid>">` si l'adresse est **exactement** `images/<uuid>.webp` ou `.gif`, sinon `<img alt="…">`. Jamais de `src` ;
    - `checkbox` : `☑ ` ou `☐ `.
+
+   **Garde-fous contre un texte qui fige l'application** *(amendement après la revue de R5, 2026-12-30)*, remis à zéro à chaque `renderMarkdown` : 20 000 cellules de tableau au plus par rendu, comptées avant que `marked` ne les construise (au-delà, le tableau devient un paragraphe) ; échéance de 1 s vérifiée dans `emStrong` et `table` (au-delà, erreur, et le composant affiche la source en texte brut).
 2. **DOMPurify** :
 ```ts
 const SANITIZE_CONFIG: Config & { RETURN_DOM_FRAGMENT: true } = {
@@ -434,7 +436,7 @@ const SANITIZE_CONFIG: Config & { RETURN_DOM_FRAGMENT: true } = {
    `ADD_URI_SAFE_ATTR` est nécessaire : sans lui, `start` et les attributs `data-hb-*` sont comparés à l'expression des adresses et retirés (ADR-005 V4). `ALLOWED_URI_REGEXP` **ne change pas** pour les liens internes, qui n'ont pas de `href`. Ne jamais ajouter `src`, `style`, `class`, `id`, `name`, ni `USE_PROFILES`, `IN_PLACE`, un hook ou `setConfig`.
 3. **Finition sur le fragment.** Pour chaque `a`, dans cet ordre :
    - `data-hb-article` présent → l'attribut et tout `href` sont retirés. Valeur qui n'est pas un UUID minuscule exact : remplacé par son contenu. Cible connue, ou `articleTitles === null` : lien interne, `title` = titre actuel, et ce titre comme texte si le lien n'a **aucun** contenu. Cible absente : `span` portant `missingArticle(texte)`, non cliquable.
-   - `href` accepté par `parseWebUrl` → lien externe : `href` **retiré**, `url` = adresse normalisée, `title` = cette adresse (punycode visible), `text` = `textContent` ; sans aucun contenu, l'adresse sert de texte.
+   - `href` accepté par `parseWebUrl` → lien externe : `href` **retiré**, `url` = adresse normalisée, `title` = cette adresse (punycode visible), `text` = le texte **visible**, lu une fois les images traitées : le `textContent`, l'`alt` des images gardées et le libellé des images introuvables. Sans aucun contenu visible (caractères cachés de `REMOVED_TEXT_CHARS` ignorés), l'adresse sert de texte.
    - sinon : remplacé par son contenu.
 
    Tout lien retenu reçoit `role="link"` et `tabindex="0"`. Pour chaque `img` : identifiant d'une image de l'article → `width`, `height` ; sinon `span` portant `missingImage(alt)`.
@@ -570,7 +572,7 @@ La liste est lue au premier besoin, puis tenue à jour en mémoire **après** ch
 **Fenêtre** `features/resources/links/external-link-dialog.component.ts` : `p-dialog` modal chargé par `@defer (on immediate)`, sur le modèle de `dashboard-delete-dialog.component.ts` (sans croix, Échap géré, focus initial sur « Annuler », focus rendu au lien ensuite). Contenu par interpolation seulement :
 - « Site » : l'hôte (avec le port), seul sur sa ligne et en évidence, en punycode ;
 - « Adresse » : l'adresse complète, sélectionnable, coupée à la ligne n'importe où, zone défilante si elle est longue, dans `<bdi dir="ltr">` ;
-- « Texte du lien » : si différent de l'adresse ; sans caractères cachés (`REMOVED_TEXT_CHARS`), 200 caractères au plus ; rien si le lien ne contient qu'une image ;
+- « Texte du lien » : si différent de l'adresse ; sans caractères cachés (`REMOVED_TEXT_CHARS`), 200 caractères au plus ; pour une image, son texte de remplacement, et rien s'il est vide ;
 - hôte contenant `xn--` : « Ce nom de site contient des caractères non latins ou spéciaux. Vérifiez-le. »
 
 | Mode choix | Case décochée | Case « Se souvenir de mon choix pour ce lien » cochée |
