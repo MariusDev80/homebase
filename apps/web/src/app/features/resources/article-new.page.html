@@ -1,0 +1,64 @@
+<div class="flex flex-col items-start gap-3">
+  <a routerLink="/resources" class="btn btn-invisible btn-compact" data-testid="new-back">
+    <i class="pi pi-arrow-left" aria-hidden="true"></i>
+    {{ 'resources.editor.back' | transloco }}
+  </a>
+</div>
+<div class="page-header">
+  <h1 class="page-title">{{ 'pages.resources.new' | transloco }}</h1>
+</div>
+
+<form novalidate class="flex flex-col gap-3" data-testid="new-form" (submit)="create($event)">
+  <div class="flex min-w-0 flex-col">
+    <label for="article-new-title" class="text-xs font-semibold">
+      {{ 'resources.editor.titleLabel' | transloco }}
+    </label>
+    <input
+      #titleInput
+      id="article-new-title"
+      type="text"
+      class="field"
+      autocomplete="off"
+      [value]="title()"
+      [attr.aria-invalid]="titleProblem() ? 'true' : null"
+      [attr.aria-describedby]="titleProblem() ? 'article-new-title-error' : null"
+      (input)="onTitle($event)"
+    />
+    @if (titleProblem(); as problem) {
+      <p
+        id="article-new-title-error"
+        role="alert"
+        class="field-error"
+        data-testid="new-title-error"
+      >
+        {{ 'resources.editor.errors.title.' + problem | transloco }}
+      </p>
+    }
+  </div>
+  <div class="flex min-w-0 flex-col">
+    <label for="article-new-category" class="text-xs font-semibold">
+      {{ 'resources.editor.categoryLabel' | transloco }}
+    </label>
+    <select id="article-new-category" class="field" (change)="onCategory($event)">
+      <option value="" [selected]="categoryId() === null">
+        {{ 'resources.editor.noCategory' | transloco }}
+      </option>
+      @for (option of options(); track option.id) {
+        <option [value]="option.id" [selected]="categoryId() === option.id">
+          {{ option.path }}
+        </option>
+      }
+    </select>
+  </div>
+  @if (errorKey(); as key) {
+    <p role="alert" class="flash flash-danger" data-testid="new-error">
+      <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
+      {{ key | transloco }}
+    </p>
+  }
+  <div class="flex gap-2">
+    <button type="submit" class="btn btn-primary" data-testid="new-create" [disabled]="busy()">
+      {{ 'resources.editor.create' | transloco }}
+    </button>
+  </div>
+</form>

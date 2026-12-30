@@ -84,7 +84,18 @@
     "article": {
       "edit": "Modifier",
       "remove": "Supprimer",
-      "missing": "Cet article n'existe plus"
+      "missing": "Cet article n'existe plus",
+      "back": "Retour à la liste",
+      "loading": "Chargement de l'article…",
+      "loadError": "Impossible de lire cet article.",
+      "unavailable": "Indisponible (restauration en attente de redémarrage, ou application lancée hors Homebase).",
+      "retry": "Réessayer",
+      "createdOn": "Créé le {{date}}",
+      "updatedOn": "Modifié le {{date}}",
+      "confirm": "Supprimer définitivement cet article ?",
+      "cancel": "Annuler",
+      "confirmRemove": "Confirmer la suppression",
+      "removeFailed": "La suppression a échoué."
     },
     "editor": {
       "create": "Créer",
@@ -95,7 +106,55 @@
       "saveFailed": "Enregistrement impossible",
       "retry": "Réessayer",
       "leaveWithoutSaving": "Quitter sans enregistrer",
-      "missing": "Cet article n'existe plus"
+      "missing": "Cet article n'existe plus",
+      "missingKeep": "Votre texte reste affiché : copiez-le avant de quitter la page.",
+      "back": "Retour",
+      "backToList": "Retour à la liste",
+      "loading": "Chargement de l'article…",
+      "loadError": "Impossible de lire cet article.",
+      "saving": "Enregistrement…",
+      "saved": "Enregistré",
+      "saveError": "Échec de l'enregistrement",
+      "titleLabel": "Titre de l'article",
+      "categoryLabel": "Catégorie",
+      "noCategory": "Sans catégorie",
+      "tagsLabel": "Tags (Entrée ou virgule pour ajouter)",
+      "removeTag": "Retirer le tag {{name}}",
+      "tabsLabel": "Mode de l'éditeur",
+      "toolbarLabel": "Insérer",
+      "bodyLabel": "Texte de l'article (Markdown)",
+      "linkText": "texte",
+      "counter": "{{count}} / {{max}} caractères",
+      "helpSummary": "Aide Markdown",
+      "help": {
+        "heading": "titre de section",
+        "style": "gras, italique",
+        "list": "liste",
+        "link": "lien externe",
+        "articleLink": "lien vers une autre ressource ; sans texte, il affiche toujours son titre actuel"
+      },
+      "errors": {
+        "createFailed": "La création a échoué.",
+        "articleLimit": "Limite de 1 000 articles atteinte.",
+        "unavailable": "Indisponible (restauration en attente de redémarrage, ou application lancée hors Homebase). Votre texte reste à l'écran.",
+        "storage": "Écriture impossible sur le disque. Votre texte reste à l'écran.",
+        "sizeLimit": "Limite de taille des articles atteinte. Votre texte reste à l'écran.",
+        "saveFailed": "La dernière modification n'est pas enregistrée. Votre texte reste à l'écran.",
+        "title": {
+          "required": "Le titre est obligatoire.",
+          "tooLong": "Le titre dépasse 200 caractères.",
+          "hidden": "Le titre contient des caractères cachés."
+        },
+        "tag": {
+          "tooLong": "Un tag fait au plus 32 caractères.",
+          "hidden": "Ce tag contient des caractères cachés.",
+          "limit": "10 tags au plus par article."
+        },
+        "body": {
+          "tooLong": "Texte trop long (100 000 caractères au plus) : il n'est pas enregistré.",
+          "invalid": "Le texte contient un caractère interdit (caractère nul) : il n'est pas enregistré."
+        }
+      }
     },
     "markdown": {
       "missingImage": "image introuvable",

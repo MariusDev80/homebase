@@ -1,0 +1,339 @@
+<div class="flex flex-col items-start gap-3">
+  <a
+    class="btn btn-invisible btn-compact"
+    data-testid="editor-back"
+    [routerLink]="draft() ? ['/resources', draft()!.id] : ['/resources']"
+  >
+    <i class="pi pi-arrow-left" aria-hidden="true"></i>
+    {{ 'resources.editor.back' | transloco }}
+  </a>
+</div>
+<div class="page-header">
+  <h1 class="page-title">{{ 'pages.resources.edit' | transloco }}</h1>
+  @if (draft(); as d) {
+    <p role="status" class="text-xs text-fg-muted" data-testid="editor-save-state">
+      @switch (d.saveState()) {
+        @case ('saving') {
+          {{ 'resources.editor.saving' | transloco }}
+        }
+        @case ('saved') {
+          {{ 'resources.editor.saved' | transloco }}
+        }
+        @case ('error') {
+          <span class="text-danger">{{ 'resources.editor.saveError' | transloco }}</span>
+        }
+      }
+    </p>
+  }
+</div>
+
+@switch (state()) {
+  @case ('loading') {
+    <p role="status" class="text-fg-muted" data-testid="editor-loading">
+      <i class="pi pi-spin pi-spinner" aria-hidden="true"></i>
+      {{ 'resources.editor.loading' | transloco }}
+    </p>
+  }
+  @case ('absent') {
+    <div class="empty-state" data-testid="editor-absent">
+      <i class="pi pi-book" aria-hidden="true"></i>
+      <p role="alert">{{ 'resources.editor.missing' | transloco }}</p>
+      <a routerLink="/resources" class="btn">{{ 'resources.editor.backToList' | transloco }}</a>
+    </div>
+  }
+  @case ('unavailable') {
+    <p role="alert" class="flash flash-attention" data-testid="editor-unavailable">
+      <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
+      {{ 'resources.editor.errors.unavailable' | transloco }}
+    </p>
+  }
+  @case ('error') {
+    <p role="alert" class="flash flash-danger" data-testid="editor-load-error">
+      <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
+      {{ 'resources.editor.loadError' | transloco }}
+      <button type="button" class="btn btn-compact" data-testid="editor-reload" (click)="load()">
+        {{ 'resources.editor.retry' | transloco }}
+      </button>
+    </p>
+  }
+  @default {
+    @if (draft(); as d) {
+      <div class="flex flex-col gap-3" (focusout)="saveOnBlur()">
+        @if (blockedUrl() !== null) {
+          <div role="alert" class="flash flash-danger flex-wrap" data-testid="editor-blocked">
+            <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
+            <p class="min-w-0 flex-1">{{ 'resources.editor.saveFailed' | transloco }}</p>
+            <button
+              #retryButton
+              type="button"
+              class="btn btn-compact"
+              data-testid="editor-blocked-retry"
+              [disabled]="leaving()"
+              (click)="retryLeave()"
+            >
+              {{ 'resources.editor.retry' | transloco }}
+            </button>
+            <button
+              type="button"
+              class="btn btn-compact btn-danger"
+              data-testid="editor-blocked-leave"
+              [disabled]="leaving()"
+              (click)="leaveWithoutSaving()"
+            >
+              {{ 'resources.editor.leaveWithoutSaving' | transloco }}
+            </button>
+          </div>
+        }
+        @if (d.missing()) {
+          <p role="alert" class="flash flash-danger" data-testid="editor-missing">
+            <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
+            {{ 'resources.editor.missing' | transloco }}.
+            {{ 'resources.editor.missingKeep' | transloco }}
+          </p>
+        } @else if (d.saveError(); as kind) {
+          <p role="alert" class="flash flash-attention" data-testid="editor-save-error">
+            <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
+            {{
+              'resources.editor.errors.' +
+                (kind === 'unavailable' || kind === 'storage'
+                  ? kind
+                  : kind === 'forbidden'
+                    ? 'sizeLimit'
+                    : 'saveFailed') | transloco
+            }}
+          </p>
+        }
+
+        <div class="flex min-w-0 flex-col">
+          <label for="article-title" class="text-xs font-semibold">
+            {{ 'resources.editor.titleLabel' | transloco }}
+          </label>
+          <input
+            id="article-title"
+            type="text"
+            class="field"
+            autocomplete="off"
+            [value]="d.title()"
+            [readOnly]="d.missing()"
+            [attr.aria-invalid]="d.titleProblem() ? 'true' : null"
+            [attr.aria-describedby]="d.titleProblem() ? 'article-title-error' : null"
+            (input)="onTitle($event)"
+          />
+          @if (d.titleProblem(); as problem) {
+            <p id="article-title-error" role="alert" class="field-error" data-testid="title-error">
+              {{ 'resources.editor.errors.title.' + problem | transloco }}
+            </p>
+          }
+        </div>
+
+        <div class="flex min-w-0 flex-col">
+          <label for="article-category" class="text-xs font-semibold">
+            {{ 'resources.editor.categoryLabel' | transloco }}
+          </label>
+          <select
+            id="article-category"
+            class="field"
+            [disabled]="d.missing()"
+            (change)="onCategory($event)"
+          >
+            <option value="" [selected]="d.categoryId() === null">
+              {{ 'resources.editor.noCategory' | transloco }}
+            </option>
+            @for (option of options(); track option.id) {
+              <option [value]="option.id" [selected]="d.categoryId() === option.id">
+                {{ option.path }}
+              </option>
+            }
+          </select>
+        </div>
+
+        <div class="flex min-w-0 flex-col gap-1">
+          <label for="article-tags" class="text-xs font-semibold">
+            {{ 'resources.editor.tagsLabel' | transloco }}
+          </label>
+          @if (d.tags().length > 0) {
+            <ul class="flex flex-wrap gap-1">
+              @for (tag of d.tags(); track tag) {
+                <li
+                  class="flex items-center gap-1 rounded-pill border border-default px-2 text-xs"
+                  data-testid="editor-tag"
+                >
+                  <bdi>{{ tag }}</bdi>
+                  <button
+                    type="button"
+                    class="btn btn-invisible btn-icon btn-compact"
+                    data-testid="editor-tag-remove"
+                    [disabled]="d.missing()"
+                    [attr.aria-label]="'resources.editor.removeTag' | transloco: { name: tag }"
+                    (click)="d.removeTag(tag)"
+                  >
+                    <i class="pi pi-times" aria-hidden="true"></i>
+                  </button>
+                </li>
+              }
+            </ul>
+          }
+          <input
+            id="article-tags"
+            type="text"
+            class="field"
+            autocomplete="off"
+            list="article-tag-suggestions"
+            [value]="d.tagInput()"
+            [readOnly]="d.missing()"
+            [attr.aria-invalid]="d.tagProblem() ? 'true' : null"
+            [attr.aria-describedby]="d.tagProblem() ? 'article-tags-error' : null"
+            (input)="onTagInput($event)"
+            (keydown.enter)="onTagEnter($event)"
+            (blur)="onTagBlur($event)"
+          />
+          <datalist id="article-tag-suggestions">
+            @for (tag of tagSuggestions(); track tag) {
+              <option [value]="tag"></option>
+            }
+          </datalist>
+          @if (d.tagProblem(); as problem) {
+            <p id="article-tags-error" role="alert" class="field-error" data-testid="tags-error">
+              {{ 'resources.editor.errors.tag.' + problem | transloco }}
+            </p>
+          }
+        </div>
+
+        <div
+          role="tablist"
+          class="flex gap-1"
+          [attr.aria-label]="'resources.editor.tabsLabel' | transloco"
+        >
+          <button
+            #writeTab
+            type="button"
+            role="tab"
+            id="article-tab-write"
+            aria-controls="article-panel-write"
+            class="btn btn-compact"
+            data-testid="tab-write"
+            [class.font-semibold]="tab() === 'write'"
+            [class.bg-accent-subtle]="tab() === 'write'"
+            [attr.aria-selected]="tab() === 'write'"
+            [attr.tabindex]="tab() === 'write' ? 0 : -1"
+            (click)="tab.set('write')"
+            (keydown)="onTabKey($event)"
+          >
+            {{ 'resources.editor.write' | transloco }}
+          </button>
+          <button
+            #previewTab
+            type="button"
+            role="tab"
+            id="article-tab-preview"
+            aria-controls="article-panel-preview"
+            class="btn btn-compact"
+            data-testid="tab-preview"
+            [class.bg-accent-subtle]="tab() === 'preview'"
+            [attr.aria-selected]="tab() === 'preview'"
+            [attr.tabindex]="tab() === 'preview' ? 0 : -1"
+            (click)="tab.set('preview')"
+            (keydown)="onTabKey($event)"
+          >
+            {{ 'resources.editor.preview' | transloco }}
+          </button>
+        </div>
+
+        <!-- Kept in the page while previewing: the cursor and the undo history stay. -->
+        <div
+          role="tabpanel"
+          id="article-panel-write"
+          aria-labelledby="article-tab-write"
+          [hidden]="tab() !== 'write'"
+        >
+          <div class="flex flex-col gap-1">
+            <div
+              role="group"
+              class="flex flex-wrap gap-2"
+              [attr.aria-label]="'resources.editor.toolbarLabel' | transloco"
+            >
+              <button
+                type="button"
+                class="btn btn-compact"
+                data-testid="insert-heading"
+                [disabled]="d.missing()"
+                (click)="insertHeading()"
+              >
+                {{ 'resources.editor.heading' | transloco }}
+              </button>
+              <button
+                type="button"
+                class="btn btn-compact"
+                data-testid="insert-link"
+                [disabled]="d.missing()"
+                (click)="insertExternalLink()"
+              >
+                {{ 'resources.editor.externalLink' | transloco }}
+              </button>
+            </div>
+            <label for="article-body" class="sr-only">
+              {{ 'resources.editor.bodyLabel' | transloco }}
+            </label>
+            <textarea
+              #bodyArea
+              id="article-body"
+              class="field hb-editor-body"
+              [value]="d.body()"
+              [readOnly]="d.missing()"
+              [attr.aria-invalid]="d.bodyProblem() ? 'true' : null"
+              [attr.aria-describedby]="d.bodyProblem() ? 'article-body-error' : null"
+              (input)="onBody($event)"
+            ></textarea>
+            @if (d.body().length > counterFrom) {
+              <p class="text-xs tabular-nums text-fg-muted" data-testid="body-counter">
+                {{
+                  'resources.editor.counter' | transloco: { count: d.body().length, max: bodyMax }
+                }}
+              </p>
+            }
+            @if (d.bodyProblem(); as problem) {
+              <p id="article-body-error" role="alert" class="field-error" data-testid="body-error">
+                {{ 'resources.editor.errors.body.' + problem | transloco }}
+              </p>
+            }
+            <details class="text-xs text-fg-muted">
+              <summary>{{ 'resources.editor.helpSummary' | transloco }}</summary>
+              <ul>
+                <li><code># Titre</code> : {{ 'resources.editor.help.heading' | transloco }}</li>
+                <li>
+                  <code>**gras** *italique*</code> : {{ 'resources.editor.help.style' | transloco }}
+                </li>
+                <li><code>- élément</code> : {{ 'resources.editor.help.list' | transloco }}</li>
+                <li>
+                  <code>[texte](https://…)</code> : {{ 'resources.editor.help.link' | transloco }}
+                </li>
+                <li>
+                  <code>[](resources/…)</code> :
+                  {{ 'resources.editor.help.articleLink' | transloco }}
+                </li>
+              </ul>
+            </details>
+          </div>
+        </div>
+        <div
+          role="tabpanel"
+          id="article-panel-preview"
+          aria-labelledby="article-tab-preview"
+          [hidden]="tab() !== 'preview'"
+        >
+          @if (tab() === 'preview') {
+            <div class="box">
+              <div class="box-body">
+                <app-markdown-view
+                  [source]="d.body()"
+                  [images]="images()"
+                  (articleActivated)="openArticle($event)"
+                />
+              </div>
+            </div>
+          }
+        </div>
+      </div>
+    }
+  }
+}
