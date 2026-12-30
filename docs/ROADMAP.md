@@ -151,7 +151,9 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
 - [x] (S) R11 : avertissement avant un lien externe, section Réglages
 - [x] (S) R12 : sélecteur d'article pour les liens internes
 - [x] (O) Revue : XSS (Markdown, images, liens), poids de la sauvegarde (2026-12-30) : OK avec réserves, aucun point bloquant ; défaut du champ des tags et points mineurs corrigés. 500 Mio d'images : archive de 525 Mo en 6,6 s, écritures non bloquées ; 22 archives au plafond ≈ 11,5 Go. Taille au démarrage : +1,3 kB pour la phase. Reste : quitter depuis la zone de notification ne prévient pas d'un tag ou d'une image en cours (comportement antérieur à la phase)
-- [ ] (Marius) Vérifications manuelles M-RE-1 à M-RE-13
+- [x] (Marius) Vérifications manuelles M-RE-1 à M-RE-13 (2026-12-30) : aucun défaut. Deux ajouts demandés :
+- [ ] (S) Bouton « Sous-titre » (`##`) dans l'éditeur
+- [ ] (S) Retour à l'article d'origine après un lien interne
 
 ## Phase 5 : Documentation utilisateur
 *Ajoutée le 2026-12-29 à la demande de Marius.*
