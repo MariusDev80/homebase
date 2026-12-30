@@ -822,8 +822,6 @@
       "newTimer": "Nouveau minuteur",
       "customDuration": "Durée personnalisée",
       "timerName": "Nom du minuteur (facultatif)",
-      "historyTimers": "Historique des minuteurs",
-      "historyStopwatches": "Historique des chronos",
       "stopwatchRunning": "Chronos en cours",
       "stopwatchEmpty": "Aucun chrono en cours.",
       "stopwatchName": "Nom du chrono (facultatif)",
