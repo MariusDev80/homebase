@@ -534,7 +534,7 @@ Titre (obligatoire) et catégorie (pré-remplie par le filtre courant). « Crée
 - Boutons d'insertion : Titre, « Lien externe » (`[texte](https://)` autour de la sélection), « Lien vers une ressource » (R12), Image (R8). Une méthode unique `insertAtSelection(text: string): void` remplace la sélection, replace le curseur et déclenche l'enregistrement ; R12 l'appelle. Une image (R8) s'insère à la fin de la sélection, sans la remplacer ni reprendre le focus : l'ajout est asynchrone, et le texte sélectionné entre-temps ne doit pas être écrasé. Aide Markdown repliée. Compteur visible au-delà de 90 000 caractères ; au-delà de 100 000, pas d'enregistrement et erreur sur le champ.
 - **Enregistrement automatique** sur le modèle de `notes.component.ts` : 1 000 ms, boucle unique, `PendingWrites.register`, vidage à la perte du focus, à la destruction et quand le document passe en `hidden`. État annoncé (`role="status"`) : enregistrement, enregistré, échec.
 - Titre vide : erreur sur le champ ; les autres champs s'enregistrent avec le dernier titre valide.
-- `articleSavedGuard` : vide la file. S'il reste une modification non enregistrée, il refuse et montre « Enregistrement impossible » avec « Réessayer » et « Quitter sans enregistrer ». Un lien interne cliqué dans l'aperçu passe par cette garde, comme toute navigation.
+- `articleSavedGuard` : attend la fin des ajouts d'images en cours (l'échec de l'un d'eux refuse cette sortie une fois), puis vide la file. S'il reste une modification non enregistrée, il refuse et montre « Enregistrement impossible » avec « Réessayer » et « Quitter sans enregistrer ». Un lien interne cliqué dans l'aperçu passe par cette garde, comme toute navigation.
 - `not_found` en cours d'édition : « Cet article n'existe plus », texte gardé à l'écran pour être copié.
 
 ### 5.6 Images (lot R8, `features/resources/images/`)
@@ -594,7 +594,7 @@ La liste est lue au premier besoin, puis tenue à jour en mémoire **après** ch
 ### 5.8 Lien vers une ressource (lot R12)
 `features/resources/links/article-picker-dialog.component.ts` : `p-dialog` à la demande. Entrée `excludeId` ; sortie `closed` : `{ id, title } | null`. Champ de recherche par titre (`foldTerm`, sous-chaîne), focus initial dessus ; résultats en boutons avec titre et chemin de catégorie, tri français, 50 au plus puis « Affinez votre recherche ». L'article en cours d'édition est exclu. Échap ferme et rend le focus au corps, sélection intacte.
 
-Insertion : `[<texte>](resources/<uuid>)`. Texte = la sélection si elle tient sur une ligne, telle quelle ; sinon le titre passé par `escapeMarkdownText`. L'aide Markdown dit qu'un lien sans texte, `[](resources/…)`, affiche toujours le titre actuel.
+Insertion : `[<texte>](resources/<uuid>)`. Texte = la sélection si elle tient sur une ligne, telle quelle ; sinon le titre passé par `escapeMarkdownText`. Une sélection sur plusieurs lignes n'est pas remplacée : le lien se place après elle. L'aide Markdown dit qu'un lien sans texte, `[](resources/…)`, affiche toujours le titre actuel.
 
 ---
 

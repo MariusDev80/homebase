@@ -136,12 +136,12 @@ describe('article editor', () => {
     expect(results().map((r) => r.querySelector('bdi')?.textContent)).toEqual([TRICKY, 'Bravo']);
   });
 
-  it('uses the selection as the text, escaped', async () => {
+  it('uses the selection as the text, with its formatting', async () => {
     await edit();
     write('voir x*y ici', 5, 8);
     await open();
     await pick('Bravo');
-    expect(area().value).toBe(`voir [x\\*y](resources/${B}) ici`);
+    expect(area().value).toBe(`voir [x*y](resources/${B}) ici`);
     expect(document.activeElement).toBe(area());
     expect(find('article-picker-search')).toBeNull();
   });
@@ -155,12 +155,12 @@ describe('article editor', () => {
     expect(selection()).toEqual([area().value.length, area().value.length]);
   });
 
-  it('replaces a selection of two lines by the title', async () => {
+  it('keeps a selection of two lines, with the link after it', async () => {
     await edit();
-    write('un\ndeux', 0, 7);
+    write('un\ndeux fin', 0, 7);
     await open();
     await pick('Bravo');
-    expect(area().value).toBe(`[Bravo](resources/${B})`);
+    expect(area().value).toBe(`un\ndeux[Bravo](resources/${B}) fin`);
   });
 
   it('keeps a title full of Markdown intact once rendered', async () => {

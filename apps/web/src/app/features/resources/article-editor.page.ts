@@ -242,8 +242,13 @@ export class ArticleEditorPage implements LeavableEditor {
     area.setSelectionRange(session.start, session.end);
     if (pick === null) return;
     const selected = area.value.slice(session.start, session.end);
-    const text = selected === '' || /[\r\n]/.test(selected) ? pick.title : selected;
-    this.insertAtSelection(`[${escapeMarkdownText(text)}](resources/${pick.id})`);
+    let text = selected;
+    if (selected === '' || /[\r\n]/.test(selected)) {
+      text = escapeMarkdownText(pick.title);
+      // Several lines cannot be the text of a link: kept, with the link after them.
+      area.setSelectionRange(session.end, session.end);
+    }
+    this.insertAtSelection(`[${text}](resources/${pick.id})`);
   }
 
   protected onTitle(event: Event): void {
