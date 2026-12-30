@@ -445,9 +445,10 @@ const SANITIZE_CONFIG: Config & { RETURN_DOM_FRAGMENT: true } = {
    Tout lien retenu reçoit `role="link"` et `tabindex="0"`. Pour chaque `img` : identifiant d'une image de l'article → `width`, `height` ; sinon `span` portant `missingImage(alt)`.
 
 ### 4.2 `MarkdownViewComponent`
-Entrées `source`, `images`. Sorties `articleActivated: string` (identifiant) et `rendered: RenderedMarkdown` (après chaque insertion). Hôte `.hb-markdown` ; insertion par `replaceChildren(fragment)`. Styles dans le composant avec `ViewEncapsulation.None`, tous préfixés `.hb-markdown`, tokens de `DESIGN.md` seulement ; rien dans la feuille globale.
+Entrées `source`, `images`. Sorties `articleActivated: string` (identifiant) et `rendered: RenderedMarkdown` (après chaque insertion). Le Markdown a son propre élément enfant `.hb-markdown`, pour que son remplacement n'efface ni la fenêtre d'avertissement ni le bandeau d'erreur ; insertion par `replaceChildren(fragment)`. Styles dans le composant avec `ViewEncapsulation.None`, tous préfixés `.hb-markdown`, tokens de `DESIGN.md` seulement ; rien dans la feuille globale.
 - `articleTitles` est lu sans dépendance réactive au moment du rendu, avec un seul nouveau rendu quand la liste devient disponible : un enregistrement automatique ne doit pas reconstruire la vue.
-- Clic gauche et `Entrée` (hors répétition de touche) délégués sur l'hôte. Clic du milieu : rien.
+- Clic gauche et `Entrée` (hors répétition de touche) délégués sur cet élément. Clic du milieu : rien. Second clic d'un double clic sur un lien externe : ignoré.
+- Tout nouveau rendu abandonne la lecture du verdict en cours et retire la fenêtre d'avertissement, sans rien ouvrir ni mémoriser.
 - Lien interne → `articleActivated`. Lien externe → §5.7, **au lot R11**. Avant ce lot, un clic externe ne fait **rien** : aucune ouverture sans avertissement, même en cours de phase.
 
 ### 4.3 Vecteurs XSS et liens trompeurs
@@ -530,7 +531,7 @@ Titre (obligatoire) et catégorie (pré-remplie par le filtre courant). « Crée
 
 ### 5.5 `ArticleEditorPage`
 - Champs titre, catégorie, tags (pastilles + `<datalist>`), corps (`<textarea>`), onglets « Écrire » / « Aperçu » (rôles `tablist`, flèches). L'aperçu est calculé à l'ouverture de l'onglet seulement.
-- Boutons d'insertion : Titre, « Lien externe » (`[texte](https://)` autour de la sélection), « Lien vers une ressource » (R12), Image (R8). Une méthode unique `insertAtSelection(text: string): void` remplace la sélection, replace le curseur et déclenche l'enregistrement ; R8 et R12 l'appellent sans la modifier. Aide Markdown repliée. Compteur visible au-delà de 90 000 caractères ; au-delà de 100 000, pas d'enregistrement et erreur sur le champ.
+- Boutons d'insertion : Titre, « Lien externe » (`[texte](https://)` autour de la sélection), « Lien vers une ressource » (R12), Image (R8). Une méthode unique `insertAtSelection(text: string): void` remplace la sélection, replace le curseur et déclenche l'enregistrement ; R12 l'appelle. Une image (R8) s'insère à la fin de la sélection, sans la remplacer ni reprendre le focus : l'ajout est asynchrone, et le texte sélectionné entre-temps ne doit pas être écrasé. Aide Markdown repliée. Compteur visible au-delà de 90 000 caractères ; au-delà de 100 000, pas d'enregistrement et erreur sur le champ.
 - **Enregistrement automatique** sur le modèle de `notes.component.ts` : 1 000 ms, boucle unique, `PendingWrites.register`, vidage à la perte du focus, à la destruction et quand le document passe en `hidden`. État annoncé (`role="status"`) : enregistrement, enregistré, échec.
 - Titre vide : erreur sur le champ ; les autres champs s'enregistrent avec le dernier titre valide.
 - `articleSavedGuard` : vide la file. S'il reste une modification non enregistrée, il refuse et montre « Enregistrement impossible » avec « Réessayer » et « Quitter sans enregistrer ». Un lien interne cliqué dans l'aperçu passe par cette garde, comme toute navigation.
