@@ -6,6 +6,7 @@ use super::create::create_backup;
 use super::list::{list_backups, newest_full_backup, BackupInfo};
 use super::names::{BackupKind, BackupName};
 use super::{BackupState, DAILY_CHECK_PERIOD, DAILY_FIRST_CHECK, DAILY_INTERVAL};
+use crate::data::resources::sweep;
 use jiff::Timestamp;
 use std::sync::{Condvar, Mutex};
 use std::thread::JoinHandle;
@@ -76,8 +77,9 @@ pub struct DailyThread {
     handle: Mutex<Option<JoinHandle<()>>>,
 }
 
-/// One turn: skips when the lock is taken, otherwise creates a `daily` archive when due and
-/// records the outcome in `last_auto_error` (cleared on success and when nothing is due).
+/// One turn: skips when the lock is taken, otherwise creates a `daily` archive when due,
+/// records the outcome in `last_auto_error` (cleared on success and when nothing is due), then
+/// sweeps the article images, whatever that outcome, still under the lock.
 pub fn tick(state: &BackupState) {
     // `busy` or `restart_pending`: skip this turn.
     let Ok(_guard) = state.try_acquire() else {
@@ -100,6 +102,8 @@ pub fn tick(state: &BackupState) {
     if let Ok(mut slot) = state.last_auto_error.lock() {
         *slot = error;
     }
+    // After the backup, so that the archive of the day still holds what is about to be erased.
+    sweep::sweep(&state.root, state.clock.as_ref());
 }
 
 /// Runs until the stop signal. Delays are parameters so that tests can use short ones.
