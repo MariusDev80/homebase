@@ -8,9 +8,10 @@
 - **P-D1** Une ressource s'épingle **dans la vue affichée** : « Tous », « Sans catégorie » ou une catégorie. Les épingles des vues sont indépendantes : épinglée dans une catégorie, elle ne l'est pas dans « Tous ».
 - **P-D2** Les ressources épinglées sont en tête de la liste, la dernière épinglée en premier ; les autres gardent leur ordre. Les filtres (tag, recherche) s'appliquent aussi aux épinglées.
 - **P-D3** Épingler ne change ni le contenu ni la date de modification.
-- **P-D4** 20 épingles au plus par vue.
+- **P-D4** 20 épingles au plus par vue. Seules comptent les épingles des ressources que la vue contient.
 - **P-D5** Si la ressource change de catégorie, elle garde ses épingles dans « Tous » et dans les catégories qui la contiennent encore ; les autres sont supprimées.
 - **P-D6** Supprimer une ressource ou une catégorie supprime ses épingles.
+- **P-D7** Déplacer une catégorie ne supprime aucune épingle : celles d'une vue qui ne contient plus la ressource sont ignorées, et reprennent effet si la catégorie revient.
 
 ## 2. Contrat
 
