@@ -149,7 +149,7 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
 - [x] (S) R9 : recherche plein texte (MiniSearch) dans la barre globale
 - [x] (S) R10 : choix de liens mémorisés (Rust)
 - [x] (S) R11 : avertissement avant un lien externe, section Réglages
-- [ ] (S) R12 : sélecteur d'article pour les liens internes
+- [x] (S) R12 : sélecteur d'article pour les liens internes
 - [ ] (O) Revue : XSS (Markdown, images, liens), poids de la sauvegarde
 - [ ] (Marius) Vérifications manuelles M-RE-1 à M-RE-13
 
