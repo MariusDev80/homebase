@@ -18,9 +18,14 @@ import { ResourceStore } from '../../core/resources/resource.store';
 import { PendingWrites } from '../../core/widgets';
 import { DataError } from '../../data';
 import { RESOURCE_LIMITS, type ResourceImage } from '../../data/resources';
+import { RESOURCE_REPOSITORY } from '../../data/resources.tokens';
 import { ArticleDraft, BODY_COUNTER_FROM } from './article-draft';
 import type { LeavableEditor } from './article-saved.guard';
 import { categoryOptions } from './category-options';
+import { ArticleImages } from './images/article-images';
+import { CanvasImageNormalizer } from './images/canvas-image-normalizer';
+import { ImageNormalizer } from './images/image-normalizer';
+import { ImageUploads } from './images/image-uploads';
 import { MarkdownViewComponent } from './markdown/markdown-view.component';
 
 type State = 'loading' | 'ready' | 'absent' | 'error' | 'unavailable';
@@ -29,7 +34,8 @@ type Tab = 'write' | 'preview';
 /** Editor of an article, saved as it is typed (spec resources 5.5). */
 @Component({
   selector: 'app-article-editor-page',
-  imports: [RouterLink, TranslocoPipe, MarkdownViewComponent],
+  imports: [RouterLink, TranslocoPipe, MarkdownViewComponent, ArticleImages],
+  providers: [{ provide: ImageNormalizer, useExisting: CanvasImageNormalizer }],
   templateUrl: './article-editor.page.html',
   styleUrl: './article-editor.page.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -41,6 +47,8 @@ type Tab = 'write' | 'preview';
 })
 export class ArticleEditorPage implements LeavableEditor {
   private readonly store = inject(ResourceStore);
+  private readonly repository = inject(RESOURCE_REPOSITORY);
+  private readonly normalizer = inject(ImageNormalizer);
   private readonly router = inject(Router);
   private readonly transloco = inject(TranslocoService);
   private readonly pendingWrites = inject(PendingWrites);
@@ -57,6 +65,8 @@ export class ArticleEditorPage implements LeavableEditor {
   protected readonly draft = signal<ArticleDraft | null>(null);
   /** Same array until the images change, so that the preview is not rebuilt for nothing. */
   protected readonly images = signal<readonly ResourceImage[]>([]);
+  /** One per draft, so that nothing of an article shows on another. */
+  protected readonly uploads = signal<ImageUploads | null>(null);
   protected readonly tab = signal<Tab>('write');
   /** Address of a departure that was refused; null: nothing to show. */
   protected readonly blockedUrl = signal<string | null>(null);
@@ -105,6 +115,7 @@ export class ArticleEditorPage implements LeavableEditor {
     this.id = id;
     this.draft()?.dispose();
     this.draft.set(null);
+    this.uploads.set(null);
     this.state.set('loading');
     this.tab.set('write');
     this.blockedUrl.set(null);
@@ -117,14 +128,14 @@ export class ArticleEditorPage implements LeavableEditor {
         return;
       }
       this.images.set(article.images);
-      this.draft.set(
-        new ArticleDraft(
-          id,
-          article,
-          (articleId, input) => this.store.updateArticle(articleId, input),
-          this.pendingWrites,
-        ),
+      const draft = new ArticleDraft(
+        id,
+        article,
+        (articleId, input) => this.store.updateArticle(articleId, input),
+        this.pendingWrites,
       );
+      this.draft.set(draft);
+      this.uploads.set(this.uploadsOf(draft));
       this.state.set('ready');
       this.afterRender(() => this.textarea()?.nativeElement.focus({ preventScroll: true }));
     } catch (error) {
@@ -141,12 +152,31 @@ export class ArticleEditorPage implements LeavableEditor {
    * inserting must check that the same article is still edited.
    */
   insertAtSelection(text: string): void {
-    const draft = this.draft();
-    const area = this.textarea()?.nativeElement;
-    if (!draft || !area || draft.missing()) return;
-    area.setRangeText(text, area.selectionStart, area.selectionEnd, 'end');
-    draft.setBody(area.value);
-    area.focus();
+    if (this.replaceSelection(text)) this.textarea()?.nativeElement.focus();
+  }
+
+  /** The files chosen with the "Image" button. */
+  protected onImageFiles(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const files = Array.from(input.files ?? []);
+    // So that choosing the same file again is a change.
+    input.value = '';
+    // Back to the text now: nothing takes the focus later, when an image arrives.
+    if (files.length > 0) this.textarea()?.nativeElement.focus();
+    this.uploads()?.add(files, false);
+  }
+
+  /** A paste with text (Word and Excel give both) stays an ordinary paste. */
+  protected onBodyPaste(event: ClipboardEvent): void {
+    const data = event.clipboardData;
+    if (!data || this.draft()?.missing() || Array.from(data.types).includes('text/plain')) return;
+    const files = Array.from(data.items)
+      .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
+      .map((item) => item.getAsFile())
+      .filter((file) => file !== null);
+    if (files.length === 0) return;
+    event.preventDefault();
+    this.uploads()?.add(files, true);
   }
 
   protected insertHeading(): void {
@@ -272,6 +302,33 @@ export class ArticleEditorPage implements LeavableEditor {
         if (!left) this.blockedUrl.set(url);
       }
     }
+  }
+
+  private replaceSelection(text: string): boolean {
+    const draft = this.draft();
+    const area = this.textarea()?.nativeElement;
+    if (!draft || !area || draft.missing()) return false;
+    area.setRangeText(text, area.selectionStart, area.selectionEnd, 'end');
+    draft.setBody(area.value);
+    return true;
+  }
+
+  private uploadsOf(draft: ArticleDraft): ImageUploads {
+    return new ImageUploads({
+      normalize: (file) => this.normalizer.normalize(file),
+      upload: (bytes) => this.repository.addImage(draft.id, bytes),
+      isCurrent: () => !this.destroyed && this.draft() === draft && !draft.missing(),
+      insert: (image, alt) => this.insertImage(image, alt),
+    });
+  }
+
+  private insertImage(image: ResourceImage, alt: string): void {
+    // First, so that the preview knows the image when the text cites it.
+    this.images.update((images) => [...images, image]);
+    const area = this.textarea()?.nativeElement;
+    // At the cursor: what was selected while the image was being added is not overwritten.
+    area?.setSelectionRange(area.selectionEnd, area.selectionEnd);
+    this.replaceSelection(`![${alt}](${image.path})`);
   }
 
   private afterRender(action: () => void): void {

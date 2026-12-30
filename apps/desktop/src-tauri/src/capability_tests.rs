@@ -252,7 +252,7 @@ fn csp_is_exact() {
             .expect("csp string"),
         concat!(
             "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; ",
-            "img-src 'self' data:; font-src 'self' data:; ",
+            "img-src 'self' data: blob:; font-src 'self' data:; ",
             "connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; ",
             "base-uri 'self'; frame-ancestors 'none'; form-action 'none'"
         )

@@ -120,8 +120,11 @@
       <div class="box mt-4">
         <div class="box-body">
           <app-markdown-view
+            appArticleImages
+            #articleImages="articleImages"
             [source]="current.body"
             [images]="current.images"
+            (rendered)="articleImages.show($event)"
             (articleActivated)="openArticle($event)"
           />
         </div>

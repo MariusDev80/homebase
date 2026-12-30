@@ -162,7 +162,19 @@
     },
     "images": {
       "insert": "Image",
-      "unreadable": "Image illisible"
+      "unreadable": "Image illisible",
+      "adding": "Ajout d'image en cours… ({{count}} restante(s))",
+      "pasted": "Image collée",
+      "errors": {
+        "unsupported": "format non accepté (PNG, JPEG, WebP, GIF ou AVIF).",
+        "unreadable": "image illisible.",
+        "too_large": "image trop lourde ou trop grande.",
+        "limit": "limite d'images atteinte.",
+        "storage": "écriture impossible sur le disque (disque plein ou accès refusé).",
+        "unavailable": "ajout indisponible (restauration en attente de redémarrage, ou application lancée hors Homebase).",
+        "missing": "cet article n'existe plus.",
+        "failed": "l'ajout a échoué."
+      }
     },
     "links": {
       "header": "Ouvrir un lien externe ?",

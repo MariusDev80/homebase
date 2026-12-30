@@ -199,6 +199,31 @@
           }
         </div>
 
+        <!-- Outside the panels: still announced and visible from the preview. -->
+        @if (uploads(); as u) {
+          <p role="status" class="text-xs text-fg-muted" data-testid="image-adding">
+            @if (u.pending() > 0) {
+              <i class="pi pi-spin pi-spinner" aria-hidden="true"></i>
+              {{ 'resources.images.adding' | transloco: { count: u.pending() } }}
+            }
+          </p>
+          @if (u.failures().length > 0) {
+            <div role="alert" class="flash flash-danger" data-testid="image-errors">
+              <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
+              <ul class="min-w-0 flex-1">
+                @for (failure of u.failures(); track $index) {
+                  <li class="break-words">
+                    <bdi class="font-semibold">{{
+                      failure.name ?? ('resources.images.pasted' | transloco)
+                    }}</bdi>
+                    : {{ 'resources.images.errors.' + failure.reason | transloco }}
+                  </li>
+                }
+              </ul>
+            </div>
+          }
+        }
+
         <div
           role="tablist"
           class="flex gap-1"
@@ -270,6 +295,24 @@
               >
                 {{ 'resources.editor.externalLink' | transloco }}
               </button>
+              <button
+                type="button"
+                class="btn btn-compact"
+                data-testid="insert-image"
+                [disabled]="d.missing()"
+                (click)="imageInput.click()"
+              >
+                {{ 'resources.images.insert' | transloco }}
+              </button>
+              <input
+                #imageInput
+                type="file"
+                multiple
+                hidden
+                accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
+                data-testid="image-input"
+                (change)="onImageFiles($event)"
+              />
             </div>
             <label for="article-body" class="sr-only">
               {{ 'resources.editor.bodyLabel' | transloco }}
@@ -283,6 +326,7 @@
               [attr.aria-invalid]="d.bodyProblem() ? 'true' : null"
               [attr.aria-describedby]="d.bodyProblem() ? 'article-body-error' : null"
               (input)="onBody($event)"
+              (paste)="onBodyPaste($event)"
             ></textarea>
             @if (d.body().length > counterFrom) {
               <p class="text-xs tabular-nums text-fg-muted" data-testid="body-counter">
@@ -325,8 +369,11 @@
             <div class="box">
               <div class="box-body">
                 <app-markdown-view
+                  appArticleImages
+                  #articleImages="articleImages"
                   [source]="d.body()"
                   [images]="images()"
+                  (rendered)="articleImages.show($event)"
                   (articleActivated)="openArticle($event)"
                 />
               </div>

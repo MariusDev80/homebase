@@ -18,6 +18,7 @@ import { ResourceStore } from '../../core/resources/resource.store';
 import { TimeDisplay } from '../../core/time/time-display';
 import { DataError } from '../../data';
 import type { ResourceArticle } from '../../data/resources';
+import { ArticleImages } from './images/article-images';
 import { MarkdownViewComponent } from './markdown/markdown-view.component';
 
 type State = 'loading' | 'ready' | 'absent' | 'error' | 'unavailable';
@@ -28,7 +29,7 @@ type State = 'loading' | 'ready' | 'absent' | 'error' | 'unavailable';
  */
 @Component({
   selector: 'app-article-page',
-  imports: [RouterLink, TranslocoPipe, MarkdownViewComponent],
+  imports: [RouterLink, TranslocoPipe, MarkdownViewComponent, ArticleImages],
   templateUrl: './article.page.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
