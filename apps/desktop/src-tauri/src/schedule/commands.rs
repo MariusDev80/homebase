@@ -10,7 +10,7 @@ use super::reminder::{next_fire, status_of, ReminderRow, ReminderStatus};
 use super::session::{check_duration, SessionKind, SessionRow};
 use super::store::{self, HistoryCursor, SeenTarget, SessionClose, UnseenDelivery};
 use super::text::{check_id, check_label, check_title};
-use super::tick::{cache_of, ring, settle_due, show_notices, Cache, TickReport};
+use super::tick::{cache_of, settle_due, show_notices, Cache, TickReport};
 use super::{
     SchedulerCtx, SchedulerState, CATCHUP_WINDOW, LABEL_MAX_CHARS, LIST_MAX_LIMIT, MAX_REMINDERS,
     MAX_RUNNING_SESSIONS, TITLE_MAX_CHARS,
@@ -208,19 +208,18 @@ pub(super) async fn settle(
     let mut report = TickReport::default();
     let result = settle_due(conn, now, &mut report, notices).await;
     // Even after a failure half-way: the notices only hold what was written.
-    ring(ctx, notices);
+    ctx.ring.add(report.ringing.clone(), ctx.clock.as_ref());
     result?;
     Ok(report.sessions_completed + report.reminders_processed + report.invalid > 0)
 }
 
-/// Stops the ring once nothing is left to acknowledge. Under the gate, after a write that can
-/// only reduce what is left. A failure here does not fail the command, which has committed; the
-/// tray can still mute.
-async fn stop_if_quiet(ctx: &SchedulerCtx, conn: &mut SqliteConnection) {
-    match store::pending_acknowledgements(conn).await {
-        Ok(0) => ctx.ringer.stop(),
-        Ok(_) => {}
-        Err(e) => eprintln!("schedule: counting what still rings failed ({e:?})"),
+/// Stops the ring once none of the items that started it waits any more. Under the gate, after a
+/// write that may have handled some. A failure here does not fail the command, which has
+/// committed; the ring still ends with its time limit, and the tray can mute it.
+async fn forget_handled(ctx: &SchedulerCtx, conn: &mut SqliteConnection) {
+    match store::handled_items(conn, ctx.ring.items()).await {
+        Ok(handled) => ctx.ring.forget(&handled),
+        Err(e) => eprintln!("schedule: checking what still rings failed ({e:?})"),
     }
 }
 
@@ -501,7 +500,7 @@ pub(crate) async fn delete_reminder(ctx: &SchedulerCtx, id: String) -> Result<bo
         settle(ctx, &mut conn, now_of(ctx)?, &mut notices).await?;
         let deleted = store::delete_reminder(&mut conn, &id).await?;
         if deleted {
-            stop_if_quiet(ctx, &mut conn).await;
+            forget_handled(ctx, &mut conn).await;
         }
         Ok(deleted)
     });
@@ -546,7 +545,7 @@ pub(crate) async fn mark_deliveries_seen(
         let now = format_instant(now_of(ctx)?);
         let changed = store::mark_seen(&mut conn, seen, &now).await?;
         if changed > 0 {
-            stop_if_quiet(ctx, &mut conn).await;
+            forget_handled(ctx, &mut conn).await;
         }
         Ok(changed)
     })
@@ -808,7 +807,7 @@ pub(crate) async fn restart_session(
             updated_at: stamp,
         };
         store::restart_session(&mut conn, &id, close.as_ref(), &row, MAX_RUNNING_SESSIONS).await?;
-        stop_if_quiet(ctx, &mut conn).await;
+        forget_handled(ctx, &mut conn).await;
         Ok(row)
     });
     show_notices(ctx, notices);
@@ -826,7 +825,7 @@ pub(crate) async fn acknowledge_session(
     let row = locked!(ctx, conn => {
         let now = format_instant(now_of(ctx)?);
         if store::acknowledge_session(&mut conn, &id, &now).await? {
-            stop_if_quiet(ctx, &mut conn).await;
+            forget_handled(ctx, &mut conn).await;
         }
         require_session(&mut conn, &id).await
     })?;
@@ -860,7 +859,7 @@ pub(crate) async fn delete_session(ctx: &SchedulerCtx, id: String) -> Result<boo
         settle(ctx, &mut conn, now_of(ctx)?, &mut notices).await?;
         let deleted = store::delete_session(&mut conn, &id).await?;
         if deleted {
-            stop_if_quiet(ctx, &mut conn).await;
+            forget_handled(ctx, &mut conn).await;
         }
         Ok(deleted)
     });

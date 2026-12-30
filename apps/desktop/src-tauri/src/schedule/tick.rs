@@ -4,6 +4,7 @@
 use super::error::ScheduleError;
 use super::notice::{group, render, Notice};
 use super::reminder::{next_fire, plan_due, spec_of, Outcome, ReminderRow};
+use super::ring::RingItem;
 use super::session::SessionKind;
 use super::store::{self, DeliveryRow};
 use super::{SchedulerCtx, CATCHUP_WINDOW, DUE_BATCH, GRACE};
@@ -29,6 +30,8 @@ pub struct TickReport {
     pub invalid: usize,
     pub toasts: usize,
     pub next_due: Option<Timestamp>,
+    /// What became due on time and calls for the ring.
+    pub ringing: Vec<RingItem>,
 }
 
 /// Failed reminders in a row (not `Busy`) after which a pass is abandoned.
@@ -41,6 +44,8 @@ pub(super) type Cache = (String, String);
 /// shows the toasts after the commits. A failure in the middle still shows the toasts of what was
 /// already committed, then returns the error.
 pub async fn tick(ctx: &SchedulerCtx, phase: Phase) -> Result<TickReport, ScheduleError> {
+    // The time limit of the ring first: neither a held gate nor a database error delays it.
+    ctx.ring.expire(ctx.clock.as_ref());
     let _gate = ctx.gate.lock().await;
     // What is written is exactly what is compared.
     let now = parse_instant(&format_instant(ctx.clock.now()))?;
@@ -53,7 +58,7 @@ pub async fn tick(ctx: &SchedulerCtx, phase: Phase) -> Result<TickReport, Schedu
     let outcome = pass(&mut conn, now, phase, &mut report, &mut notices).await;
     store::close(conn).await;
     // Still under the gate, and only for what was written.
-    ring(ctx, &notices);
+    ctx.ring.add(report.ringing.clone(), ctx.clock.as_ref());
     report.toasts = show_notices(ctx, notices);
     outcome.map(|()| report)
 }
@@ -70,14 +75,6 @@ pub(super) fn show_notices(ctx: &SchedulerCtx, notices: Vec<Notice>) -> usize {
         ctx.notifier.show(&toast);
     }
     grouped.len()
-}
-
-/// Starts the ring once if any of the notices of a pass calls for it. To be called under the
-/// gate, after the writes, so that an acknowledgement cannot slip in between.
-pub(super) fn ring(ctx: &SchedulerCtx, notices: &[Notice]) {
-    if notices.iter().any(Notice::rings) {
-        ctx.ringer.start();
-    }
 }
 
 /// Steps 1 and 2 of 4.3: completes the due timers and fires the due reminders, collecting the
@@ -140,13 +137,17 @@ async fn complete_due_sessions(
             if late > CATCHUP_WINDOW {
                 continue;
             }
-            notices.push(Notice::SessionEnded {
+            let notice = Notice::SessionEnded {
                 kind: row.kind,
                 label: row.label.clone(),
                 planned: ends.duration_since(started) - SignedDuration::from_millis(row.paused_ms),
                 late_by: (late > GRACE).then_some(late),
                 due_at: ends,
-            });
+            };
+            if notice.rings() {
+                report.ringing.push(RingItem::Session(row.id.clone()));
+            }
+            notices.push(notice);
         }
         if rows.len() < usize::try_from(DUE_BATCH).unwrap_or(usize::MAX) {
             return Ok(());
@@ -248,14 +249,21 @@ async fn fire_one(
     if let (true, Some(d)) = (firing.inserted, &plan.delivery) {
         // A missed occurrence is recorded, never notified.
         if d.outcome != Outcome::Missed {
-            notices.push(Notice::Reminder {
+            let notice = Notice::Reminder {
                 title: row.title.clone(),
                 nominal_local: d.nominal_local,
                 outcome: d.outcome,
                 skipped: d.skipped,
                 due_at: d.due_at,
                 alarm: row.alarm && row.habit_id.is_none(),
-            });
+            };
+            if notice.rings() {
+                report.ringing.push(RingItem::Delivery {
+                    reminder_id: row.id.clone(),
+                    occurrence_key: d.key.clone(),
+                });
+            }
+            notices.push(notice);
         }
     }
     Ok(())

@@ -9,6 +9,7 @@
 
 use super::error::ScheduleError;
 use super::reminder::{Outcome, ReminderRow};
+use super::ring::RingItem;
 use super::session::{SessionKind, SessionRow};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteRow};
 use sqlx::{Connection, Row, SqliteConnection};
@@ -781,17 +782,32 @@ pub async fn restart_session(
     Ok(())
 }
 
-/// How many things still call for the user: ringing countdowns and unseen, notified deliveries
-/// of alarms. The ring stops when this is 0.
-pub async fn pending_acknowledgements(conn: &mut SqliteConnection) -> Result<i64, ScheduleError> {
-    Ok(sqlx::query_scalar(
-        "SELECT (SELECT COUNT(*) FROM time_sessions WHERE ringing = 1) + \
-         (SELECT COUNT(*) FROM reminder_deliveries d JOIN reminders r ON r.id = d.reminder_id \
-          WHERE d.seen_at IS NULL AND d.outcome IN ('on_time', 'late') \
-          AND r.alarm = 1 AND r.habit_id IS NULL)",
-    )
-    .fetch_one(conn)
-    .await?)
+/// Those of `items` that no longer wait for the user: acknowledged, seen or deleted.
+pub async fn handled_items(
+    conn: &mut SqliteConnection,
+    items: Vec<RingItem>,
+) -> Result<Vec<RingItem>, ScheduleError> {
+    let mut handled = Vec::new();
+    for item in items {
+        let query = match &item {
+            RingItem::Session(id) => {
+                sqlx::query("SELECT 1 FROM time_sessions WHERE id = ?1 AND ringing = 1").bind(id)
+            }
+            RingItem::Delivery {
+                reminder_id,
+                occurrence_key,
+            } => sqlx::query(
+                "SELECT 1 FROM reminder_deliveries \
+                 WHERE reminder_id = ?1 AND occurrence_key = ?2 AND seen_at IS NULL",
+            )
+            .bind(reminder_id)
+            .bind(occurrence_key),
+        };
+        if query.fetch_optional(&mut *conn).await?.is_none() {
+            handled.push(item);
+        }
+    }
+    Ok(handled)
 }
 
 pub async fn get_session(

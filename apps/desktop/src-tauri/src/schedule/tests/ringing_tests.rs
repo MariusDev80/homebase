@@ -12,11 +12,12 @@ use crate::schedule::commands::{
 use crate::schedule::error::ScheduleError;
 use crate::schedule::notice::Toast;
 use crate::schedule::notifier::RecordingNotifier;
+use crate::schedule::ring::Ring;
 use crate::schedule::ringer::{RecordingRinger, Ringer};
 use crate::schedule::session::SessionKind;
 use crate::schedule::tick::{tick, Phase, TickReport};
-use crate::schedule::worker::WakeSignal;
-use crate::schedule::SchedulerCtx;
+use crate::schedule::worker::{capped_by_ring, WakeSignal};
+use crate::schedule::{SchedulerCtx, WAKE_MARGIN};
 use crate::time::clock::FixedClock;
 use crate::time::formats::{format_instant, parse_instant};
 use jiff::{SignedDuration, Timestamp};
@@ -46,7 +47,8 @@ fn later(seconds: i64) -> String {
     )
 }
 
-/// A recording ringer that also notes whether the gate was held at each call.
+/// A recording ringer that also notes whether the gate was held at each start (the time limit
+/// and the tray stop without it, by design).
 #[derive(Default)]
 struct GateRinger {
     inner: RecordingRinger,
@@ -71,7 +73,6 @@ impl Ringer for GateRinger {
     }
 
     fn stop(&self) {
-        self.check();
         self.inner.stop();
     }
 }
@@ -104,7 +105,7 @@ impl Fx {
             db: dir.path().join("homebase.db"),
             clock: clock.clone(),
             notifier: notifier.clone(),
-            ringer: ringer.clone(),
+            ring: Ring::new(ringer.clone()),
             gate: tokio::sync::Mutex::new(()),
             busy_timeout: Duration::from_millis(200),
             signal: WakeSignal::default(),
@@ -750,15 +751,221 @@ fn after_a_restart_old_items_are_listed_silently_and_a_new_deadline_rings() {
         second.to(60 * MIN);
         second.tick().await;
         assert_eq!(second.starts(), 1);
-        // The old items still have to be acknowledged before the ring stops.
+        // The old, silent items do not prolong the new ring.
         acknowledge_session(&second.ctx, uuid(3))
             .await
             .expect("ack");
-        acknowledge_session(&second.ctx, uuid(1))
-            .await
-            .expect("ack");
-        assert!(second.playing());
-        assert_eq!(second.see(2).await, 1);
         assert!(!second.playing());
+        assert!(second.session(1).await.ringing);
+        assert_eq!(second.see(2).await, 1);
+        assert_eq!(second.starts(), 1);
     });
+}
+
+// ---- time limit and items of the ring (T-D2, T-D8) ----
+
+#[test]
+fn a_ring_nobody_answers_stops_after_ten_minutes_and_the_rows_still_wait() {
+    let fx = Fx::new();
+    run(async {
+        fx.timer(1).await;
+        fx.reminder(2, true).await;
+        fx.to(10 * MIN);
+        fx.tick().await;
+        let ended = fx.session(1).await;
+        fx.to(20 * MIN - 1);
+        fx.tick().await;
+        assert!(fx.playing());
+        fx.to(20 * MIN);
+        fx.tick().await;
+        assert!(!fx.playing());
+        assert_eq!((fx.starts(), fx.stops()), (1, 1));
+        let still = fx.session(1).await;
+        assert!(still.ringing);
+        assert_eq!(still.updated_at, ended.updated_at);
+        assert_eq!(
+            unseen_deliveries(&fx.ctx, 10).await.expect("unseen").len(),
+            1
+        );
+        // Later passes and acknowledgements have nothing left to stop.
+        fx.to(21 * MIN);
+        fx.tick().await;
+        acknowledge_session(&fx.ctx, uuid(1)).await.expect("ack");
+        assert_eq!((fx.starts(), fx.stops()), (1, 1));
+    });
+}
+
+#[test]
+fn a_new_item_joins_the_ring_without_restarting_it_and_gives_ten_more_minutes() {
+    let fx = Fx::new();
+    run(async {
+        fx.timer(1).await;
+        fx.start(2, SessionKind::Countdown, Some(15 * 60_000)).await;
+        fx.to(10 * MIN);
+        fx.tick().await;
+        fx.to(15 * MIN);
+        fx.tick().await;
+        assert_eq!((fx.starts(), fx.stops()), (1, 0));
+        fx.to(25 * MIN - 1);
+        fx.tick().await;
+        assert!(fx.playing());
+        // Both items are part of the ring: the first one alone does not stop it.
+        acknowledge_session(&fx.ctx, uuid(2)).await.expect("ack");
+        assert!(fx.playing());
+        fx.to(25 * MIN);
+        fx.tick().await;
+        assert!(!fx.playing());
+    });
+}
+
+#[test]
+fn a_row_left_by_an_expired_ring_does_not_prolong_the_next_one() {
+    let fx = Fx::new();
+    run(async {
+        fx.timer(1).await;
+        fx.start(2, SessionKind::Countdown, Some(30 * 60_000)).await;
+        fx.to(10 * MIN);
+        fx.tick().await;
+        fx.to(30 * MIN);
+        fx.tick().await;
+        assert_eq!(fx.starts(), 2);
+        assert!(fx.playing());
+        acknowledge_session(&fx.ctx, uuid(2)).await.expect("ack");
+        assert!(!fx.playing());
+        assert!(fx.session(1).await.ringing);
+    });
+}
+
+#[test]
+fn a_command_that_settles_after_the_limit_starts_a_fresh_ring() {
+    let fx = Fx::new();
+    run(async {
+        fx.timer(1).await;
+        fx.start(2, SessionKind::Countdown, Some(30 * 60_000)).await;
+        fx.to(10 * MIN);
+        fx.tick().await;
+        // No pass in between: the command itself sees that the first ring is over.
+        fx.to(30 * MIN);
+        fx.start(3, SessionKind::Stopwatch, None).await;
+        assert_eq!((fx.starts(), fx.stops()), (2, 1));
+        acknowledge_session(&fx.ctx, uuid(2)).await.expect("ack");
+        assert!(!fx.playing());
+    });
+}
+
+#[test]
+fn every_way_of_handling_the_items_of_the_ring_ends_it() {
+    let fx = Fx::new();
+    run(async {
+        for n in 1..=3 {
+            fx.timer(n).await;
+        }
+        fx.reminder(4, true).await;
+        fx.reminder(5, true).await;
+        fx.reminder(6, true).await;
+        fx.to(10 * MIN);
+        fx.tick().await;
+        acknowledge_session(&fx.ctx, uuid(1)).await.expect("ack");
+        restart_session(&fx.ctx, uuid(2), uuid(20))
+            .await
+            .expect("restart");
+        assert!(delete_session(&fx.ctx, uuid(3)).await.expect("delete"));
+        assert_eq!(fx.see(4).await, 1);
+        assert!(delete_reminder(&fx.ctx, uuid(5)).await.expect("delete"));
+        assert!(fx.playing());
+        mark_deliveries_seen(&fx.ctx, MarkSeenDto::All {})
+            .await
+            .expect("all");
+        assert!(!fx.playing());
+        assert_eq!((fx.starts(), fx.stops()), (1, 1));
+    });
+}
+
+#[test]
+fn the_tray_silence_forgets_the_ring_and_acknowledges_nothing() {
+    let fx = Fx::new();
+    run(async {
+        fx.timer(1).await;
+        fx.start(2, SessionKind::Countdown, Some(15 * 60_000)).await;
+        fx.to(10 * MIN);
+        fx.tick().await;
+        // What `mute` does.
+        fx.ctx.ring.silence();
+        assert!(!fx.playing());
+        assert!(fx.ctx.ring.items().is_empty());
+        assert_eq!(fx.ctx.ring.time_left(fx.clock.as_ref()), None);
+        assert!(fx.session(1).await.ringing);
+
+        // A new item rings again, and alone decides when the ring stops.
+        fx.to(15 * MIN);
+        fx.tick().await;
+        assert_eq!(fx.starts(), 2);
+        acknowledge_session(&fx.ctx, uuid(2)).await.expect("ack");
+        assert!(!fx.playing());
+    });
+}
+
+#[test]
+fn a_clock_set_back_cuts_the_ring_but_a_small_adjustment_does_not() {
+    let fx = Fx::new();
+    run(async {
+        fx.timer(1).await;
+        fx.to(10 * MIN);
+        fx.tick().await;
+        fx.to(10 * MIN - 1);
+        fx.tick().await;
+        assert!(fx.playing());
+        // Set back after some ringing, to a time still after the start of the ring.
+        fx.to(18 * MIN);
+        fx.tick().await;
+        fx.to(13 * MIN);
+        fx.tick().await;
+        assert!(!fx.playing());
+    });
+}
+
+#[test]
+fn a_clock_set_back_before_the_start_of_the_ring_cuts_it() {
+    let fx = Fx::new();
+    run(async {
+        fx.timer(1).await;
+        fx.to(10 * MIN);
+        fx.tick().await;
+        fx.to(-60 * MIN);
+        fx.tick().await;
+        assert!(!fx.playing());
+    });
+}
+
+#[test]
+fn a_failing_pass_still_ends_the_ring_at_its_limit() {
+    let fx = Fx::new();
+    run(async {
+        fx.timer(1).await;
+        fx.to(10 * MIN);
+        fx.tick().await;
+        std::fs::remove_file(&fx.ctx.db).expect("remove the database");
+        fx.to(15 * MIN);
+        assert!(tick(&fx.ctx, Phase::Regular).await.is_err());
+        assert!(fx.playing());
+        assert_eq!(
+            fx.ctx.ring.time_left(fx.clock.as_ref()),
+            Some(Duration::from_secs(300))
+        );
+        fx.to(20 * MIN);
+        assert!(tick(&fx.ctx, Phase::Regular).await.is_err());
+        assert!(!fx.playing());
+    });
+}
+
+#[test]
+fn the_scheduler_does_not_sleep_past_the_limit_of_the_ring() {
+    let max = Duration::from_secs(30);
+    assert_eq!(capped_by_ring(max, None), max);
+    assert_eq!(capped_by_ring(max, Some(Duration::from_secs(600))), max);
+    assert_eq!(
+        capped_by_ring(max, Some(Duration::from_secs(3))),
+        Duration::from_secs(3) + WAKE_MARGIN
+    );
+    assert_eq!(capped_by_ring(max, Some(Duration::ZERO)), WAKE_MARGIN);
 }

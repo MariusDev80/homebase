@@ -8,8 +8,7 @@ use std::sync::LazyLock;
 use tauri::{AppHandle, Manager, Runtime, UserAttentionType};
 
 /// Starts and stops the looping ring. Both are safe to repeat and never fail for the caller.
-/// The scheduler and the commands call them under the module gate (the tray and the shutdown
-/// only ever call `stop`, directly).
+/// Only `ring::Ring` calls them, under its own mutex.
 pub trait Ringer: Send + Sync {
     fn start(&self);
     fn stop(&self);

@@ -7,6 +7,7 @@ use crate::schedule::notice::Toast;
 use crate::schedule::notifier::Notifier;
 use crate::schedule::notifier::RecordingNotifier;
 use crate::schedule::reminder::ReminderRow;
+use crate::schedule::ring::Ring;
 use crate::schedule::ringer::RecordingRinger;
 use crate::schedule::store;
 use crate::schedule::worker::{self, WaitOutcome, WakeSignal};
@@ -28,7 +29,7 @@ fn ctx(db: &Path) -> (Arc<SchedulerCtx>, Arc<RecordingNotifier>) {
         db: db.to_path_buf(),
         clock: Arc::new(FixedClock::new(parse_instant(NOW).expect("instant"))),
         notifier: notifier.clone(),
-        ringer: Arc::new(RecordingRinger::default()),
+        ring: Ring::new(Arc::new(RecordingRinger::default())),
         gate: tokio::sync::Mutex::new(()),
         busy_timeout: Duration::from_millis(200),
         signal: WakeSignal::default(),
@@ -265,7 +266,7 @@ fn a_disabled_line_with_a_past_cache_does_not_make_the_loop_spin() {
         db,
         clock: clock.clone(),
         notifier: Arc::new(RecordingNotifier::default()),
-        ringer: Arc::new(RecordingRinger::default()),
+        ring: Ring::new(Arc::new(RecordingRinger::default())),
         gate: tokio::sync::Mutex::new(()),
         busy_timeout: Duration::from_millis(200),
         signal: WakeSignal::default(),
@@ -307,7 +308,7 @@ fn a_panicking_pass_is_retried_and_the_next_pass_works() {
         db: db.clone(),
         clock: Arc::new(FixedClock::new(parse_instant(NOW).expect("instant"))),
         notifier: notifier.clone(),
-        ringer: Arc::new(RecordingRinger::default()),
+        ring: Ring::new(Arc::new(RecordingRinger::default())),
         gate: tokio::sync::Mutex::new(()),
         busy_timeout: Duration::from_millis(200),
         signal: WakeSignal::default(),

@@ -14,6 +14,7 @@ use crate::schedule::commands::{
 use crate::schedule::error::ScheduleError;
 use crate::schedule::notifier::RecordingNotifier;
 use crate::schedule::reminder::{ReminderRow, ReminderStatus};
+use crate::schedule::ring::Ring;
 use crate::schedule::ringer::RecordingRinger;
 use crate::schedule::session::SessionKind;
 use crate::schedule::store;
@@ -89,7 +90,7 @@ impl Fx {
                 scheduler_reads: scheduler_reads.clone(),
             }),
             notifier: notifier.clone(),
-            ringer: Arc::new(RecordingRinger::default()),
+            ring: Ring::new(Arc::new(RecordingRinger::default())),
             gate: tokio::sync::Mutex::new(()),
             busy_timeout: Duration::from_millis(200),
             signal: WakeSignal::default(),

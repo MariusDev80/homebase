@@ -9,6 +9,7 @@ use crate::schedule::notifier::RecordingNotifier;
 use crate::schedule::reminder::{
     next_fire, spec_of, status_of, Outcome, ReminderRow, ReminderStatus,
 };
+use crate::schedule::ring::Ring;
 use crate::schedule::ringer::RecordingRinger;
 use crate::schedule::session::{SessionKind, SessionRow};
 use crate::schedule::store::{self, DeliveryRow};
@@ -50,7 +51,7 @@ impl Fx {
             db,
             clock: clock.clone(),
             notifier: notifier.clone(),
-            ringer: Arc::new(RecordingRinger::default()),
+            ring: Ring::new(Arc::new(RecordingRinger::default())),
             gate: tokio::sync::Mutex::new(()),
             busy_timeout: Duration::from_millis(200),
             signal: WakeSignal::default(),
