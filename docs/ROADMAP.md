@@ -135,12 +135,23 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
 
 ## Phase 4 : Page « Ressources » (blog perso)
 *Réordonné le 2026-12-29 par Marius : l'ancienne phase 5 devient la phase 4 ; Budget et comptes est mis en attente (voir plus bas).*
-- [ ] (O) ADR-005 : modèle (article Markdown, catégories hiérarchiques, tags, images), index de recherche (images : png, jpg, jpeg, webp, gif, avif avec signature binaire, écriture temporaire puis renommage — voir spec backup-restore §10.7)
-- [ ] (S) CRUD articles : éditeur Markdown avec aperçu, rendu assaini
-- [ ] (S) Catégories en arbre + tags, navigation et filtres
-- [ ] (S) Images : ajout/collage, redimensionnement, fichiers dans le dossier de données
-- [ ] (S) Indexation plein texte (MiniSearch) branchée dans la barre de recherche globale
+*Lots, vagues et critères : `docs/specs/resources.md` §9. Liens internes et avertissement avant un lien externe ajoutés à la demande de Marius le 2026-12-30.*
+- [x] (O) ADR-005 et spec `resources.md` : modèle, rendu, images, liens, recherche (acceptés le 2026-12-30)
+- [ ] (S) R0 : V12, contrats, 15 commandes enregistrées, gardes ; revue de V12 (O) avant tout `npm run dev`
+- [ ] (S) R1 : catégories (Rust)
+- [ ] (S) R2 : articles, tags, pages de recherche (Rust)
+- [ ] (S) R3 : images et balayage (Rust)
+- [ ] (S) R4 : données, magasin, dépendances (front)
+- [ ] (S) R5 : rendu Markdown assaini
+- [ ] (S) R6 : navigation, liste, catégories en arbre, filtres
+- [ ] (S) R7 : lecture, création, éditeur avec aperçu
+- [ ] (S) R8 : images dans l'éditeur (collage, bouton, redimensionnement) et CSP
+- [ ] (S) R9 : recherche plein texte (MiniSearch) dans la barre globale
+- [ ] (S) R10 : choix de liens mémorisés (Rust)
+- [ ] (S) R11 : avertissement avant un lien externe, section Réglages
+- [ ] (S) R12 : sélecteur d'article pour les liens internes
 - [ ] (O) Revue : XSS (Markdown, images, liens), poids de la sauvegarde
+- [ ] (Marius) Vérifications manuelles M-RE-1 à M-RE-13
 
 ## Phase 5 : Documentation utilisateur
 *Ajoutée le 2026-12-29 à la demande de Marius.*
