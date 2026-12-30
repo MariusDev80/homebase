@@ -35,7 +35,7 @@ CREATE INDEX resource_pins_category_id_idx ON resource_pins (category_id);
 Clé naturelle et pas d'`updated_at` : une épingle se crée et se supprime, elle ne se modifie pas (comme `resource_article_tags`).
 
 ### 2.2 Commande et DTO
-- `resource_article_pin { id, view, pinned }` rend le `ResourceArticleSummaryDto` à jour. `view` : `all`, `none` ou l'identifiant d'une catégorie. Idempotente : épingler de nouveau garde la date ; désépingler une épingle absente ne fait rien.
+- `resource_article_pin { id, view, pinned }` rend le `ResourceArticleSummaryDto` à jour. `view` : `all`, `none` ou l'identifiant d'une catégorie. Idempotente : épingler de nouveau garde la date ; désépingler une épingle absente ne fait rien. Désépingler ne vérifie que la forme de `view`, pour qu'une épingle ignorée (P-D7) reste supprimable.
 - Erreurs : `not_found` (ressource absente) ; `invalid_input`, champ `view` (valeur mal formée, catégorie absente, ou vue qui ne contient pas la ressource, lors d'un épinglage) ; `limit_reached` (21e épingle de la vue), sous le nom d'erreur existant.
 - `ResourceArticleSummaryDto` gagne `pins: { view: string; pinnedAt: string }[]`, trié par `pinnedAt` décroissant puis `view`. `ResourceArticleDto` ne change pas.
 - Front : `ResourcePin`, `ResourceArticleSummary.pins`, `ResourceRepository.setPinned(id, view, pinned)`, `ResourceStore.setPinned(...)`, `RESOURCE_LIMITS.maxPinsPerView = 20`.
