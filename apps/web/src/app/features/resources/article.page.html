@@ -1,4 +1,15 @@
-<div class="flex flex-col items-start gap-3">
+<div class="flex flex-wrap items-center gap-2">
+  @if (trail().length > 0) {
+    <button
+      type="button"
+      class="btn btn-invisible btn-compact"
+      data-testid="article-back-previous"
+      (click)="openPrevious()"
+    >
+      <i class="pi pi-arrow-left" aria-hidden="true"></i>
+      {{ 'resources.article.backToPrevious' | transloco }}
+    </button>
+  }
   <a routerLink="/resources" class="btn btn-invisible btn-compact" data-testid="article-back">
     <i class="pi pi-arrow-left" aria-hidden="true"></i>
     {{ 'resources.article.back' | transloco }}
@@ -50,6 +61,7 @@
             class="btn"
             data-testid="article-edit"
             [routerLink]="['/resources', current.id, 'edit']"
+            [state]="editState()"
           >
             {{ 'resources.article.edit' | transloco }}
           </a>

@@ -1,9 +1,10 @@
+import { Location } from '@angular/common';
 import { ApplicationInitStatus } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { SETTINGS_REPOSITORY } from '../../data';
+import { DataError, SETTINGS_REPOSITORY } from '../../data';
 import { RESOURCE_REPOSITORY } from '../../data/resources.tokens';
 import { provideAppI18n } from '../../core/i18n';
 import {
@@ -369,6 +370,58 @@ describe('article editor', () => {
     );
     return held;
   }
+
+  describe('article trail', () => {
+    const trail = () =>
+      (TestBed.inject(Location).getState() as { articleTrail?: string[] }).articleTrail;
+    const url = () => TestBed.inject(Router).url;
+
+    /** The editor of Alpha, reached from Charlie. */
+    async function editFromTrail(): Promise<void> {
+      await edit();
+      await navigate('/resources');
+      await TestBed.inject(Router).navigateByUrl(`/resources/${A}/edit`, {
+        state: { articleTrail: [C] },
+      });
+      await flush();
+    }
+
+    async function blockedDeparture(): Promise<void> {
+      vi.spyOn(repository, 'updateArticle').mockRejectedValue(new DataError('storage', 'failed'));
+      write('précieux');
+      await click(one('editor-back'));
+      expect(url()).toBe(`/resources/${A}/edit`);
+      expect(find('editor-blocked')).not.toBeNull();
+    }
+
+    it('adds the article edited to the trail of a preview link', async () => {
+      await editFromTrail();
+      write(`[aller](resources/${B})`);
+      await click(one('tab-preview'));
+      await click(query<HTMLElement>('.hb-markdown [role="link"]') as HTMLElement);
+      expect(url()).toBe(`/resources/${B}`);
+      expect(trail()).toEqual([C, A]);
+    });
+
+    it('keeps the trail of a refused departure that is retried', async () => {
+      await editFromTrail();
+      await blockedDeparture();
+      vi.mocked(repository.updateArticle).mockRestore();
+      await click(one('editor-blocked-retry'));
+      expect(url()).toBe(`/resources/${A}`);
+      expect(trail()).toEqual([C]);
+      expect(find('article-back-previous')).not.toBeNull();
+    });
+
+    it('keeps the trail when leaving without saving', async () => {
+      await editFromTrail();
+      await blockedDeparture();
+      await click(one('editor-blocked-leave'));
+      expect(url()).toBe(`/resources/${A}`);
+      expect(trail()).toEqual([C]);
+      expect(find('article-back-previous')).not.toBeNull();
+    });
+  });
 
   describe('tag field', () => {
     const field = () => query<HTMLInputElement>('#article-tags')!;

@@ -24,11 +24,13 @@ import { RESOURCE_LIMITS, type ResourceImage } from '../../data/resources';
 import { RESOURCE_REPOSITORY } from '../../data/resources.tokens';
 import { ArticleDraft, BODY_COUNTER_FROM } from './article-draft';
 import type { LeavableEditor } from './article-saved.guard';
+import { pushTrail, trailState } from './article-trail';
 import { categoryOptions } from './category-options';
 import { ArticleImages } from './images/article-images';
 import { CanvasImageNormalizer } from './images/canvas-image-normalizer';
 import { ImageNormalizer } from './images/image-normalizer';
 import { ImageUploads } from './images/image-uploads';
+import { injectArticleTrail } from './inject-article-trail';
 import {
   ArticlePickerDialogComponent,
   type ArticlePick,
@@ -100,6 +102,10 @@ export class ArticleEditorPage implements LeavableEditor {
   protected readonly pickerRetried = signal(false);
   /** Address of a departure that was refused; null: nothing to show. */
   protected readonly blockedUrl = signal<string | null>(null);
+  /** Navigation state of that departure, replayed with it. */
+  private blockedState: Record<string, unknown> | undefined;
+  private readonly trail = injectArticleTrail();
+  protected readonly backState = computed(() => trailState(this.trail()));
   protected readonly leaving = signal(false);
   /** A departure has been waiting for an image for a while. */
   protected readonly waitingForImage = signal(false);
@@ -325,7 +331,8 @@ export class ArticleEditorPage implements LeavableEditor {
 
   /** A link of the preview is a navigation like any other: the guard saves first. */
   protected openArticle(id: string): void {
-    void this.router.navigate(['/resources', id]);
+    const trail = id === this.id ? this.trail() : pushTrail(this.trail(), this.id);
+    void this.router.navigate(['/resources', id], { state: trailState(trail) });
   }
 
   protected flush(): void {
@@ -357,6 +364,8 @@ export class ArticleEditorPage implements LeavableEditor {
   async canLeave(url: string): Promise<boolean> {
     const draft = this.draft();
     if (this.discarding || !draft) return true;
+    // Read before any wait, while this departure is the current navigation.
+    const state = this.router.currentNavigation()?.extras.state;
     const uploads = this.uploads();
     let added = true;
     let images: readonly ResourceImage[];
@@ -376,6 +385,7 @@ export class ArticleEditorPage implements LeavableEditor {
     if (!draft.hasUnsaved()) return added;
     // The banner has to be reachable.
     this.picker.set(null);
+    this.blockedState = state;
     this.blockedUrl.set(url);
     this.afterRender(() => this.retryButton()?.nativeElement.focus());
     return false;
@@ -392,7 +402,7 @@ export class ArticleEditorPage implements LeavableEditor {
       // The guard runs again and keeps the banner if something is still unsaved.
       if (!draft.hasUnsaved()) {
         this.blockedUrl.set(null);
-        await this.router.navigateByUrl(url);
+        await this.router.navigateByUrl(url, { state: this.blockedState });
       }
     } finally {
       this.leaving.set(false);
@@ -409,7 +419,7 @@ export class ArticleEditorPage implements LeavableEditor {
     this.blockedUrl.set(null);
     let left = false;
     try {
-      left = await this.router.navigateByUrl(url);
+      left = await this.router.navigateByUrl(url, { state: this.blockedState });
     } finally {
       this.discarding = false;
       this.leaving.set(false);

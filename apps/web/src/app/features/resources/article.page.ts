@@ -18,7 +18,9 @@ import { ResourceStore } from '../../core/resources/resource.store';
 import { TimeDisplay } from '../../core/time/time-display';
 import { DataError } from '../../data';
 import type { ResourceArticle } from '../../data/resources';
+import { popTrail, pushTrail, trailState } from './article-trail';
 import { ArticleImages } from './images/article-images';
+import { injectArticleTrail } from './inject-article-trail';
 import { MarkdownViewComponent } from './markdown/markdown-view.component';
 
 type State = 'loading' | 'ready' | 'absent' | 'error' | 'unavailable';
@@ -48,6 +50,8 @@ export class ArticlePage {
   protected readonly confirming = signal(false);
   protected readonly busy = signal(false);
   protected readonly removeFailed = signal(false);
+  protected readonly trail = injectArticleTrail();
+  protected readonly editState = computed(() => trailState(this.trail()));
 
   private id = '';
   private sequence = 0;
@@ -97,7 +101,17 @@ export class ArticlePage {
   /** Internal link of the body. A link to this article only goes back to its top. */
   protected openArticle(id: string): void {
     if (id === this.id) this.showTop();
-    else void this.router.navigate(['/resources', id]);
+    else this.goTo(id, pushTrail(this.trail(), this.id));
+  }
+
+  /** Not `Location.back()`: the editor may have been visited in between. */
+  protected openPrevious(): void {
+    const { last, rest } = popTrail(this.trail());
+    if (last !== undefined) this.goTo(last, rest);
+  }
+
+  private goTo(id: string, trail: readonly string[]): void {
+    void this.router.navigate(['/resources', id], { state: trailState(trail) });
   }
 
   protected askRemove(): void {

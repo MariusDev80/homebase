@@ -77,10 +77,17 @@ describe('article pages', () => {
     return done;
   }
 
-  async function render(path: string): Promise<void> {
+  /** With `reloaded`, starts as after a reload: the browser already holds the address and its state. */
+  async function render(path: string, reloaded?: object): Promise<void> {
     await TestBed.inject(ApplicationInitStatus).donePromise;
-    harness = await RouterTestingHarness.create(path);
-    TestBed.inject(Router).setUpLocationChangeListener();
+    if (reloaded === undefined) {
+      harness = await RouterTestingHarness.create(path);
+      TestBed.inject(Router).setUpLocationChangeListener();
+    } else {
+      harness = await RouterTestingHarness.create();
+      TestBed.inject(Location).replaceState(path, '', { ...reloaded, navigationId: 3 });
+      TestBed.inject(Router).initialNavigation();
+    }
     el = harness.fixture.nativeElement as HTMLElement;
     main = document.createElement('main');
     Object.defineProperty(main, 'scrollTop', { writable: true, value: 0 });
@@ -230,6 +237,130 @@ describe('article pages', () => {
       TestBed.inject(AppLock).lock('restore');
       await click(link('la suite'));
       expect(url()).toBe(`/resources/${A}`);
+    });
+  });
+
+  describe('return to the previous article', () => {
+    const C = fakeResourceId(103);
+    const link = (text: string) =>
+      [...el.querySelectorAll<HTMLElement>('[role="link"]')].find(
+        (a) => a.textContent === text,
+      ) as HTMLElement;
+    const previous = () => find('article-back-previous');
+    const shown = () => heading().textContent?.trim();
+    const history = async (delta: number) => {
+      TestBed.inject(Location).historyGo(delta);
+      await flush();
+    };
+
+    beforeEach(async () => {
+      await repository.createArticle({ id: C, title: 'Charlie', categoryId: null });
+      await repository.updateArticle(B, {
+        title: 'Bravo',
+        body: `Puis [la fin](resources/${C}).`,
+        categoryId: null,
+        tags: [],
+      });
+    });
+
+    async function followBoth(): Promise<void> {
+      await render(`/resources/${A}`);
+      await click(link('la suite'));
+      await click(link('la fin'));
+    }
+
+    it('offers only the list for an article opened directly', async () => {
+      await render(`/resources/${A}`);
+      expect(previous()).toBeNull();
+      expect(one('article-back').textContent).toContain('Retour à la liste');
+    });
+
+    it('returns through the articles followed, one at a time', async () => {
+      await followBoth();
+      expect(shown()).toBe('Charlie');
+      expect(previous()?.textContent).toContain("Retour à l'article précédent");
+      expect(previous()?.nextElementSibling).toBe(one('article-back'));
+
+      await click(one('article-back-previous'));
+      expect(url()).toBe(`/resources/${B}`);
+      expect(shown()).toBe('Bravo');
+      await click(one('article-back-previous'));
+      expect(url()).toBe(`/resources/${A}`);
+      expect(shown()).toBe('Alpha');
+      expect(previous()).toBeNull();
+    });
+
+    it('forgets the trail when the article is opened again from elsewhere', async () => {
+      await followBoth();
+      await navigate('/resources');
+      await navigate(`/resources/${C}`);
+      expect(previous()).toBeNull();
+    });
+
+    it('follows the browser history back and forward', async () => {
+      await followBoth();
+      await history(-1);
+      expect(shown()).toBe('Bravo');
+      expect(previous()).not.toBeNull();
+      await history(-1);
+      expect(shown()).toBe('Alpha');
+      expect(previous()).toBeNull();
+      await history(2);
+      expect(shown()).toBe('Charlie');
+      await click(one('article-back-previous'));
+      expect(shown()).toBe('Bravo');
+    });
+
+    it('reads the trail of another history entry of the same article', async () => {
+      await render(`/resources/${B}`);
+      await navigate('/resources');
+      await TestBed.inject(Router).navigateByUrl(`/resources/${B}`, {
+        state: { articleTrail: [A] },
+      });
+      await flush();
+      expect(previous()).not.toBeNull();
+      await history(-2);
+      expect(url()).toBe(`/resources/${B}`);
+      expect(previous()).toBeNull();
+      await history(2);
+      expect(previous()).not.toBeNull();
+    });
+
+    it('keeps the trail through the editor', async () => {
+      await render(`/resources/${A}`);
+      await click(link('la suite'));
+      await click(one('article-edit'));
+      expect(url()).toBe(`/resources/${B}/edit`);
+      await click(one('editor-back'));
+      expect(url()).toBe(`/resources/${B}`);
+      await click(one('article-back-previous'));
+      expect(url()).toBe(`/resources/${A}`);
+      expect(previous()).toBeNull();
+    });
+
+    it('restores the trail after a reload', async () => {
+      await render(`/resources/${B}`, { articleTrail: [A] });
+      expect(shown()).toBe('Bravo');
+      await click(one('article-back-previous'));
+      expect(shown()).toBe('Alpha');
+    });
+
+    it.each([['text'], [[1]], [['../settings']], [[A, 'nope']]])(
+      'ignores a malformed state (%j)',
+      async (articleTrail) => {
+        await render(`/resources/${B}`, { articleTrail });
+        expect(shown()).toBe('Bravo');
+        expect(previous()).toBeNull();
+      },
+    );
+
+    it('stays offered when the previous article was deleted', async () => {
+      await render(`/resources/${A}`);
+      await click(link('la suite'));
+      await repository.removeArticle(A);
+      await click(one('article-back-previous'));
+      expect(one('article-missing')).toBeTruthy();
+      expect(find('article-back')).not.toBeNull();
     });
   });
 

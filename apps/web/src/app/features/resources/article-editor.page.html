@@ -3,6 +3,7 @@
     class="btn btn-invisible btn-compact"
     data-testid="editor-back"
     [routerLink]="draft() ? ['/resources', draft()!.id] : ['/resources']"
+    [state]="backState()"
   >
     <i class="pi pi-arrow-left" aria-hidden="true"></i>
     {{ 'resources.editor.back' | transloco }}

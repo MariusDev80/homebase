@@ -86,6 +86,7 @@
       "remove": "Supprimer",
       "missing": "Cet article n'existe plus",
       "back": "Retour à la liste",
+      "backToPrevious": "Retour à l'article précédent",
       "loading": "Chargement de l'article…",
       "loadError": "Impossible de lire cet article.",
       "unavailable": "Indisponible (restauration en attente de redémarrage, ou application lancée hors Homebase).",

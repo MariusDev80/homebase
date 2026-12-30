@@ -526,6 +526,8 @@ Titre (`h1`, `tabindex="-1"`), chemin, tags, dates, `MarkdownViewComponent`. « 
 
 **Navigation interne** : `articleActivated` → `Router.navigate(['/resources', id])`. Angular **réutilise le composant** d'un article à l'autre : réagir au paramètre `:id`, ignorer une réponse arrivée pour l'article précédent, révoquer ses images, remettre `<main>` en haut et donner le focus au `h1`. Lien vers l'article affiché : pas de navigation, seulement haut de page et focus sur le `h1`. Le bouton Précédent revient à l'article d'origine.
 
+Un article atteint par un lien interne affiche « Retour à l'article précédent » avant « Retour à la liste » ; ouvert depuis la liste, la recherche ou le menu, il n'affiche que ce dernier. La piste des articles quittés (20 au plus, lue comme une entrée non fiable) voyage dans l'état de navigation (`history.state`), ni dans l'adresse ni dans un service : l'historique du navigateur et le rechargement la restaurent. L'éditeur la transmet (« Modifier », « Retour », lien de l'aperçu, sortie rejouée après un refus de la garde).
+
 ### 5.4 `ArticleNewPage`
 Titre (obligatoire) et catégorie (pré-remplie par le filtre courant). « Créer » → `/resources/:id/edit`, en remplaçant l'entrée d'historique. Bouton désactivé pendant l'appel. L'identifiant est généré **une fois** à l'ouverture : sur `conflict`, relire l'article ; s'il existe, c'est une création réussie dont la réponse s'était perdue.
 
