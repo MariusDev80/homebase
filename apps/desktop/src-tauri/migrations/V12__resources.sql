@@ -6,6 +6,7 @@
 -- orphaned_at : instant où l'image a cessé d'être citée ; fichier effacé 30 jours plus tard.
 -- resource_link_choices : choix mémorisés pour les liens externes des articles. url : adresse
 -- normalisée (URL.href), donc en ASCII imprimable sans espace.
+-- body en dernier : lister les articles ne lit pas les pages de débordement des corps.
 -- Longueurs en points de code.
 -- Immuable dès son premier lancement sur une base. Pas de contrôle de transaction ni de PRAGMA.
 
@@ -47,9 +48,6 @@ CREATE TABLE resource_articles (
   title       TEXT NOT NULL
               CHECK (length(trim(title)) >= 1 AND length(title) <= 200
                      AND length(CAST(title AS BLOB)) <= 800 AND instr(title, char(0)) = 0),
-  body        TEXT NOT NULL
-              CHECK (length(body) <= 100000 AND length(CAST(body AS BLOB)) <= 400000
-                     AND instr(body, char(0)) = 0),
   created_at  TEXT NOT NULL CHECK (
               created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]Z'
               AND strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+0 seconds') IS created_at
@@ -57,7 +55,10 @@ CREATE TABLE resource_articles (
   updated_at  TEXT NOT NULL CHECK (
               updated_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]Z'
               AND strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0 seconds') IS updated_at
-              AND updated_at BETWEEN '1900-01-01' AND '2200-01-01')
+              AND updated_at BETWEEN '1900-01-01' AND '2200-01-01'),
+  body        TEXT NOT NULL
+              CHECK (length(body) <= 100000 AND length(CAST(body AS BLOB)) <= 400000
+                     AND instr(body, char(0)) = 0)
 ) STRICT;
 
 CREATE INDEX resource_articles_category_id_idx ON resource_articles (category_id);

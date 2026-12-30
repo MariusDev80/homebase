@@ -137,7 +137,7 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
 *Réordonné le 2026-12-29 par Marius : l'ancienne phase 5 devient la phase 4 ; Budget et comptes est mis en attente (voir plus bas).*
 *Lots, vagues et critères : `docs/specs/resources.md` §9. Liens internes et avertissement avant un lien externe ajoutés à la demande de Marius le 2026-12-30.*
 - [x] (O) ADR-005 et spec `resources.md` : modèle, rendu, images, liens, recherche (acceptés le 2026-12-30)
-- [ ] (S) R0 : V12, contrats, 15 commandes enregistrées, gardes ; revue de V12 (O) avant tout `npm run dev`
+- [x] (S) R0 : V12, contrats, 15 commandes enregistrées, gardes ; revue de V12 (O) avant tout `npm run dev`
 - [ ] (S) R1 : catégories (Rust)
 - [ ] (S) R2 : articles, tags, pages de recherche (Rust)
 - [ ] (S) R3 : images et balayage (Rust)

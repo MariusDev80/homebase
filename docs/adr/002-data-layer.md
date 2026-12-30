@@ -156,6 +156,8 @@ Les tests de `data/` tournent dans une config Vitest séparée (environnement `n
 
 *Amendement (revue de fin de phase 3, 2026-12-29)* : exceptions de la migration V9 (spec http-client) à « UUID + `created_at` / `updated_at` » : `feed_filters` a pour clé `target_id` (clé primaire et clé étrangère vers `net_targets`, un seul filtre par source) et n'a pas de `created_at` (seulement `updated_at`) ; `feed_items` a la clé naturelle `(target_id, item_id)` (`item_id` : empreinte de 32 caractères hexadécimaux de l'article, pour fusionner les relevés successifs sans doublon) et porte `first_seen_at` / `last_seen_at` à la place de `created_at` / `updated_at` ; `net_settings` est un singleton (`id = 1` imposé par `CHECK`, ligne absente = 30 minutes) avec `updated_at` seulement. `net_targets` suit la règle.
 
+*Amendement (spec resources, 2026-12-30)* : exception de la migration V12 : `resource_article_tags` a la clé naturelle `(article_id, tag_key)` et n'a pas de `updated_at` (une ligne n'est jamais modifiée, seulement remplacée). Les quatre autres tables suivent la règle.
+
 *Amendement (spec typed-data-commands, 2026-11-25)* : `created_at` / `updated_at` de **toutes** les tables sont fournis par l'horloge Rust (`format_instant`, même format). Les UUID restent générés par le front et Rust vérifie leur forme à la création. Côté Rust, les paramètres sont liés en `?N` ; sqlx lie les booléens en `1`/`0` et les entiers en `i64` : les règles « Booléens » et « Nombres » liées au plugin (F13) ne concernent plus que l'outillage de test.
 
 ### 3.4 Schéma V1 (phase 0)

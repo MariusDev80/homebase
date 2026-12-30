@@ -1221,6 +1221,13 @@ fn resource_links_are_never_opened_by_rust() {
         for needle in ["opener", "open_url", "NetClient"] {
             assert!(!text.contains(needle), "{path} contains {needle}");
         }
+        // The URL parser is the only part of reqwest allowed here, never a client.
+        for rest in text.split("reqwest").skip(1) {
+            assert!(
+                rest.starts_with("::Url") && !rest[5..].starts_with(char::is_alphanumeric),
+                "{path} uses reqwest for something else than reqwest::Url"
+            );
+        }
     }
 }
 

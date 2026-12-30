@@ -26,6 +26,7 @@ LF, sans BOM, somme SHA-256 dans `checksums.json`, entrée `version: 12, descrip
 -- orphaned_at : instant où l'image a cessé d'être citée ; fichier effacé 30 jours plus tard.
 -- resource_link_choices : choix mémorisés pour les liens externes des articles. url : adresse
 -- normalisée (URL.href), donc en ASCII imprimable sans espace.
+-- body en dernier : lister les articles ne lit pas les pages de débordement des corps.
 -- Longueurs en points de code.
 -- Immuable dès son premier lancement sur une base. Pas de contrôle de transaction ni de PRAGMA.
 
@@ -67,9 +68,6 @@ CREATE TABLE resource_articles (
   title       TEXT NOT NULL
               CHECK (length(trim(title)) >= 1 AND length(title) <= 200
                      AND length(CAST(title AS BLOB)) <= 800 AND instr(title, char(0)) = 0),
-  body        TEXT NOT NULL
-              CHECK (length(body) <= 100000 AND length(CAST(body AS BLOB)) <= 400000
-                     AND instr(body, char(0)) = 0),
   created_at  TEXT NOT NULL CHECK (
               created_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]Z'
               AND strftime('%Y-%m-%dT%H:%M:%fZ', created_at, '+0 seconds') IS created_at
@@ -77,7 +75,10 @@ CREATE TABLE resource_articles (
   updated_at  TEXT NOT NULL CHECK (
               updated_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9].[0-9][0-9][0-9]Z'
               AND strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0 seconds') IS updated_at
-              AND updated_at BETWEEN '1900-01-01' AND '2200-01-01')
+              AND updated_at BETWEEN '1900-01-01' AND '2200-01-01'),
+  body        TEXT NOT NULL
+              CHECK (length(body) <= 100000 AND length(CAST(body AS BLOB)) <= 400000
+                     AND instr(body, char(0)) = 0)
 ) STRICT;
 
 CREATE INDEX resource_articles_category_id_idx ON resource_articles (category_id);
@@ -312,7 +313,7 @@ Lectures par `get(..)`, jamais d'indexation directe, jamais d'arithmétique qui 
 Corps brut ; en-têtes `x-hb-image-id` et `x-hb-article-id` (un seul exemplaire chacun, forme UUID minuscule). Rien d'autre n'est lu : ni nom de fichier, ni type, ni dimensions.
 1. `ensure_writable()` ; en-têtes ; `inspect(bytes)`.
 2. `create_dir_all(images)` ; écrire `images/<id>.<ext>.tmp` par `create_new`, `sync_all`. Ce nom n'est pas conforme : la sauvegarde l'ignore.
-3. `BEGIN IMMEDIATE` ; article présent (sinon `NotFound`) ; plafonds (nombre, par article, octets cumulés) ; insertion ; refus si `images/<id>.<ext>` existe déjà (`Conflict`).
+3. `BEGIN IMMEDIATE` ; article présent (sinon `NotFound`) ; plafonds (nombre, par article, octets cumulés) ; insertion ; refus si `images/<id>.webp` **ou** `images/<id>.gif` existe déjà (`Conflict`).
 4. `rename_with_retry`, puis validation. Échec de la validation → effacer le fichier final.
 5. Toute erreur efface le temporaire.
 
@@ -329,7 +330,7 @@ pub(crate) fn sweep(root: &DataRoot, clock: &dyn Clock);
 Dans `tick`, **après** la sauvegarde du jour, à chaque tour (premier à 2 minutes, puis chaque heure), que la sauvegarde ait été due ou non. Un échec du balayage ne modifie pas `last_auto_error`. Base absente ou schéma antérieur à 12 : ne rien faire.
 1. `orphaned_at = now` si l'image n'en a pas et que son article est absent ou que `instr(body, path) = 0`.
 2. `orphaned_at = NULL` si l'image est de nouveau citée par son article.
-3. Sous `BEGIN IMMEDIATE`, adopter tout fichier ordinaire `<uuid>.webp` ou `<uuid>.gif` sans ligne et accepté par `inspect` : ligne sans article, `orphaned_at = now`. Les autres fichiers sont laissés et comptés dans le journal.
+3. Sous `BEGIN IMMEDIATE`, **une transaction par fichier**, adopter tout fichier ordinaire `<uuid>.webp` ou `<uuid>.gif` accepté par `inspect` et dont **l'identifiant** (pas le chemin) n'a pas de ligne ; `<id>.webp` et `<id>.gif` présents ensemble (archive forgée) : le second est laissé et compté, sans bloquer les autres. Ligne créée : sans article, `orphaned_at = now`. Les autres fichiers sont laissés et comptés dans le journal.
 4. Pour chaque image avec `orphaned_at <= now - 30 jours`, une transaction : supprimer la ligne **en revérifiant la condition**, effacer le fichier (absent = réussi), valider ; échec d'effacement → annuler.
 5. Effacer les `<uuid>.<ext>.tmp` modifiés il y a plus de 24 h.
 
@@ -337,7 +338,7 @@ Dans `tick`, **après** la sauvegarde du jour, à chaque tour (premier à 2 minu
 - `resource_commands_add_exactly_fifteen_permissions` : par préfixe, `allow-resource-category-` 4, `allow-resource-article-` 5, `allow-resource-search-` 1, `allow-resource-image-` 2, `allow-resource-link-` 3 ; total `allow-resource-` 15.
 - `resource_sql_stays_in_data_resources` : les cinq noms de table n'apparaissent dans aucune source de production hors `src/data/resources/`.
 - `resource_commands_take_no_path` : quinze commandes dans `src/data/resources/`, aucune ailleurs, aucun paramètre dont le nom contient `path`, `file`, `dir`, `name`, `ext` ou `url`. Le champ `url` de `ResourceLinkChoiceInputDto` est une donnée enregistrée, jamais ouverte par le Rust.
-- `resource_links_are_never_opened_by_rust` : `src/data/resources/` ne contient ni `opener`, ni `open_url`, ni `NetClient`.
+- `resource_links_are_never_opened_by_rust` : `src/data/resources/` ne contient ni `opener`, ni `open_url`, ni `NetClient`, ni aucun `reqwest` autre que `reqwest::Url` (renforcée après la revue de R0).
 - `no_resource_stub_remains` : aucun `STUB(` dans `src/data/resources/`. Écrite en R0 avec `#[ignore = "phase 4 en cours"]` ; **l'attribut est retiré au dernier lot Rust fusionné**.
 - `csp_is_exact` : nouvelle valeur, au lot R8 seulement.
 
