@@ -6,7 +6,10 @@ use super::error::{ArchiveProblem, BackupError};
 use super::manifest::{Manifest, ManifestFile, MANIFEST_FORMAT, MANIFEST_VERSION};
 use super::names::BackupKind;
 use super::paths::DataRoot;
-use super::rows_tests::{forge, forged_check_cases, make_healthy_database, oversized_note_sql};
+use super::rows_tests::{
+    forge, forged_check_cases, make_healthy_database, oversized_note_sql, v11_rows_sql, ARTICLE,
+    CATEGORY, IMAGE,
+};
 use super::sqlite::supported_schema_version;
 use super::test_support::{make_database, make_database_with_migrator, run};
 use super::validate::*;
@@ -630,19 +633,19 @@ fn contiguous_history_beyond_the_supported_version_is_schema_too_new() {
         try_extract(&path).expect_err("refused"),
         BackupError::SchemaTooNew {
             archive: 99,
-            supported: 11
+            supported: 12
         }
     );
     // A schema that also differs from ours stays "too new" (R4).
     let dir = TempDir::new().expect("tmp");
     let path = db_archive(
         &dir,
-        11,
-        "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) VALUES (12, 'x', 1, X'00', 0); CREATE TABLE future (a)",
+        12,
+        "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) VALUES (13, 'x', 1, X'00', 0); CREATE TABLE future (a)",
     );
     assert!(matches!(
         try_extract(&path).expect_err("refused"),
-        BackupError::SchemaTooNew { archive: 12, .. }
+        BackupError::SchemaTooNew { archive: 13, .. }
     ));
 }
 
@@ -1942,4 +1945,279 @@ fn real_migrator_table_and_checksums_equal_the_frozen_sqlx_08_format() {
         "SQLite {sqlite} is too old"
     );
     println!("sqlite_version() = {sqlite}");
+}
+
+// ---- V12, resources (spec resources, lot R0) ----
+
+#[test]
+fn expected_schema_of_version_12_matches_a_real_database() {
+    let dir = TempDir::new().expect("tmp");
+    let path = dir.path().join("homebase.db");
+    make_database(&path, 12, false);
+    let expected = run(expected_schema(12)).expect("expected");
+    assert_eq!(schema_of(&path), expected);
+    let v11 = run(expected_schema(11)).expect("v11");
+    assert_ne!(expected, v11);
+    for name in [
+        "resource_categories",
+        "resource_categories_parent_id_name_key_idx",
+        "resource_categories_parent_id_idx",
+        "resource_articles",
+        "resource_articles_category_id_idx",
+        "resource_article_tags",
+        "resource_article_tags_tag_key_idx",
+        "resource_images",
+        "resource_images_article_id_idx",
+        "resource_link_choices",
+        "resource_link_choices_url_idx",
+    ] {
+        assert!(
+            expected.iter().any(|r| r.1 == name),
+            "{name} missing from the V12 schema"
+        );
+        assert!(
+            !v11.iter().any(|r| r.1 == name),
+            "{name} present in the V11 schema"
+        );
+    }
+}
+
+/// Every row of every table of `path` that exists at version 11, as SQL literals.
+fn rows_of_version_11(path: &Path) -> Vec<(String, Vec<String>)> {
+    use sqlx::Row;
+    let tables: Vec<String> = run(expected_schema(11))
+        .expect("v11")
+        .into_iter()
+        .filter(|(kind, name, _, _)| {
+            kind == "table" && !name.starts_with("sqlite_") && name != "_sqlx_migrations"
+        })
+        .map(|(_, name, _, _)| name)
+        .collect();
+    run(async {
+        let options = SqliteConnectOptions::new().filename(path);
+        let mut conn = SqliteConnection::connect_with(&options)
+            .await
+            .expect("open");
+        let mut out = Vec::new();
+        for table in tables {
+            let columns: Vec<String> =
+                sqlx::query_scalar("SELECT name FROM pragma_table_info(?1) ORDER BY cid")
+                    .bind(&table)
+                    .fetch_all(&mut conn)
+                    .await
+                    .expect("columns");
+            let literals: Vec<String> = columns.iter().map(|c| format!("quote({c})")).collect();
+            let sql = format!(
+                "SELECT {} FROM {table} ORDER BY 1",
+                literals.join(" || ',' || ")
+            );
+            let rows: Vec<String> = sqlx::query(sqlx::AssertSqlSafe(sql))
+                .fetch_all(&mut conn)
+                .await
+                .expect("rows")
+                .iter()
+                .map(|row| row.get(0))
+                .collect();
+            out.push((table, rows));
+        }
+        conn.close().await.expect("close");
+        out
+    })
+}
+
+/// Runs `sql` with the `CHECK`s and the foreign keys on.
+fn try_statement(path: &Path, sql: &str) -> Result<(), sqlx::Error> {
+    run(async {
+        let options = SqliteConnectOptions::new()
+            .filename(path)
+            .foreign_keys(true);
+        let mut conn = SqliteConnection::connect_with(&options)
+            .await
+            .expect("open");
+        let result = sqlx::raw_sql(sqlx::AssertSqlSafe(sql.to_string()))
+            .execute(&mut conn)
+            .await
+            .map(|_| ());
+        conn.close().await.expect("close");
+        result
+    })
+}
+
+#[test]
+fn v11_database_migrated_to_v12_keeps_its_rows() {
+    let dir = TempDir::new().expect("tmp");
+    let path = dir.path().join("homebase.db");
+    make_database(&path, 11, false);
+    try_statement(&path, &v11_rows_sql()).expect("v11 rows");
+    let before = rows_of_version_11(&path);
+    assert!(before.iter().all(|(_, rows)| !rows.is_empty()));
+    migrate_for_real(&path);
+    assert_eq!(rows_of_version_11(&path), before);
+    assert_eq!(
+        schema_of(&path),
+        run(expected_schema(supported_schema_version())).expect("latest")
+    );
+    run(async {
+        let options = SqliteConnectOptions::new().filename(&path);
+        let mut conn = SqliteConnection::connect_with(&options)
+            .await
+            .expect("open");
+        let integrity: String = sqlx::query_scalar("PRAGMA integrity_check")
+            .fetch_one(&mut conn)
+            .await
+            .expect("integrity");
+        assert_eq!(integrity, "ok");
+        let violations = sqlx::query("PRAGMA foreign_key_check")
+            .fetch_all(&mut conn)
+            .await
+            .expect("foreign keys");
+        assert!(violations.is_empty());
+        conn.close().await.expect("close");
+    });
+}
+
+/// `n` times the letter `a`, as an SQL expression.
+fn repeated_a(n: usize) -> String {
+    format!("replace(hex(zeroblob({n})), '00', 'a')")
+}
+
+/// `(what, statement)`: statements on the healthy fixture that each break a `CHECK` of V12.
+fn forged_resource_cases() -> Vec<(&'static str, String)> {
+    let category = |set: &str| format!("UPDATE resource_categories SET {set}");
+    let image = |set: &str| format!("UPDATE resource_images SET {set}");
+    let link = |url: &str| format!("UPDATE resource_link_choices SET url = {url}");
+    vec![
+        ("category parent is itself", category("parent_id = id")),
+        (
+            "category name of 61 characters",
+            category(&format!("name = {}", repeated_a(61))),
+        ),
+        ("category name key empty", category("name_key = ''")),
+        ("category instant", category("updated_at = '2026-01-01'")),
+        (
+            "article body of 100001 characters",
+            format!(
+                "UPDATE resource_articles SET body = {}",
+                repeated_a(100_001)
+            ),
+        ),
+        (
+            "article body with NUL",
+            "UPDATE resource_articles SET body = 'a' || char(0)".into(),
+        ),
+        (
+            "tag key of 97 characters",
+            format!(
+                "UPDATE resource_article_tags SET tag_key = {}",
+                repeated_a(97)
+            ),
+        ),
+        ("image path traversal", image("path = 'images/../x.webp'")),
+        (
+            "image path of another id",
+            image("path = 'images/00000000-0000-4000-8000-000000000001.webp'"),
+        ),
+        (
+            "image path extension",
+            image("path = 'images/' || id || '.png'"),
+        ),
+        ("image width 0", image("width = 0")),
+        ("image height 4097", image("height = 4097")),
+        ("image size above 5 MiB", image("byte_size = 5242881")),
+        ("image orphaned instant", image("orphaned_at = 'x'")),
+        ("link javascript", link("'javascript:alert(1)'")),
+        ("link ftp", link("'ftp://a.example/'")),
+        ("link without host", link("'https://'")),
+        ("link upper case scheme", link("'HTTPS://a.example/'")),
+        ("link with a space", link("'https://a.example/a b'")),
+        ("link not ASCII", link("'https://a.example/é'")),
+        ("link with NUL", link("'https://a.example/' || char(0)")),
+        (
+            "link of 2049 bytes",
+            link(&format!("'https://a.example/' || {}", repeated_a(2_031))),
+        ),
+        (
+            "link unknown choice",
+            "UPDATE resource_link_choices SET choice = 'maybe'".into(),
+        ),
+    ]
+}
+
+#[test]
+fn every_forged_resource_row_is_refused_by_the_schema_and_by_the_validation() {
+    for (what, sql) in &forged_resource_cases() {
+        let work = TempDir::new().expect("tmp");
+        let db = work.path().join("m.db");
+        make_healthy_database(&db);
+        let error = try_statement(&db, sql).expect_err(what);
+        assert!(
+            error.to_string().contains("CHECK constraint"),
+            "{what}: {error}"
+        );
+
+        let dir = TempDir::new().expect("tmp");
+        let path = healthy_archive(&dir, sql);
+        assert_eq!(refused(&path), ArchiveProblem::IntegrityFailed, "{what}");
+    }
+}
+
+#[test]
+fn a_link_of_2048_bytes_is_accepted() {
+    let url = format!("'https://a.example/' || {}", repeated_a(2_030));
+    let sql = format!("UPDATE resource_link_choices SET url = {url}");
+    let work = TempDir::new().expect("tmp");
+    let db = work.path().join("m.db");
+    make_healthy_database(&db);
+    try_statement(&db, &sql).expect("accepted by the schema");
+    let dir = TempDir::new().expect("tmp");
+    try_extract(&healthy_archive(&dir, &sql)).expect("accepted");
+}
+
+/// The indexes and foreign keys of V12, which no `CHECK` covers.
+#[test]
+fn v12_enforces_uniqueness_and_foreign_keys() {
+    let work = TempDir::new().expect("tmp");
+    let db = work.path().join("m.db");
+    make_healthy_database(&db);
+    let at = "2026-01-01T00:00:00.000Z";
+    let other = "00000000-0000-4000-8000-000000000001";
+    let category = |parent: &str, key: &str| {
+        format!(
+            "INSERT INTO resource_categories (id, parent_id, name, name_key, created_at, updated_at) \
+             VALUES ('{other}', {parent}, 'Cat', '{key}', '{at}', '{at}')"
+        )
+    };
+    let link = format!(
+        "INSERT INTO resource_link_choices (id, url, choice, created_at, updated_at) \
+         VALUES ('{other}', 'https://example.com/', 'blocked', '{at}', '{at}')"
+    );
+    for (what, sql, wanted) in [
+        (
+            "two roots of the same name",
+            category("NULL", "cat"),
+            "UNIQUE",
+        ),
+        ("duplicate address", link, "UNIQUE"),
+        (
+            "parent category in use",
+            format!(
+                "{}; DELETE FROM resource_categories WHERE id = '{CATEGORY}'",
+                category(&format!("'{CATEGORY}'"), "child")
+            ),
+            "FOREIGN KEY",
+        ),
+    ] {
+        let error = try_statement(&db, &sql).expect_err(what);
+        assert!(error.to_string().contains(wanted), "{what}: {error}");
+    }
+    // Deleting the article removes its tags and keeps its image, detached.
+    let delete = format!("DELETE FROM resource_articles WHERE id = '{ARTICLE}'");
+    try_statement(&db, &delete).expect("delete");
+    let probe = format!(
+        "CREATE TEMP TABLE probe (ok INTEGER CHECK (ok = 1)); \
+         INSERT INTO probe SELECT \
+           (SELECT COUNT(*) FROM resource_article_tags) = 0 \
+           AND (SELECT COUNT(*) FROM resource_images WHERE id = '{IMAGE}' AND article_id IS NULL) = 1"
+    );
+    try_statement(&db, &probe).expect("tags gone, image detached");
 }

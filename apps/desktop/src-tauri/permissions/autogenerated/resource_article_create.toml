@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-resource-article-create"
+description = "Enables the resource_article_create command without any pre-configured scope."
+commands.allow = ["resource_article_create"]
+
+[[permission]]
+identifier = "deny-resource-article-create"
+description = "Denies the resource_article_create command without any pre-configured scope."
+commands.deny = ["resource_article_create"]

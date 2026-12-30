@@ -147,6 +147,21 @@ fn main_window_permissions_are_exactly_the_expected_ones() {
             "allow-goal-add-progress",
             "allow-goal-set-archived",
             "allow-goal-delete",
+            "allow-resource-category-list",
+            "allow-resource-category-create",
+            "allow-resource-category-update",
+            "allow-resource-category-delete",
+            "allow-resource-article-list",
+            "allow-resource-article-get",
+            "allow-resource-article-create",
+            "allow-resource-article-update",
+            "allow-resource-article-delete",
+            "allow-resource-search-page",
+            "allow-resource-image-add",
+            "allow-resource-image-read",
+            "allow-resource-link-list",
+            "allow-resource-link-set",
+            "allow-resource-link-delete",
             "opener:allow-open-url",
         ]
     );
@@ -1091,6 +1106,131 @@ fn goal_sql_guard_detects_each_pattern_and_not_the_module_path() {
         assert_eq!(goal_sql_patterns(sample).len(), 1, "{sample}");
     }
     assert!(goal_sql_patterns("data::goals::goal_list,").is_empty());
+}
+
+/// Spec resources §2.10: fifteen permissions for the fifteen `resource_*` commands, nothing else.
+#[test]
+fn resource_commands_add_exactly_fifteen_permissions() {
+    let count = |prefix: &str| {
+        permissions()
+            .iter()
+            .filter(|p| p.as_str().is_some_and(|s| s.starts_with(prefix)))
+            .count()
+    };
+    assert_eq!(count("allow-resource-category-"), 4);
+    assert_eq!(count("allow-resource-article-"), 5);
+    assert_eq!(count("allow-resource-search-"), 1);
+    assert_eq!(count("allow-resource-image-"), 2);
+    assert_eq!(count("allow-resource-link-"), 3);
+    assert_eq!(count("allow-resource-"), 15);
+}
+
+const RESOURCE_TABLES: [&str; 5] = [
+    "resource_categories",
+    "resource_articles",
+    "resource_article_tags",
+    "resource_images",
+    "resource_link_choices",
+];
+
+/// Spec resources §2.10: the tables of V12 are named in `src/data/resources/` only.
+#[test]
+fn resource_sql_stays_in_data_resources() {
+    let migration = include_str!("../migrations/V12__resources.sql");
+    for table in RESOURCE_TABLES {
+        assert!(
+            migration.contains(&format!("CREATE TABLE {table} (")),
+            "{table} is not a table of V12"
+        );
+    }
+    let mut scanned_module = false;
+    for (path, text) in all_sources() {
+        if path.contains("/src/data/resources/") {
+            scanned_module = true;
+            continue;
+        }
+        if path.contains("/tests/") {
+            continue;
+        }
+        let production = production_part(&text);
+        for table in RESOURCE_TABLES {
+            assert!(
+                !production.contains(table),
+                "{path} mentions {table} outside data/resources"
+            );
+        }
+    }
+    assert!(scanned_module);
+}
+
+/// Every `.rs` file of `src/data/resources/`, tests included.
+fn resource_sources() -> Vec<(String, String)> {
+    let mut files = Vec::new();
+    rust_sources(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src/data/resources"),
+        &mut files,
+    );
+    assert!(files.len() >= 7, "the resource module was not scanned");
+    files
+        .into_iter()
+        .map(|file| {
+            let path = file.to_string_lossy().replace('\\', "/");
+            let text = fs::read_to_string(&file).expect("read source");
+            (path, text)
+        })
+        .collect()
+}
+
+/// Spec resources §2.10: the fifteen commands live in `src/data/resources/`, and none takes a
+/// path, a file, a directory, a name, an extension or a URL. (The `url` field of
+/// `ResourceLinkChoiceInputDto` is stored data, never opened by Rust.)
+#[test]
+fn resource_commands_take_no_path() {
+    let forbidden = ["path", "file", "dir", "name", "ext", "url"];
+    let mut commands = 0;
+    for (path, text) in resource_sources() {
+        for chunk in production_part(&text).split("#[tauri::command").skip(1) {
+            commands += 1;
+            for name in parameter_names(chunk) {
+                assert!(
+                    !forbidden.iter().any(|word| name.contains(word)),
+                    "a resource command of {path} takes `{name}`"
+                );
+            }
+        }
+    }
+    assert_eq!(commands, 15, "commands of src/data/resources");
+    for (path, text) in all_sources() {
+        if path.contains("/src/data/resources/") {
+            continue;
+        }
+        for chunk in production_part(&text).split("#[tauri::command").skip(1) {
+            let declared = chunk.split("fn ").nth(1).expect("a fn");
+            assert!(
+                !declared.starts_with("resource_"),
+                "{path} declares a resource command"
+            );
+        }
+    }
+}
+
+/// Spec resources §2.10: the addresses of article links are never opened or fetched by Rust.
+#[test]
+fn resource_links_are_never_opened_by_rust() {
+    for (path, text) in resource_sources() {
+        for needle in ["opener", "open_url", "NetClient"] {
+            assert!(!text.contains(needle), "{path} contains {needle}");
+        }
+    }
+}
+
+/// Spec resources §2.10. The `ignore` attribute is removed with the last Rust lot of phase 4.
+#[test]
+#[ignore = "phase 4 en cours"]
+fn no_resource_stub_remains() {
+    for (path, text) in resource_sources() {
+        assert!(!text.contains("STUB("), "{path} still has a stub");
+    }
 }
 
 /// Paths listed in each `generate_handler!` of `lib.rs`, in order.

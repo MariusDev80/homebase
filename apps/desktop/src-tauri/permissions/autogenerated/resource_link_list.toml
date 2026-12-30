@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-resource-link-list"
+description = "Enables the resource_link_list command without any pre-configured scope."
+commands.allow = ["resource_link_list"]
+
+[[permission]]
+identifier = "deny-resource-link-list"
+description = "Denies the resource_link_list command without any pre-configured scope."
+commands.deny = ["resource_link_list"]

@@ -26,6 +26,9 @@ pub enum DataError {
     Unavailable,
     /// Any other database error (logged by code only).
     Database,
+    /// Reading or writing an image file failed (only the `ErrorKind` is logged, never the path).
+    #[allow(dead_code)] // used from lot R3
+    Storage,
 }
 
 impl DataError {

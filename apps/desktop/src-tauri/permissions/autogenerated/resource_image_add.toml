@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-resource-image-add"
+description = "Enables the resource_image_add command without any pre-configured scope."
+commands.allow = ["resource_image_add"]
+
+[[permission]]
+identifier = "deny-resource-image-add"
+description = "Denies the resource_image_add command without any pre-configured scope."
+commands.deny = ["resource_image_add"]

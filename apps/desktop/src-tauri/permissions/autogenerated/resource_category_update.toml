@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-resource-category-update"
+description = "Enables the resource_category_update command without any pre-configured scope."
+commands.allow = ["resource_category_update"]
+
+[[permission]]
+identifier = "deny-resource-category-update"
+description = "Denies the resource_category_update command without any pre-configured scope."
+commands.deny = ["resource_category_update"]

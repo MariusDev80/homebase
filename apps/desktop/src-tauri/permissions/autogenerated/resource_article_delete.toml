@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-resource-article-delete"
+description = "Enables the resource_article_delete command without any pre-configured scope."
+commands.allow = ["resource_article_delete"]
+
+[[permission]]
+identifier = "deny-resource-article-delete"
+description = "Denies the resource_article_delete command without any pre-configured scope."
+commands.deny = ["resource_article_delete"]

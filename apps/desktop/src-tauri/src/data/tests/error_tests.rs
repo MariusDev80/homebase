@@ -66,6 +66,7 @@ fn serializes_with_a_snake_case_kind() {
         (DataError::CorruptData, "corrupt_data"),
         (DataError::Unavailable, "unavailable"),
         (DataError::Database, "database"),
+        (DataError::Storage, "storage"),
     ] {
         assert_eq!(json(&error), format!(r#"{{"kind":"{kind}"}}"#));
     }

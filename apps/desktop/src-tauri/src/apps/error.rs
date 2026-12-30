@@ -55,7 +55,8 @@ impl From<DataError> for AppLauncherError {
             | DataError::Constraint
             | DataError::Forbidden
             | DataError::CorruptData
-            | DataError::Database => Self::Storage,
+            | DataError::Database
+            | DataError::Storage => Self::Storage,
         }
     }
 }
