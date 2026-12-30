@@ -298,6 +298,15 @@
               <button
                 type="button"
                 class="btn btn-compact"
+                data-testid="insert-article-link"
+                [disabled]="d.missing()"
+                (click)="openArticlePicker()"
+              >
+                {{ 'resources.picker.button' | transloco }}
+              </button>
+              <button
+                type="button"
+                class="btn btn-compact"
                 data-testid="insert-image"
                 [disabled]="d.missing()"
                 (click)="imageInput.click()"
@@ -314,6 +323,49 @@
                 (change)="onImageFiles($event)"
               />
             </div>
+            @if (picker(); as session) {
+              @defer (on immediate) {
+                <app-article-picker-dialog
+                  [excludeId]="session.draft.id"
+                  (closed)="onArticlePicked($event)"
+                />
+              } @error {
+                @if (pickerRetried()) {
+                  @defer (on immediate) {
+                    <app-article-picker-dialog
+                      [excludeId]="session.draft.id"
+                      (closed)="onArticlePicked($event)"
+                    />
+                  } @error {
+                    <div role="alert" class="flash flash-danger" data-testid="picker-load-failed">
+                      <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
+                      <span>{{ 'resources.picker.openError' | transloco }}</span>
+                      <button
+                        type="button"
+                        class="btn btn-compact ml-auto"
+                        data-testid="picker-load-close"
+                        (click)="onArticlePicked(null)"
+                      >
+                        {{ 'resources.picker.cancel' | transloco }}
+                      </button>
+                    </div>
+                  }
+                } @else {
+                  <div role="alert" class="flash flash-danger" data-testid="picker-load-error">
+                    <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
+                    <span>{{ 'resources.picker.openError' | transloco }}</span>
+                    <button
+                      type="button"
+                      class="btn btn-compact ml-auto"
+                      data-testid="picker-load-retry"
+                      (click)="pickerRetried.set(true)"
+                    >
+                      {{ 'resources.picker.retry' | transloco }}
+                    </button>
+                  </div>
+                }
+              }
+            }
             <label for="article-body" class="sr-only">
               {{ 'resources.editor.bodyLabel' | transloco }}
             </label>

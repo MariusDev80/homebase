@@ -14,6 +14,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { buildCategoryTree } from '../../core/resources/category-tree';
+import { escapeMarkdownText } from '../../core/resources/escape-markdown';
 import { ResourceStore } from '../../core/resources/resource.store';
 import { PendingWrites } from '../../core/widgets';
 import { DataError } from '../../data';
@@ -26,15 +27,33 @@ import { ArticleImages } from './images/article-images';
 import { CanvasImageNormalizer } from './images/canvas-image-normalizer';
 import { ImageNormalizer } from './images/image-normalizer';
 import { ImageUploads } from './images/image-uploads';
+import {
+  ArticlePickerDialogComponent,
+  type ArticlePick,
+} from './links/article-picker-dialog.component';
 import { MarkdownViewComponent } from './markdown/markdown-view.component';
 
 type State = 'loading' | 'ready' | 'absent' | 'error' | 'unavailable';
 type Tab = 'write' | 'preview';
 
+/** What was being written when the article picker opened. */
+interface PickerSession {
+  readonly draft: ArticleDraft;
+  readonly start: number;
+  readonly end: number;
+}
+
 /** Editor of an article, saved as it is typed (spec resources 5.5). */
 @Component({
   selector: 'app-article-editor-page',
-  imports: [RouterLink, TranslocoPipe, MarkdownViewComponent, ArticleImages],
+  imports: [
+    RouterLink,
+    TranslocoPipe,
+    MarkdownViewComponent,
+    ArticleImages,
+    // Only used inside @defer blocks: loaded on demand.
+    ArticlePickerDialogComponent,
+  ],
   providers: [{ provide: ImageNormalizer, useExisting: CanvasImageNormalizer }],
   templateUrl: './article-editor.page.html',
   styleUrl: './article-editor.page.css',
@@ -68,6 +87,10 @@ export class ArticleEditorPage implements LeavableEditor {
   /** One per draft, so that nothing of an article shows on another. */
   protected readonly uploads = signal<ImageUploads | null>(null);
   protected readonly tab = signal<Tab>('write');
+  /** Non null while the article picker is wanted. */
+  protected readonly picker = signal<PickerSession | null>(null);
+  /** Angular remembers that a @defer block failed to load: the retry goes through a second one. */
+  protected readonly pickerRetried = signal(false);
   /** Address of a departure that was refused; null: nothing to show. */
   protected readonly blockedUrl = signal<string | null>(null);
   protected readonly leaving = signal(false);
@@ -116,6 +139,7 @@ export class ArticleEditorPage implements LeavableEditor {
     this.draft()?.dispose();
     this.draft.set(null);
     this.uploads.set(null);
+    this.picker.set(null);
     this.state.set('loading');
     this.tab.set('write');
     this.blockedUrl.set(null);
@@ -199,6 +223,29 @@ export class ArticleEditorPage implements LeavableEditor {
     area.setSelectionRange(end, end);
   }
 
+  protected openArticlePicker(): void {
+    const draft = this.draft();
+    const area = this.textarea()?.nativeElement;
+    if (!draft || !area) return;
+    this.pickerRetried.set(false);
+    this.picker.set({ draft, start: area.selectionStart, end: area.selectionEnd });
+  }
+
+  /** The picker answered, or was dismissed: back to the text, then the link if there is one. */
+  protected onArticlePicked(pick: ArticlePick | null): void {
+    const session = this.picker();
+    this.picker.set(null);
+    const area = this.textarea()?.nativeElement;
+    if (!session || !area || this.destroyed || this.draft() !== session.draft) return;
+    area.focus();
+    // An image added meanwhile went after the selection, which is therefore still in place.
+    area.setSelectionRange(session.start, session.end);
+    if (pick === null) return;
+    const selected = area.value.slice(session.start, session.end);
+    const text = selected === '' || /[\r\n]/.test(selected) ? pick.title : selected;
+    this.insertAtSelection(`[${escapeMarkdownText(text)}](resources/${pick.id})`);
+  }
+
   protected onTitle(event: Event): void {
     this.draft()?.setTitle((event.target as HTMLInputElement).value);
   }
@@ -262,6 +309,8 @@ export class ArticleEditorPage implements LeavableEditor {
     if (this.discarding || !draft) return true;
     await draft.flush();
     if (!draft.hasUnsaved()) return true;
+    // The banner has to be reachable.
+    this.picker.set(null);
     this.blockedUrl.set(url);
     this.afterRender(() => this.retryButton()?.nativeElement.focus());
     return false;

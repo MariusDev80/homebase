@@ -201,6 +201,7 @@
       "refine": "Affinez votre recherche",
       "search": "Rechercher un article par son titre",
       "loading": "Chargement des articles…",
+      "openError": "La fenêtre de choix n'a pas pu s'ouvrir.",
       "loadError": "Impossible de lire les articles.",
       "retry": "Réessayer",
       "noOther": "Aucun autre article",
