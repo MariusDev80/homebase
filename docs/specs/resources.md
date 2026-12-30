@@ -325,10 +325,13 @@ Ligne par identifiant ; extension déduite de `path` (deux formes possibles, sin
 ### 2.9 Balayage
 ```rust
 /// Appelé par backup::daily::tick, qui tient déjà le BusyGuard. Ne rend jamais d'erreur : journalise.
-pub(crate) fn sweep(root: &DataRoot, clock: &dyn Clock);
+/// `may_erase` : faux si la dernière sauvegarde automatique a échoué.
+pub(crate) fn sweep(root: &DataRoot, clock: &dyn Clock, may_erase: bool);
 ```
 Dans `tick`, **après** la sauvegarde du jour, à chaque tour (premier à 2 minutes, puis chaque heure), que la sauvegarde ait été due ou non. Un échec du balayage ne modifie pas `last_auto_error`. Base absente ou schéma antérieur à 12 : ne rien faire.
-1. `orphaned_at = now` si l'image n'en a pas et que son article est absent ou que `instr(body, path) = 0`.
+
+*Amendements après la revue de R3 (2026-12-30)* : une citation se cherche par l'**identifiant** de l'image, comme l'affichage, et non par son chemin exact ; aucun effacement (étape 4) si la dernière sauvegarde automatique a échoué ; horloge antérieure au plus grand `updated_at` des images et des articles : seule l'étape 2 est faite.
+1. `orphaned_at = now` si l'image n'en a pas et que son article est absent ou que `instr(body, id) = 0`.
 2. `orphaned_at = NULL` si l'image est de nouveau citée par son article.
 3. Sous `BEGIN IMMEDIATE`, **une transaction par fichier**, adopter tout fichier ordinaire `<uuid>.webp` ou `<uuid>.gif` accepté par `inspect` et dont **l'identifiant** (pas le chemin) n'a pas de ligne ; `<id>.webp` et `<id>.gif` présents ensemble (archive forgée) : le second est laissé et compté, sans bloquer les autres. Ligne créée : sans article, `orphaned_at = now`. Les autres fichiers sont laissés et comptés dans le journal.
 4. Pour chaque image avec `orphaned_at <= now - 30 jours`, une transaction : supprimer la ligne **en revérifiant la condition**, effacer le fichier (absent = réussi), valider ; échec d'effacement → annuler.

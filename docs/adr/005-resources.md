@@ -190,7 +190,7 @@ Seul changement : `blob:` dans `img-src`. `dangerousDisableAssetCspModification`
 | R1 | XSS par un article (texte collé) : une XSS donne accès aux commandes de l'application | trois barrières : HTML neutralisé, listes blanches sans `src`, CSP ; vecteurs testés séparément sur chacune des deux premières |
 | R2 | Faille future de DOMPurify | ni `IN_PLACE`, ni gabarits, ni éléments personnalisés, ni hooks ; mise à jour par Dependabot |
 | R3 | Poids des sauvegardes | plafond RD5 ; mesure à la revue de phase |
-| R4 | Image perdue par le balayage | effacement différé, réversible tant que l'article la cite de nouveau, après la sauvegarde du jour. Une horloge système très en avance peut raccourcir le délai : accepté |
+| R4 | Image perdue par le balayage | effacement différé, réversible tant que l'article la cite de nouveau, après la sauvegarde du jour, et jamais si elle a échoué. Une horloge système très en avance peut raccourcir le délai : accepté. Restauration de la base seule : une image déjà en attente depuis plus de 30 jours dans l'archive est effacée au premier balayage ; l'archive `pre-restore`, complète, la garde : accepté |
 | R5 | Image piégée (bombe de décompression) | dimensions lues avant dessin (S1) ; décodage dans le processus isolé, dont l'arrêt ne touche ni la base ni les fichiers |
 | R6 | Front compromis | il peut écrire des images conformes et bornées, sans jamais choisir un chemin ; il ne peut pas effacer de fichier directement |
 | R7 | Métadonnées dans les GIF gardés tels quels | commentaires possibles, pas d'EXIF ; accepté |
