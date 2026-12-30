@@ -1,7 +1,7 @@
 @let s = session();
 <div
   role="group"
-  class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto"
+  class="flex flex-col gap-3"
   data-testid="stopwatch-detail"
   [attr.aria-label]="'widgets.timers.detail.group' | transloco: { name: s?.label || defaultName() }"
   (keydown.escape)="back()"

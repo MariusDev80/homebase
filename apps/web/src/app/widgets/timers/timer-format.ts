@@ -6,7 +6,7 @@ export type Translate = (key: string, params?: Record<string, unknown>) => strin
 
 export const MS_PER_MINUTE = 60_000;
 export const MAX_MINUTES = Math.floor(SCHEDULE_LIMITS.durationMaxMs / MS_PER_MINUTE);
-export const PRESET_MINUTES: readonly number[] = [1, 5, 10, 15, 30];
+export const PRESET_MINUTES: readonly number[] = [1, 5, 10, 15, 30, 45];
 
 export type DurationParse =
   | { readonly kind: 'ok'; readonly ms: number }

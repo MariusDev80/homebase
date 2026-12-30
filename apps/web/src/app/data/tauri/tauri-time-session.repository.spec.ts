@@ -63,6 +63,20 @@ describe('TauriTimeSessionRepository', () => {
     expect(invoke).toHaveBeenLastCalledWith('session_delete', { id: 's1' });
   });
 
+  it('pause, resume, acknowledge', async () => {
+    await repo.pause('s1');
+    expect(invoke).toHaveBeenLastCalledWith('session_pause', { id: 's1' });
+    await repo.resume('s1');
+    expect(invoke).toHaveBeenLastCalledWith('session_resume', { id: 's1' });
+    await repo.acknowledge('s1');
+    expect(invoke).toHaveBeenLastCalledWith('session_acknowledge', { id: 's1' });
+  });
+
+  it('restart sends a new id', async () => {
+    await repo.restart('s1');
+    expect(invoke).toHaveBeenCalledWith('session_restart', { id: 's1', newId: 'generated-id' });
+  });
+
   it('is unavailable outside Tauri', async () => {
     vi.mocked(isTauri).mockReturnValue(false);
     await expect(repo.stop('s1')).rejects.toMatchObject({ kind: 'unavailable' });

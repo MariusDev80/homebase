@@ -236,4 +236,15 @@ describe('ReminderStore', () => {
       await expect(store.skipNext(store.reminders()[0])).rejects.toBe(failure);
     });
   });
+
+  it('creates an alarm and shows its delivery by itself at the due time', async () => {
+    const store = await create();
+    const alarm = await store.create({ ...INPUT, alarm: true });
+    expect(alarm.alarm).toBe(true);
+    repo.schedule(alarm.id, '2026-11-16T10:00:30.000Z', '2026-11-16T11:00:30');
+    await store.refresh();
+    repo.addDelivery({ reminderId: alarm.id, alarm: true });
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(store.unseen().map((d) => d.alarm)).toEqual([true]);
+  });
 });

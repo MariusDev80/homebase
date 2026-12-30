@@ -89,7 +89,9 @@ export class ReminderStore {
     }
   }
 
-  create(input: ReminderInput & { readonly id?: string }): Promise<Reminder> {
+  create(
+    input: ReminderInput & { readonly id?: string; readonly alarm?: boolean },
+  ): Promise<Reminder> {
     return this.act(() => this.repository.create(input), true);
   }
 

@@ -53,6 +53,7 @@ export class FakeReminderRepository implements ReminderRepository {
       outcome: 'on_time',
       skippedCount: 0,
       seenAt: null,
+      alarm: false,
       createdAt: now,
       ...delivery,
     });
@@ -70,7 +71,9 @@ export class FakeReminderRepository implements ReminderRepository {
     );
   }
 
-  async create(input: ReminderInput & { readonly id?: string }): Promise<Reminder> {
+  async create(
+    input: ReminderInput & { readonly id?: string; readonly alarm?: boolean },
+  ): Promise<Reminder> {
     this.calls.create++;
     this.check();
     this.validate(input);
@@ -80,7 +83,7 @@ export class FakeReminderRepository implements ReminderRepository {
     const id = input.id ?? `reminder-${++this.counter}`;
     if (this.items.some((r) => r.id === id)) throw new DataError('conflict', 'Id already used');
     const now = this.clock.nowIso();
-    const reminder = this.build(id, input, now, now);
+    const reminder = this.build(id, input, input.alarm ?? false, now, now);
     this.items.push(reminder);
     return reminder;
   }
@@ -91,7 +94,8 @@ export class FakeReminderRepository implements ReminderRepository {
     this.validate(input);
     const existing = this.items.find((r) => r.id === id);
     if (!existing) throw new DataError('not_found', 'Reminder not found');
-    const next = this.build(id, input, existing.createdAt, this.clock.nowIso());
+    const now = this.clock.nowIso();
+    const next = this.build(id, input, existing.alarm, existing.createdAt, now);
     this.items = this.items.map((r) => (r.id === id ? next : r));
     return next;
   }
@@ -153,7 +157,13 @@ export class FakeReminderRepository implements ReminderRepository {
       throw new DataError('invalid_input', 'exdates');
   }
 
-  private build(id: string, input: ReminderInput, createdAt: string, updatedAt: string): Reminder {
+  private build(
+    id: string,
+    input: ReminderInput,
+    alarm: boolean,
+    createdAt: string,
+    updatedAt: string,
+  ): Reminder {
     return {
       id,
       title: input.title,
@@ -165,6 +175,7 @@ export class FakeReminderRepository implements ReminderRepository {
       nextFireAt: null,
       nextFireKey: null,
       status: input.enabled ? 'finished' : 'disabled',
+      alarm,
       createdAt,
       updatedAt,
     };

@@ -49,6 +49,22 @@ export class TauriTimeSessionRepository implements TimeSessionRepository {
     return invokeCommand<TimeSession>('session_stop', { id });
   }
 
+  pause(id: string): Promise<TimeSession> {
+    return invokeCommand<TimeSession>('session_pause', { id });
+  }
+
+  resume(id: string): Promise<TimeSession> {
+    return invokeCommand<TimeSession>('session_resume', { id });
+  }
+
+  restart(id: string): Promise<TimeSession> {
+    return invokeCommand<TimeSession>('session_restart', { id, newId: this.newId() });
+  }
+
+  acknowledge(id: string): Promise<TimeSession> {
+    return invokeCommand<TimeSession>('session_acknowledge', { id });
+  }
+
   rename(id: string, label: string): Promise<TimeSession> {
     return invokeCommand<TimeSession>('session_rename', { id, label });
   }

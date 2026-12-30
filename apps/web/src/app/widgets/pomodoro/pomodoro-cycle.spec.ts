@@ -26,6 +26,9 @@ function session(
     endsAt: startedAt,
     endedAt: endReason === null ? null : startedAt,
     endReason,
+    pausedAt: null,
+    pausedMs: 0,
+    ringing: false,
     createdAt: startedAt,
     updatedAt: startedAt,
   };

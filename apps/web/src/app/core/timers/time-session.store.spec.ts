@@ -60,7 +60,7 @@ describe('TimeSessionStore', () => {
     await elapse(1);
     expect(repo.calls.listRunning).toBe(3);
     expect(store.running()).toEqual([]);
-    expect(store.recent()[0].endReason).toBe('completed');
+    expect(store.ringing()[0].endReason).toBe('completed');
   });
 
   it('stop, rename and remove re-read after each action', async () => {
@@ -177,5 +177,42 @@ describe('TimeSessionStore', () => {
       await store.loadMoreHistory();
       expect(repo.calls.history).toBe(1);
     });
+  });
+
+  it('keeps the ringing sessions apart until they are acknowledged', async () => {
+    const store = await create();
+    const tea = await store.start({ kind: 'countdown', label: 'Tea', durationMs: 5000 });
+    await elapse(6000);
+    expect(store.running()).toEqual([]);
+    expect(store.ringing().map((s) => s.id)).toEqual([tea.id]);
+    expect(store.recent()).toEqual([]);
+    // A ringing session has no deadline left to watch.
+    const reads = repo.calls.listRunning;
+    await elapse(60_000);
+    expect(repo.calls.listRunning).toBe(reads);
+    await store.acknowledge(tea.id);
+    expect(store.ringing()).toEqual([]);
+    expect(store.recent().map((s) => s.id)).toEqual([tea.id]);
+  });
+
+  it('pauses (no deadline), resumes and restarts', async () => {
+    const store = await create();
+    const tea = await store.start({ kind: 'countdown', label: 'Tea', durationMs: 10_000 });
+    await elapse(4000);
+    await store.pause(tea.id);
+    const reads = repo.calls.listRunning;
+    await elapse(3_600_000);
+    expect(repo.calls.listRunning).toBe(reads);
+    expect(store.running()[0].pausedAt).not.toBeNull();
+    await store.resume(tea.id);
+    expect(store.running()[0]).toMatchObject({ pausedAt: null, pausedMs: 3_600_000 });
+    const again = await store.restart(tea.id);
+    expect(again.id).not.toBe(tea.id);
+    expect(again.label).toBe('Tea');
+    expect(store.running().map((s) => s.id)).toEqual([again.id]);
+    await elapse(10_999);
+    expect(store.ringing()).toEqual([]);
+    await elapse(1);
+    expect(store.ringing().map((s) => s.id)).toEqual([again.id]);
   });
 });
