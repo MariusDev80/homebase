@@ -15,10 +15,12 @@ export function plannedMs(session: TimeSession): number | null {
   return Math.max(0, durationBetween(session.startedAt, session.endsAt) - session.pausedMs);
 }
 
-/** Time left of a countdown, frozen while paused; null for a stopwatch. */
+/** Time left of a countdown, frozen while paused, at most the planned one; null for a stopwatch. */
 export function remainingMs(session: TimeSession, now: InstantIso): number | null {
-  if (session.endsAt === null) return null;
-  return Math.max(0, durationBetween(session.pausedAt ?? now, session.endsAt));
+  const planned = plannedMs(session);
+  if (session.endsAt === null || planned === null) return null;
+  const left = durationBetween(session.pausedAt ?? now, session.endsAt);
+  return Math.min(planned, Math.max(0, left));
 }
 
 /** Elapsed share of the planned duration, between 0 and 1. */

@@ -39,7 +39,7 @@
         data-testid="timers-ring"
         [attr.data-ring-id]="row.key"
       >
-        <div class="min-w-0 flex-1">
+        <div class="min-w-0 grow basis-40">
           <p class="m-0 truncate font-semibold" data-testid="timers-ring-name">
             <bdi>{{ row.name }}</bdi>
           </p>
@@ -64,8 +64,9 @@
           type="button"
           class="btn btn-primary btn-compact"
           data-testid="timers-ring-done"
+          data-action="done"
           [attr.aria-label]="'widgets.timers.acknowledgeOf' | transloco: { name: row.name }"
-          (click)="acknowledge(row)"
+          (click)="acknowledge($event, row)"
         >
           {{ 'widgets.timers.acknowledge' | transloco }}
         </button>
@@ -253,7 +254,7 @@
                             [attr.aria-label]="
                               'widgets.timers.stopOf' | transloco: { name: card.name }
                             "
-                            (click)="stop(card.id, 'countdown')"
+                            (click)="stop($event, card.id, 'countdown')"
                           >
                             <i class="pi pi-times-circle" aria-hidden="true"></i>
                           </button>
@@ -470,7 +471,7 @@
                           [attr.aria-label]="
                             'widgets.timers.stopOf' | transloco: { name: card.name }
                           "
-                          (click)="stop(card.id, 'stopwatch')"
+                          (click)="stop($event, card.id, 'stopwatch')"
                         >
                           <i class="pi pi-times-circle" aria-hidden="true"></i>
                         </button>
@@ -560,7 +561,7 @@
                 <ul class="m-0 list-none p-0" data-testid="timers-alarms">
                   @for (alarm of alarms(); track alarm.id) {
                     <li
-                      class="box-row flex items-center gap-2"
+                      class="box-row flex flex-wrap items-center gap-2"
                       data-testid="timers-alarm"
                       [attr.data-row-id]="alarm.id"
                     >
@@ -571,18 +572,39 @@
                         </p>
                         <p class="m-0 text-xs text-fg-muted">{{ alarm.day }}</p>
                       </div>
-                      <button
-                        type="button"
-                        class="btn btn-invisible btn-icon btn-compact btn-danger"
-                        data-testid="timers-alarm-remove"
-                        [attr.aria-label]="
-                          'widgets.timers.removeAlarm'
-                            | transloco: { name: alarm.name, time: alarm.time }
-                        "
-                        (click)="removeAlarm(alarm.id)"
-                      >
-                        <i class="pi pi-trash" aria-hidden="true"></i>
-                      </button>
+                      @if (confirmingAlarm() === alarm.id) {
+                        <button
+                          type="button"
+                          class="btn btn-compact btn-danger"
+                          data-testid="timers-alarm-confirm-yes"
+                          (keydown.escape)="cancelRemoveAlarm()"
+                          (click)="removeAlarm($event, alarm.id)"
+                        >
+                          {{ 'widgets.timers.confirmYes' | transloco }}
+                        </button>
+                        <button
+                          type="button"
+                          class="btn btn-compact"
+                          data-testid="timers-alarm-confirm-no"
+                          (keydown.escape)="cancelRemoveAlarm()"
+                          (click)="cancelRemoveAlarm()"
+                        >
+                          {{ 'widgets.timers.confirmNo' | transloco }}
+                        </button>
+                      } @else {
+                        <button
+                          type="button"
+                          class="btn btn-invisible btn-icon btn-compact btn-danger"
+                          data-testid="timers-alarm-remove"
+                          [attr.aria-label]="
+                            'widgets.timers.removeAlarm'
+                              | transloco: { name: alarm.name, time: alarm.time }
+                          "
+                          (click)="askRemoveAlarm(alarm.id)"
+                        >
+                          <i class="pi pi-trash" aria-hidden="true"></i>
+                        </button>
+                      }
                     </li>
                   }
                 </ul>

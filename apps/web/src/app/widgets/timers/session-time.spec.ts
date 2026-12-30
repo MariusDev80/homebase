@@ -60,6 +60,7 @@ describe('session durations', () => {
   it('never goes negative and keeps the ratio within 0 and 1', () => {
     expect(elapsedMs(session(), '2026-11-16T09:00:00.000Z')).toBe(0);
     expect(remainingMs(session(), '2026-11-16T12:00:00.000Z')).toBe(0);
+    expect(remainingMs(session(), '2026-11-16T09:59:59.000Z')).toBe(10 * MIN);
     expect(progressRatio(session(), '2026-11-16T09:00:00.000Z')).toBe(0);
     expect(progressRatio(session(), '2026-11-16T12:00:00.000Z')).toBe(1);
   });

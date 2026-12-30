@@ -215,4 +215,28 @@ describe('TimeSessionStore', () => {
     await elapse(1);
     expect(store.ringing().map((s) => s.id)).toEqual([again.id]);
   });
+
+  it('keeps watching the deadline when the re-read at the due time fails', async () => {
+    const store = await create();
+    await store.start({ kind: 'countdown', label: 'Tea', durationMs: 5000 });
+    const read = vi.spyOn(repo, 'listRunning').mockRejectedValue(new DataError('busy', 'busy'));
+    await elapse(60_000);
+    // Back-off: 1, 2, 4, 8, 16 s..., not a tight loop.
+    expect(read.mock.calls.length).toBeGreaterThan(2);
+    expect(read.mock.calls.length).toBeLessThan(8);
+    read.mockRestore();
+    await elapse(30_000);
+    expect(store.ringing()).toHaveLength(1);
+    expect(store.error()).toBeNull();
+  });
+
+  it('stops watching when the backend is unavailable', async () => {
+    const store = await create();
+    await store.start({ kind: 'countdown', label: 'Tea', durationMs: 5000 });
+    const read = vi
+      .spyOn(repo, 'listRunning')
+      .mockRejectedValue(new DataError('unavailable', 'no tauri'));
+    await elapse(120_000);
+    expect(read).toHaveBeenCalledTimes(1);
+  });
 });

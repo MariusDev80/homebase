@@ -1091,10 +1091,28 @@ describe('TimersComponent', () => {
       const remove = t.all('timers-alarm-remove')[0];
       expect(remove.getAttribute('aria-label')).toBe("Supprimer l'alarme Ce soir de 18:30");
       await t.click(remove);
+      expect(t.reminders.calls.remove).toBe(0);
+      expect(document.activeElement).toBe(t.q('timers-alarm-confirm-no'));
+      await t.click(t.q('timers-alarm-confirm-no'));
+      expect(document.activeElement).toBe(t.all('timers-alarm-remove')[0]);
+      await t.click(t.all('timers-alarm-remove')[0]);
+      t.q('timers-alarm-confirm-no')?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+      await t.settle();
+      expect(t.q('timers-alarm-confirm-yes')).toBeNull();
+      await t.click(t.all('timers-alarm-remove')[0]);
+      // The second click of a double click does not confirm.
+      t.q('timers-alarm-confirm-yes')?.dispatchEvent(new MouseEvent('click', { detail: 2 }));
+      await t.settle();
+      expect(t.reminders.calls.remove).toBe(0);
+      await t.click(t.q('timers-alarm-confirm-yes'));
       expect(t.all('timers-alarm')).toHaveLength(1);
       expect(document.activeElement).toBe(t.q('timers-alarm-remove'));
-      t.reminders.failNext(new DataError('busy', 'busy'));
       await t.click(t.q('timers-alarm-remove'));
+      t.reminders.failNext(new DataError('busy', 'busy'));
+      await t.click(t.q('timers-alarm-confirm-yes'));
+      expect(document.activeElement).toBe(t.q('timers-alarm-remove'));
       expect(t.text('timers-action-error')).toContain('Homebase est occupé');
       expect(t.all('timers-alarm')).toHaveLength(1);
     });
@@ -1118,6 +1136,152 @@ describe('TimersComponent', () => {
         prepare: (_, reminders) => reminders.failNext(new DataError('busy', 'busy')),
       });
       expect(t.q('timers-alarm-load-error')).not.toBeNull();
+    });
+  });
+
+  describe('ringing focus and narrow layout', () => {
+    async function start(t: Awaited<ReturnType<typeof render>>, seconds: number, name: string) {
+      await t.type('timers-minutes', '0');
+      await t.type('timers-seconds', String(seconds));
+      await t.type('timers-label', name);
+      await t.click(t.q('timers-start'));
+    }
+
+    it('gives the focus to the next Terminer, never to Relancer', async () => {
+      const t = await render();
+      await start(t, 5, 'Un');
+      await start(t, 5, 'Deux');
+      await t.elapse(6000);
+      expect(t.all('timers-ring')).toHaveLength(2);
+      await t.click(t.all('timers-ring-done')[0]);
+      expect(t.all('timers-ring')).toHaveLength(1);
+      expect(document.activeElement).toBe(t.q('timers-ring-done'));
+      expect(t.sessions.calls.restart).toBe(0);
+    });
+
+    it('lets the buttons wrap below the name', async () => {
+      const t = await render();
+      await start(t, 5, 'Un');
+      await t.elapse(6000);
+      const block = t.q('timers-ring-name')?.parentElement;
+      expect(block?.className).toContain('basis-40');
+      expect(block?.className).not.toContain('flex-1');
+    });
+
+    it('moves the focus to Terminer when the timer under it ends by itself', async () => {
+      const t = await render();
+      await start(t, 5, 'Un');
+      t.q('timers-row-pause')?.focus();
+      await t.elapse(5000);
+      expect(t.q('timers-row-pause')).toBeNull();
+      await t.elapse(1000);
+      expect(document.activeElement).toBe(t.q('timers-ring-done'));
+    });
+
+    it('moves the focus as well when a re-read finds the timer ended', async () => {
+      const t = await render();
+      await start(t, 5, 'Un');
+      t.q('timers-row-restart')?.focus();
+      t.clock.advance(10_000);
+      window.dispatchEvent(new Event('focus'));
+      await t.settle();
+      await t.settle();
+      expect(document.activeElement).toBe(t.q('timers-ring-done'));
+    });
+
+    it('does not take the focus from elsewhere', async () => {
+      const t = await render();
+      await start(t, 5, 'Un');
+      t.q('timers-label')?.focus();
+      await t.elapse(6000);
+      expect(document.activeElement).toBe(t.q('timers-label'));
+    });
+
+    it('leaves a focus moved away between 0 and the re-read', async () => {
+      const t = await render();
+      await start(t, 5, 'Un');
+      t.q('timers-row-pause')?.focus();
+      await t.elapse(5000);
+      t.q('timers-label')?.focus();
+      await t.elapse(1000);
+      expect(document.activeElement).toBe(t.q('timers-label'));
+    });
+  });
+
+  describe('instants between two ticks', () => {
+    it('never shows more than the planned duration', async () => {
+      const t = await render({ now: '2026-11-16T10:00:00.400Z' });
+      // The clock moves, the one second tick does not.
+      t.clock.advance(300);
+      await t.click(t.q('timers-start'));
+      expect(t.text('timers-row-clock')).toBe('5:00');
+      t.clock.advance(300);
+      await t.click(t.q('timers-row-restart'));
+      expect(t.text('timers-row-clock')).toBe('5:00');
+    });
+
+    it('does not step a resumed stopwatch back', async () => {
+      const t = await render({ now: '2026-11-16T10:00:00.400Z' });
+      await t.startStopwatch();
+      t.clock.advance(10_300);
+      await t.click(t.q('timers-stopwatch-pause'));
+      expect(t.text('timers-stopwatch-clock')).toBe('0:10');
+      t.clock.advance(60_000);
+      await t.click(t.q('timers-stopwatch-pause'));
+      expect(t.text('timers-stopwatch-clock')).toBe('0:10');
+    });
+
+    it('keeps the seconds of the planned duration only', async () => {
+      const t = await render();
+      await t.type('timers-minutes', '1');
+      await t.type('timers-seconds', '30');
+      await t.click(t.q('timers-start'));
+      expect(t.text('timers-row-detail')).toContain('1 min 30 s');
+    });
+  });
+
+  describe('double clicks and fields', () => {
+    const second = async (t: Awaited<ReturnType<typeof render>>, id: string) => {
+      t.q(id)?.dispatchEvent(new MouseEvent('click', { detail: 2, bubbles: true }));
+      await t.settle();
+    };
+
+    it('ignores the second click of a double click on the stop buttons', async () => {
+      const t = await render();
+      await t.click(t.q('timers-start'));
+      await second(t, 'timers-row-stop');
+      await t.startStopwatch();
+      await second(t, 'timers-stopwatch-stop');
+      expect(t.sessions.calls.stop).toBe(0);
+      t.q('timers-stopwatch-stop')?.dispatchEvent(new MouseEvent('click', { detail: 1 }));
+      await t.settle();
+      expect(t.sessions.calls.stop).toBe(1);
+    });
+
+    async function unreadable() {
+      const t = await render();
+      const input = t.q<HTMLInputElement>('timers-minutes')!;
+      Object.defineProperty(input, 'validity', { value: { badInput: true }, configurable: true });
+      await t.type('timers-minutes', '');
+      await t.type('timers-seconds', '30');
+      return t;
+    }
+
+    it('keeps the unreadable flag when the current tab is clicked again', async () => {
+      const t = await unreadable();
+      await t.tab('timer');
+      await t.click(t.q('timers-start'));
+      expect(t.sessions.calls.start).toBe(0);
+      expect(t.q('timers-duration-error')).not.toBeNull();
+    });
+
+    it('forgets it once the fields were recreated', async () => {
+      const t = await unreadable();
+      await t.click(t.q('timers-history'));
+      await t.click(t.q('timer-history-back'));
+      expect(t.q<HTMLInputElement>('timers-minutes')?.value).toBe('');
+      await t.click(t.q('timers-start'));
+      expect(t.sessions.calls.start).toBe(1);
     });
   });
 });

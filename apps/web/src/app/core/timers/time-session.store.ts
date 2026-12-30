@@ -93,8 +93,11 @@ export class TimeSessionStore {
       this.refresher.arm(nextDeadline(running));
     } catch (error) {
       if (mine !== this.sequence) return;
-      this.errorState.set(asDataError(error));
-      this.refresher.arm(null);
+      const failure = asDataError(error);
+      this.errorState.set(failure);
+      // What is due still has to show up: keep watching it, unless there is no backend.
+      if (failure.kind === 'unavailable') this.refresher.arm(null);
+      else this.refresher.rearm();
     } finally {
       this.reading--;
       if (mine === this.sequence) this.loadingState.set(false);

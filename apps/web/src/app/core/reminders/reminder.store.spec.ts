@@ -247,4 +247,33 @@ describe('ReminderStore', () => {
     await vi.advanceTimersByTimeAsync(31_000);
     expect(store.unseen().map((d) => d.alarm)).toEqual([true]);
   });
+
+  it('keeps watching the deadline when the re-read at the due time fails', async () => {
+    const r = await repo.create(INPUT);
+    repo.schedule(r.id, '2026-11-16T10:00:30.000Z', '2026-11-16T11:00:30');
+    const store = await create();
+    const read = vi.spyOn(repo, 'list').mockRejectedValue(new DataError('busy', 'busy'));
+    const tick = async (ms: number) => {
+      clock.advance(ms);
+      await vi.advanceTimersByTimeAsync(ms);
+    };
+    await tick(31_000);
+    for (let i = 0; i < 30; i++) await tick(1000);
+    expect(read.mock.calls.length).toBeGreaterThan(2);
+    expect(read.mock.calls.length).toBeLessThan(8);
+    read.mockRestore();
+    repo.addDelivery({ reminderId: r.id, alarm: true });
+    await tick(30_000);
+    expect(store.unseen()).toHaveLength(1);
+  });
+
+  it('stops watching when the backend is unavailable', async () => {
+    const r = await repo.create(INPUT);
+    repo.schedule(r.id, '2026-11-16T10:00:30.000Z', '2026-11-16T11:00:30');
+    await create();
+    const read = vi.spyOn(repo, 'list').mockRejectedValue(new DataError('unavailable', 'no tauri'));
+    clock.advance(120_000);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(read).toHaveBeenCalledTimes(1);
+  });
 });

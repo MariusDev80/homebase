@@ -34,8 +34,8 @@ import {
   MAX_MINUTES,
   PRESET_MINUTES,
   commandErrorKey,
-  durationLabel,
   parseTimerDuration,
+  plannedLabel,
   sessionNameKey,
 } from './timer-format';
 import { TimerHistoryComponent } from './timer-history.component';
@@ -104,7 +104,17 @@ export class TimersComponent {
   private readonly transloco = inject(TranslocoService);
   private readonly injector = inject(Injector);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
-  private readonly now = createNowSignal(1000, inject(DestroyRef));
+  private readonly tick = createNowSignal(1000, inject(DestroyRef));
+  /** The instant of the last re-read: an action happens between two ticks. */
+  private readonly readAt = computed(() => {
+    this.store.running();
+    return this.clock.nowIso();
+  });
+  private readonly now = computed(() => {
+    const tick = this.tick();
+    const read = this.readAt();
+    return tick > read ? tick : read;
+  });
 
   protected readonly view = signal<View>('main');
   protected readonly tab = signal<Tab>('timer');
@@ -127,6 +137,8 @@ export class TimersComponent {
   private readonly secondsBad = signal(false);
   protected readonly busy = signal(false);
   protected readonly alarmBusy = signal(false);
+  /** Alarm whose deletion is being confirmed. */
+  protected readonly confirmingAlarm = signal<string | null>(null);
 
   protected readonly tabs = TABS;
   protected readonly presets = PRESET_MINUTES;
@@ -213,6 +225,8 @@ export class TimersComponent {
   );
 
   private opener = 'history-timer';
+  /** Timer that ended with the focus in its card: its "Terminer" is to receive it. */
+  private endedWithFocus: string | null = null;
   /** Keys of the rows with an action in progress (no double restart). */
   private readonly pending = new Set<string>();
   /** The lists when the last action failed: a later successful re-read clears the message. */
@@ -231,6 +245,34 @@ export class TimersComponent {
         }
       });
     });
+    // Runs before the view is updated: the card that is about to lose its buttons is still there.
+    effect(() => {
+      const atZero = this.timers()
+        .filter((c) => c.finished)
+        .map((c) => c.id);
+      const ringing = this.store.ringing().map((s) => s.id);
+      untracked(() => this.followFocus(atZero, ringing));
+    });
+  }
+
+  /** Moves the focus of a timer that ended by itself to its "Terminer", and only then. */
+  private followFocus(atZero: readonly string[], ringing: readonly string[]): void {
+    const root = this.host.nativeElement;
+    const active = root.ownerDocument.activeElement;
+    const card = active?.closest('[data-testid="timers-row"]');
+    const inCard = card && root.contains(card) ? card.getAttribute('data-row-id') : null;
+    if (inCard !== null && (atZero.includes(inCard) || ringing.includes(inCard))) {
+      this.endedWithFocus = inCard;
+    }
+    const id = this.endedWithFocus;
+    if (id === null) return;
+    // The focus went elsewhere in the meantime: leave it there.
+    const lost = active === null || active === root.ownerDocument.body || inCard === id;
+    if (!lost) this.endedWithFocus = null;
+    else if (ringing.includes(id)) {
+      this.endedWithFocus = null;
+      this.focusFirst(`[data-ring-id="${id}"] [data-action="done"]`);
+    } else if (!atZero.includes(id)) this.endedWithFocus = null;
   }
 
   private elementIds(instance: string) {
@@ -285,7 +327,7 @@ export class TimersComponent {
         progress: 0,
       };
     }
-    const duration = durationLabel(planned, (k, p) => this.t(k, p));
+    const duration = plannedLabel(planned, (k, p) => this.t(k, p));
     return {
       ...base,
       clock: formatClock(remaining, 'ceil'),
@@ -301,10 +343,16 @@ export class TimersComponent {
   }
 
   protected selectTab(tab: Tab): void {
-    // The number fields are recreated empty of unreadable text.
+    if (tab === this.tab()) return;
+    this.resetFields();
+    this.confirmingAlarm.set(null);
+    this.tab.set(tab);
+  }
+
+  /** The number fields are recreated empty of unreadable text. */
+  private resetFields(): void {
     this.minutesBad.set(false);
     this.secondsBad.set(false);
-    this.tab.set(tab);
   }
 
   protected onTabKey(event: KeyboardEvent): void {
@@ -431,7 +479,17 @@ export class TimersComponent {
     if (done) this.focusFirst(`[data-row-id="${created}"] [data-action="restart"]`);
   }
 
-  protected async stop(id: string, kind: 'countdown' | 'stopwatch'): Promise<void> {
+  /** The second click of a double click: the list has moved, it may aim at another row. */
+  private repeated(event: MouseEvent): boolean {
+    return event.detail > 1;
+  }
+
+  protected async stop(
+    event: MouseEvent,
+    id: string,
+    kind: 'countdown' | 'stopwatch',
+  ): Promise<void> {
+    if (this.repeated(event)) return;
     const list = kind === 'countdown' ? this.timers : this.stopwatches;
     const before = list();
     if (!(await this.act(id, () => this.store.stop(id)))) return;
@@ -443,7 +501,8 @@ export class TimersComponent {
     );
   }
 
-  protected async acknowledge(row: RingRow): Promise<void> {
+  protected async acknowledge(event: MouseEvent, row: RingRow): Promise<void> {
+    if (this.repeated(event)) return;
     const before = this.ringing();
     const { delivery, sessionId } = row;
     const done =
@@ -471,9 +530,31 @@ export class TimersComponent {
     }
   }
 
-  protected async removeAlarm(id: string): Promise<void> {
+  protected askRemoveAlarm(id: string): void {
+    this.actionError.set(null);
+    this.confirmingAlarm.set(id);
+    this.focusFirst('[data-testid="timers-alarm-confirm-no"]');
+  }
+
+  protected cancelRemoveAlarm(): void {
+    const id = this.confirmingAlarm();
+    if (id === null) return;
+    this.confirmingAlarm.set(null);
+    this.focusFirst(`[data-row-id="${id}"] [data-testid="timers-alarm-remove"]`);
+  }
+
+  protected async removeAlarm(event: MouseEvent, id: string): Promise<void> {
+    if (this.repeated(event)) return;
     const before = this.alarms();
-    if (!(await this.act(id, () => this.reminders.remove(id), 'alarm'))) return;
+    const done = await this.act(id, () => this.reminders.remove(id), 'alarm');
+    this.confirmingAlarm.set(null);
+    if (!done) {
+      this.focusFirst(
+        `[data-row-id="${id}"] [data-testid="timers-alarm-remove"]`,
+        '[data-focus-key="alarm-heading"]',
+      );
+      return;
+    }
     const next = this.following(before, this.alarms(), (a) => a.id, id);
     this.focusFirst(
       next === undefined ? '' : `[data-row-id="${next.id}"] button`,
@@ -498,7 +579,7 @@ export class TimersComponent {
     const after = this.ringing();
     const next = this.following(before, after, (r) => r.key, removed) ?? after[0];
     this.focusFirst(
-      next === undefined ? '' : `[data-ring-id="${next.key}"] button`,
+      next === undefined ? '' : `[data-ring-id="${next.key}"] [data-action="done"]`,
       '[role="tab"][aria-selected="true"]',
       '[data-testid="timer-history-back"], [data-testid="stopwatch-detail-back"]',
     );
@@ -630,6 +711,7 @@ export class TimersComponent {
   protected closePanel(): void {
     if (this.view() === 'main') return;
     const opener = this.opener;
+    this.resetFields();
     this.view.set('main');
     this.detailId.set(null);
     afterNextRender(

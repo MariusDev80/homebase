@@ -40,6 +40,14 @@ export function durationLabel(ms: number, t: Translate): string {
   return t('duration.seconds', { s: seconds });
 }
 
+/** `durationLabel` with the seconds kept, for a planned duration ("1 min 30 s"). */
+export function plannedLabel(ms: number, t: Translate): string {
+  const { days, hours, minutes, seconds } = durationParts(ms);
+  const label = durationLabel(ms, t);
+  if (seconds === 0 || days + hours + minutes === 0) return label;
+  return `${label} ${t('duration.seconds', { s: seconds })}`;
+}
+
 export function sessionNameKey(kind: TimeSessionKind): string {
   switch (kind) {
     case 'stopwatch':
