@@ -36,6 +36,8 @@ const FORBIDDEN = [
   'resource_article_list',
   'resource_search_page',
   'resource_image_add',
+  // MiniSearch (resources search), loaded by import() from core/search and by the Resources route.
+  'MiniSearch: document does not have ID field',
 ];
 // Must appear in no .js file of the dist at all (no relevance guard: absence is the goal).
 const FORBIDDEN_EVERYWHERE = ['plugin:sql'];

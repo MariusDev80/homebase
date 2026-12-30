@@ -158,17 +158,56 @@
         @if (managing()) {
           <app-category-manager (closed)="closeManager()" />
         } @else {
+          <input
+            #searchField
+            type="search"
+            class="field w-full"
+            autocomplete="off"
+            spellcheck="false"
+            data-testid="resources-search"
+            [attr.aria-label]="'resources.list.search' | transloco"
+            [attr.maxlength]="maxLength"
+            [placeholder]="'resources.list.search' | transloco"
+            [value]="typed()"
+            (input)="onSearch(searchField)"
+          />
+          <p role="status" class="py-1 text-xs text-fg-muted">
+            @if (searching()) {
+              <span data-testid="resources-searching">
+                <i class="pi pi-spin pi-spinner" aria-hidden="true"></i>
+                {{ 'resources.list.searching' | transloco }}
+              </span>
+            }
+          </p>
+          @if (searchFailed()) {
+            <p role="alert" class="flash flash-danger" data-testid="resources-search-error">
+              <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
+              {{ 'resources.list.searchError' | transloco }}
+              <button
+                type="button"
+                class="btn btn-compact"
+                data-testid="resources-search-retry"
+                (click)="retrySearch()"
+              >
+                {{ 'resources.list.retry' | transloco }}
+              </button>
+            </p>
+          }
           <p role="status" class="sr-only" data-testid="resources-count">
-            {{
-              (rows().length === 1 ? 'resources.list.countOne' : 'resources.list.count')
-                | transloco: { count: rows().length }
-            }}
+            @if (!searching()) {
+              {{
+                (rows().length === 1 ? 'resources.list.countOne' : 'resources.list.count')
+                  | transloco: { count: rows().length }
+              }}
+            }
           </p>
           @if (store.articles().length === 0) {
             <div class="empty-state" data-testid="resources-empty">
               <i class="pi pi-book" aria-hidden="true"></i>
               <p>{{ 'resources.list.empty' | transloco }}</p>
             </div>
+          } @else if (firstSearch() || (searching() && rows().length === 0)) {
+            <!-- The status above says that the search is under way. -->
           } @else if (rows().length === 0) {
             <div class="empty-state" data-testid="resources-no-result">
               <i class="pi pi-filter" aria-hidden="true"></i>

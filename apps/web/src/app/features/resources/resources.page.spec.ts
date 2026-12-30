@@ -4,7 +4,9 @@ import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { DataError, SETTINGS_REPOSITORY } from '../../data';
+import type { ResourceSearchPage } from '../../data/resources';
 import { RESOURCE_REPOSITORY } from '../../data/resources.tokens';
+import { ResourceStore } from '../../core/resources/resource.store';
 import { provideAppI18n } from '../../core/i18n';
 import { AppLock } from '../../core/lock';
 import {
@@ -191,6 +193,84 @@ describe('ResourcesPage', () => {
       expect(url()).toBe('/resources');
       await TestBed.inject(Router).navigateByUrl('/elsewhere');
       expect(url()).toBe('/resources');
+    });
+  });
+
+  describe('search field', () => {
+    beforeEach(seed);
+    const field = (): HTMLInputElement => one<HTMLInputElement>('resources-search');
+
+    it('filters from the URL, together with the category and the tag', async () => {
+      await render(`/resources?q=alpha&category=${categoryId('Dev')}&tag=outil`);
+      expect(field().value).toBe('alpha');
+      expect(titles()).toEqual(['Alpha']);
+      await type(field(), 'bravo');
+      expect(titles()).toEqual([]);
+      expect(all('resources-no-result')).toHaveLength(1);
+      expect(url()).toContain('tag=outil');
+      expect(url()).toContain('category=');
+      await click(one('resources-show-all'));
+      expect(url()).toBe('/resources');
+      expect(field().value).toBe('');
+      expect(titles()).toHaveLength(4);
+    });
+
+    it('adds no history entry per keystroke and keeps q across filters', async () => {
+      await render();
+      await click(filterLink('Dev'));
+      for (const value of ['b', 'br', 'bra']) await type(field(), value);
+      expect(url()).toBe(`/resources?category=${categoryId('Dev')}&q=bra`);
+      expect(titles()).toEqual(['Bravo']);
+      await click(one('filter-all'));
+      expect(url()).toBe('/resources?q=bra');
+      TestBed.inject(Location).back();
+      await flush();
+      expect(url()).toBe(`/resources?category=${categoryId('Dev')}&q=bra`);
+      TestBed.inject(Location).back();
+      await flush();
+      expect(url()).toBe('/resources');
+      expect(field().value).toBe('');
+    });
+
+    it('keeps the filter and the field under the lock', async () => {
+      await render();
+      TestBed.inject(AppLock).lock('restore');
+      await type(field(), 'alpha');
+      expect(url()).toBe('/resources');
+      expect(field().value).toBe('');
+      expect(titles()).toHaveLength(4);
+    });
+
+    it('waits without saying that nothing matches', async () => {
+      let answer: (page: ResourceSearchPage) => void = () => undefined;
+      vi.spyOn(repository, 'searchPage').mockReturnValue(
+        new Promise<ResourceSearchPage>((resolve) => (answer = resolve)),
+      );
+      await render('/resources?q=alpha');
+      expect(one('resources-searching').textContent).toContain('Recherche');
+      expect(all('resources-no-result')).toHaveLength(0);
+      answer({ documents: [], next: null });
+      await flush();
+      expect(all('resources-searching')).toHaveLength(0);
+      expect(all('resources-no-result')).toHaveLength(1);
+    });
+
+    it('says that the search failed, keeps the list and retries', async () => {
+      vi.spyOn(repository, 'searchPage').mockRejectedValueOnce(new DataError('unknown', 'boom'));
+      await render('/resources?q=alpha');
+      expect(one('resources-search-error').textContent).toContain('a échoué');
+      expect(titles()).toHaveLength(4);
+      await click(one('resources-search-retry'));
+      expect(all('resources-search-error')).toHaveLength(0);
+      expect(titles()).toEqual(['Alpha']);
+      expect(document.activeElement).toBe(field());
+    });
+
+    it('follows a written article', async () => {
+      await render('/resources?q=alpha');
+      await TestBed.inject(ResourceStore).removeArticle(fakeResourceId(100));
+      await flush();
+      expect(titles()).toEqual([]);
     });
   });
 

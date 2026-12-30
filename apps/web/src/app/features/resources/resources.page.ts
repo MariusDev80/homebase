@@ -5,15 +5,19 @@ import {
   Injector,
   afterNextRender,
   computed,
+  effect,
   inject,
+  linkedSignal,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NgTemplateOutlet } from '@angular/common';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { CATEGORY_COLLATOR, buildCategoryTree } from '../../core/resources/category-tree';
+import { ResourceSearch } from '../../core/resources/resource-search';
 import { ResourceStore } from '../../core/resources/resource.store';
 import { TimeDisplay } from '../../core/time/time-display';
 import type { ResourceArticleSummary } from '../../data/resources';
@@ -32,6 +36,8 @@ interface ArticleRow {
   readonly date: string;
 }
 
+const QUERY_MAX_LENGTH = 200;
+
 /** List of the articles with its filters, kept in the URL (spec resources 5.2). */
 @Component({
   selector: 'app-resources-page',
@@ -43,12 +49,33 @@ export class ResourcesPage {
   protected readonly store = inject(ResourceStore);
   private readonly time = inject(TimeDisplay);
   private readonly injector = inject(Injector);
-  private readonly params = toSignal(inject(ActivatedRoute).queryParamMap, { requireSync: true });
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  private readonly search = inject(ResourceSearch);
+  private readonly params = toSignal(this.route.queryParamMap, { requireSync: true });
+  private readonly searchField = viewChild<ElementRef<HTMLInputElement>>('searchField');
   private readonly heading = viewChild<ElementRef<HTMLElement>>('heading');
   private readonly manageButton = viewChild<ElementRef<HTMLButtonElement>>('manageButton');
 
   protected readonly uncategorized = UNCATEGORIZED;
+  protected readonly maxLength = QUERY_MAX_LENGTH;
   protected readonly managing = signal(false);
+
+  private readonly urlQuery = computed(() =>
+    (this.params().get('q') ?? '').slice(0, QUERY_MAX_LENGTH),
+  );
+  /** Content of the search field: ahead of the URL during the navigation. */
+  protected readonly typed = linkedSignal(() => this.urlQuery());
+  private readonly term = computed(() => this.urlQuery().trim());
+  /** Articles matching the last completed search; null without one. */
+  private readonly matches = signal<ReadonlySet<string> | null>(null);
+  protected readonly searching = signal(false);
+  protected readonly searchFailed = signal(false);
+  /** A first search is under way: there is nothing to show yet. */
+  protected readonly firstSearch = computed(
+    () => this.term() !== '' && this.matches() === null && !this.searchFailed(),
+  );
+  private searchToken = 0;
 
   protected readonly unavailable = computed(() => this.store.error()?.kind === 'unavailable');
   protected readonly tree = computed(() => buildCategoryTree(this.store.categories()));
@@ -93,7 +120,13 @@ export class ResourcesPage {
 
   protected readonly rows = computed<readonly ArticleRow[]>(() => {
     const tree = this.tree();
-    return filterArticles(this.store.articles(), this.filters(), tree).map((article) => ({
+    const matches = this.matches();
+    let articles = filterArticles(this.store.articles(), this.filters(), tree);
+    // Order kept (most recent first): `q` is a filter like the others.
+    if (this.term() !== '' && !this.searchFailed()) {
+      articles = articles.filter((article) => matches?.has(article.id));
+    }
+    return articles.map((article) => ({
       article,
       path: tree
         .categoryPath(article.categoryId ?? '')
@@ -108,6 +141,62 @@ export class ResourcesPage {
     const category = this.filters().category;
     return category === null || category === UNCATEGORIZED ? {} : { category };
   });
+
+  constructor() {
+    effect(() => {
+      const term = this.term();
+      const ready = this.store.status() === 'ready';
+      // A written or removed article changes the matches.
+      this.store.articles();
+      untracked(() => void this.runSearch(ready ? term : ''));
+    });
+  }
+
+  /** The URL holds the filter, without one history entry per keystroke. */
+  protected onSearch(field: HTMLInputElement): void {
+    const value = field.value;
+    this.typed.set(value);
+    void this.router
+      .navigate([], {
+        relativeTo: this.route,
+        queryParams: { q: value === '' ? null : value },
+        queryParamsHandling: 'merge',
+        replaceUrl: true,
+      })
+      .then((done) => {
+        // Refused (application lock): the field shows the filter in force again.
+        if (done === false && this.typed() === value) {
+          this.typed.set(this.urlQuery());
+          field.value = this.urlQuery();
+        }
+      });
+  }
+
+  /** The retry button disappears: the search field takes the focus. */
+  protected retrySearch(): void {
+    this.searchField()?.nativeElement.focus();
+    void this.runSearch(this.term());
+  }
+
+  private async runSearch(term: string): Promise<void> {
+    const token = ++this.searchToken;
+    this.searchFailed.set(false);
+    this.searching.set(term !== '');
+    if (term === '') {
+      this.matches.set(null);
+      return;
+    }
+    try {
+      const hits = await this.search.search(term, Number.POSITIVE_INFINITY);
+      if (token !== this.searchToken) return;
+      this.matches.set(new Set(hits.map((hit) => hit.id)));
+    } catch {
+      if (token !== this.searchToken) return;
+      this.matches.set(null);
+      this.searchFailed.set(true);
+    }
+    this.searching.set(false);
+  }
 
   protected toggleManager(): void {
     this.managing.update((open) => !open);
