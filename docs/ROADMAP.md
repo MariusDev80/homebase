@@ -140,7 +140,7 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
 - [x] (S) R0 : V12, contrats, 15 commandes enregistrées, gardes ; revue de V12 (O) avant tout `npm run dev`
 - [x] (S) R1 : catégories (Rust)
 - [x] (S) R2 : articles, tags, pages de recherche (Rust)
-- [ ] (S) R3 : images et balayage (Rust)
+- [x] (S) R3 : images et balayage (Rust)
 - [x] (S) R4 : données, magasin, dépendances (front)
 - [x] (S) R5 : rendu Markdown assaini
 - [x] (S) R6 : navigation, liste, catégories en arbre, filtres
