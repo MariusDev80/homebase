@@ -26,6 +26,8 @@ export class ImageUploads {
   private readonly pendingState = signal(0);
   private readonly failuresState = signal<readonly ImageUploadFailure[]>([]);
   private queue: Promise<void> = Promise.resolve();
+  /** Never reset, unlike the report: a waiter compares it. */
+  private failed = 0;
 
   readonly pending = this.pendingState.asReadonly();
   readonly failures = this.failuresState.asReadonly();
@@ -42,6 +44,20 @@ export class ImageUploads {
     }
   }
 
+  /**
+   * Waits until nothing is being added any more, the files added during the wait included.
+   * False when one of them failed meanwhile.
+   */
+  async settled(): Promise<boolean> {
+    const failedBefore = this.failed;
+    let awaited: Promise<void>;
+    do {
+      awaited = this.queue;
+      await awaited;
+    } while (awaited !== this.queue);
+    return this.failed === failedBefore;
+  }
+
   private async addOne(file: Blob, name: string | null): Promise<void> {
     try {
       if (!this.target.isCurrent()) return;
@@ -52,6 +68,7 @@ export class ImageUploads {
       const alt = name === null ? '' : escapeMarkdownText(name.replace(/\.[^.]*$/, ''));
       this.target.insert(image, alt);
     } catch (error) {
+      this.failed++;
       this.failuresState.update((failures) => [...failures, { name, reason: reasonOf(error) }]);
     } finally {
       this.pendingState.update((count) => count - 1);

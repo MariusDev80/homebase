@@ -103,6 +103,20 @@ describe('article images', () => {
     harness.detectChanges();
   }
 
+  /**
+   * A refused departure shows "Quitter sans enregistrer", the only one that does not wait for the
+   * images being added.
+   */
+  async function blockedDeparture(path: string): Promise<() => Promise<void>> {
+    vi.spyOn(repository, 'updateArticle').mockRejectedValue(new Error('disk'));
+    type(area(), 'x');
+    await navigate(path);
+    return async () => {
+      one('editor-blocked-leave').click();
+      await flush();
+    };
+  }
+
   /** Replaces a repository method by one that waits to be released. */
   function hold(method: 'addImage' | 'readImage') {
     const original = repository[method].bind(repository) as (...args: unknown[]) => Promise<never>;
@@ -290,8 +304,9 @@ describe('article images', () => {
     it('inserts nothing once the page is left', async () => {
       await edit();
       const held = hold('addImage');
+      const leave = await blockedDeparture('/resources');
       await choose(file('a.png'), file('b.png'));
-      await navigate('/resources');
+      await leave();
       held[0]!();
       await flush();
       expect(stored(A)!.body).toBe('');
@@ -304,8 +319,9 @@ describe('article images', () => {
       let ready!: (bytes: Uint8Array) => void;
       normalize.mockReturnValueOnce(new Promise((resolve) => (ready = resolve)));
       const add = vi.spyOn(repository, 'addImage');
+      const leave = await blockedDeparture(`/resources/${B}/edit`);
       await choose(file('a.png'));
-      await navigate(`/resources/${B}/edit`);
+      await leave();
       ready(new Uint8Array([1]));
       await flush();
       expect(add).not.toHaveBeenCalled();

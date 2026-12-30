@@ -307,8 +307,14 @@ export class ArticleEditorPage implements LeavableEditor {
   async canLeave(url: string): Promise<boolean> {
     const draft = this.draft();
     if (this.discarding || !draft) return true;
+    // An image being added goes into the text first, so that it is saved with it.
+    const uploads = this.uploads();
+    const added = uploads && uploads.pending() > 0 ? await uploads.settled() : true;
+    // Left without saving, or for another article, while waiting.
+    if (this.destroyed || this.draft() !== draft) return false;
     await draft.flush();
-    if (!draft.hasUnsaved()) return true;
+    // A failed addition refuses this departure only: the report on screen says why.
+    if (!draft.hasUnsaved()) return added;
     // The banner has to be reachable.
     this.picker.set(null);
     this.blockedUrl.set(url);

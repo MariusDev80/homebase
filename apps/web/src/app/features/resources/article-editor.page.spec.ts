@@ -19,7 +19,7 @@ const B = fakeResourceId(102);
 const C = fakeResourceId(103);
 const TRICKY = 'a]b *c* <d>';
 
-describe('article editor: article links', () => {
+describe('article editor', () => {
   let repository: FakeResourceRepository;
   let harness: RouterTestingHarness;
   let el: HTMLElement;
@@ -242,5 +242,107 @@ describe('article editor: article links', () => {
     expect(await navigate('/resources')).toBe(false);
     expect(find('article-picker-search')).toBeNull();
     expect(find('editor-blocked')).not.toBeNull();
+  });
+
+  describe('leaving while an image is being added', () => {
+    const tick = () => new Promise((resolve) => setTimeout(resolve));
+    const url = () => TestBed.inject(Router).url;
+    const cited = () =>
+      stored(A)!
+        .images.map((i) => `![a](${i.path})`)
+        .join('');
+    // The application is not stable while a guard is pending: no `whenStable` until it is over.
+    const leave = (path = '/resources') => TestBed.inject(Router).navigateByUrl(path);
+
+    /** An addition that waits to be released, or refused. */
+    async function adding(): Promise<{ release: () => void; fail: () => void }> {
+      const held = { release: (): void => undefined, fail: (): void => undefined };
+      normalize.mockImplementationOnce(
+        () =>
+          new Promise((resolve, reject) => {
+            held.release = () => resolve(new Uint8Array([9]));
+            held.fail = () => reject(new Error('broken'));
+          }),
+      );
+      await edit();
+      await choose(file('a.png'));
+      return held;
+    }
+
+    it('waits, then saves the text that cites the image', async () => {
+      const held = await adding();
+      let left = false;
+      const leaving = leave().then((done) => (left = done));
+      await tick();
+      expect(left).toBe(false);
+      expect(url()).toBe(`/resources/${A}/edit`);
+      held.release();
+      await leaving;
+      expect(url()).toBe('/resources');
+      expect(stored(A)!.body).toBe(cited());
+      expect(stored(A)!.images).toHaveLength(1);
+    });
+
+    it('waits for the images added during the wait', async () => {
+      const held = await adding();
+      const leaving = leave();
+      await tick();
+      const input = one<HTMLInputElement>('image-input');
+      Object.defineProperty(input, 'files', { configurable: true, value: [file('a.png')] });
+      input.dispatchEvent(new Event('change'));
+      held.release();
+      expect(await leaving).toBe(true);
+      expect(stored(A)!.images).toHaveLength(2);
+      expect(stored(A)!.body).toBe(cited());
+    });
+
+    it('refuses this departure once when the addition fails, keeping the rest saved', async () => {
+      const held = await adding();
+      write('gardé', 5);
+      const leaving = leave();
+      await tick();
+      held.fail();
+      expect(await leaving).toBe(false);
+      await flush();
+      expect(url()).toBe(`/resources/${A}/edit`);
+      expect(find('image-errors')).not.toBeNull();
+      expect(find('editor-blocked')).toBeNull();
+      expect(stored(A)!.body).toBe('gardé');
+      expect(await navigate('/resources')).toBe(true);
+    });
+
+    it('takes two attempts during the same addition', async () => {
+      const held = await adding();
+      const first = leave();
+      await tick();
+      const second = leave(`/resources/${B}`);
+      await tick();
+      held.release();
+      expect(await first).toBe(false);
+      expect(await second).toBe(true);
+      expect(url()).toBe(`/resources/${B}`);
+      expect(stored(A)!.body).toBe(cited());
+      expect(stored(A)!.images).toHaveLength(1);
+    });
+
+    it('never waits to leave without saving', async () => {
+      const writes = vi.spyOn(repository, 'updateArticle').mockRejectedValue(new Error('disk'));
+      const held = { release: (): void => undefined };
+      normalize.mockImplementationOnce(
+        () => new Promise((resolve) => (held.release = () => resolve(new Uint8Array([9])))),
+      );
+      await edit();
+      write('abandonné', 9);
+      expect(await navigate('/resources')).toBe(false);
+      await choose(file('a.png'));
+      const upload = vi.spyOn(repository, 'addImage');
+      writes.mockClear();
+      await click(one('editor-blocked-leave'));
+      expect(url()).toBe('/resources');
+      held.release();
+      await tick();
+      expect(upload).not.toHaveBeenCalled();
+      expect(writes).not.toHaveBeenCalled();
+    });
   });
 });
