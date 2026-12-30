@@ -31,6 +31,7 @@ pub mod dashboards;
 pub mod error;
 pub mod goals;
 pub mod notes;
+pub mod resources;
 pub mod search;
 pub mod settings;
 pub mod shortcuts;
