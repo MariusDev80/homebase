@@ -71,10 +71,15 @@ const HIDDEN = new RegExp(REMOVED_TEXT_CHARS.source, 'gu');
           </p>
         }
         <div>
-          <p class="text-xs font-semibold text-fg-muted">
+          <p id="external-link-address-label" class="text-xs font-semibold text-fg-muted">
             {{ 'resources.links.address' | transloco }}
           </p>
-          <div class="max-h-32 overflow-y-auto" tabindex="0">
+          <div
+            class="max-h-32 overflow-y-auto"
+            tabindex="0"
+            role="group"
+            aria-labelledby="external-link-address-label"
+          >
             <p class="font-mono text-xs break-all select-text" data-testid="link-address">
               <bdi dir="ltr">{{ address() }}</bdi>
             </p>

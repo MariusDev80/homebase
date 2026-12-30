@@ -6,8 +6,10 @@ import {
   Injector,
   afterNextRender,
   computed,
+  effect,
   inject,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -32,6 +34,9 @@ import {
   type ArticlePick,
 } from './links/article-picker-dialog.component';
 import { MarkdownViewComponent } from './markdown/markdown-view.component';
+
+/** An addition shorter than this does not flash a banner when leaving. */
+export const IMAGE_WAIT_BANNER_DELAY_MS = 500;
 
 type State = 'loading' | 'ready' | 'absent' | 'error' | 'unavailable';
 type Tab = 'write' | 'preview';
@@ -61,7 +66,7 @@ interface PickerSession {
   host: {
     '(document:visibilitychange)': 'onVisibility()',
     // A reload of the window destroys nothing: write what is pending before it happens.
-    '(window:beforeunload)': 'flush()',
+    '(window:beforeunload)': 'onBeforeUnload($event)',
   },
 })
 export class ArticleEditorPage implements LeavableEditor {
@@ -76,6 +81,8 @@ export class ArticleEditorPage implements LeavableEditor {
   private readonly retryButton = viewChild<ElementRef<HTMLButtonElement>>('retryButton');
   private readonly writeTab = viewChild<ElementRef<HTMLButtonElement>>('writeTab');
   private readonly previewTab = viewChild<ElementRef<HTMLButtonElement>>('previewTab');
+  private readonly blockedBanner = viewChild<ElementRef<HTMLElement>>('blockedBanner');
+  private readonly imageWaitBanner = viewChild<ElementRef<HTMLElement>>('imageWaitBanner');
 
   protected readonly counterFrom = BODY_COUNTER_FROM;
   protected readonly bodyMax = RESOURCE_LIMITS.bodyMaxChars;
@@ -94,6 +101,8 @@ export class ArticleEditorPage implements LeavableEditor {
   /** Address of a departure that was refused; null: nothing to show. */
   protected readonly blockedUrl = signal<string | null>(null);
   protected readonly leaving = signal(false);
+  /** A departure has been waiting for an image for a while. */
+  protected readonly waitingForImage = signal(false);
 
   private id = '';
   private sequence = 0;
@@ -124,6 +133,21 @@ export class ArticleEditorPage implements LeavableEditor {
       this.destroyed = true;
       // Last chance to write what was typed just before the page disappears.
       this.draft()?.dispose();
+    });
+    // The refusal is over as soon as nothing is left to save.
+    effect(() => {
+      const draft = this.draft();
+      if (!draft || this.blockedUrl() === null) return;
+      // What `hasUnsaved` depends on: a save, the tag field, the title.
+      draft.saveState();
+      draft.tagInput();
+      draft.titleProblem();
+      if (draft.hasUnsaved()) return;
+      untracked(() => {
+        const banner = this.blockedBanner();
+        this.blockedUrl.set(null);
+        this.keepFocus(banner);
+      });
     });
     inject(ActivatedRoute)
       .paramMap.pipe(takeUntilDestroyed())
@@ -176,7 +200,12 @@ export class ArticleEditorPage implements LeavableEditor {
    * inserting must check that the same article is still edited.
    */
   insertAtSelection(text: string): void {
-    if (this.replaceSelection(text)) this.textarea()?.nativeElement.focus();
+    const area = this.textarea()?.nativeElement;
+    const draft = this.draft();
+    if (!area || !draft || draft.missing()) return;
+    // Focused first: only then does the insertion join the undo history.
+    area.focus();
+    this.replaceSelection(text);
   }
 
   /** The files chosen with the "Image" button. */
@@ -266,19 +295,22 @@ export class ArticleEditorPage implements LeavableEditor {
   protected onTagInput(event: Event): void {
     const draft = this.draft();
     if (!draft) return;
-    const value = (event.target as HTMLInputElement).value;
-    draft.setTagInput(value);
-    if (value.includes(',')) draft.commitTags();
+    const field = event.target as HTMLInputElement;
+    draft.setTagInput(field.value);
+    if (field.value.includes(',')) this.commitTagField(draft, field);
   }
 
   protected onTagEnter(event: Event): void {
     event.preventDefault();
-    this.draft()?.commitTags();
+    const draft = this.draft();
+    if (draft) this.commitTagField(draft, event.target as HTMLInputElement);
   }
 
   protected onTagBlur(event: Event): void {
     // The window losing the focus leaves the field active: the tag is still being typed.
-    if (document.activeElement !== event.target) this.draft()?.commitTags();
+    const draft = this.draft();
+    if (!draft || document.activeElement === event.target) return;
+    this.commitTagField(draft, event.target as HTMLInputElement);
   }
 
   protected onTabKey(event: KeyboardEvent): void {
@@ -309,15 +341,35 @@ export class ArticleEditorPage implements LeavableEditor {
     if (document.visibilityState === 'hidden') this.flush();
   }
 
+  protected onBeforeUnload(event: Event): void {
+    const unsaved = (this.draft()?.hasUnsaved() ?? false) || (this.uploads()?.pending() ?? 0) > 0;
+    this.flush();
+    if (unsaved) event.preventDefault();
+  }
+
+  /** "Quitter sans attendre l'image": the text is still saved. */
+  protected leaveWithoutImage(): void {
+    this.uploads()?.abandon();
+  }
+
   async canLeave(url: string): Promise<boolean> {
     const draft = this.draft();
     if (this.discarding || !draft) return true;
-    // An image being added goes into the text first, so that it is saved with it.
     const uploads = this.uploads();
-    const added = uploads && uploads.pending() > 0 ? await uploads.settled() : true;
-    // Left without saving, or for another article, while waiting.
-    if (this.destroyed || this.draft() !== draft) return false;
-    await draft.flush();
+    let added = true;
+    let images: readonly ResourceImage[];
+    do {
+      // An image being added goes into the text first, so that it is saved with it.
+      if (uploads && uploads.pending() > 0) {
+        added = (await this.waitForImages(uploads)) && added;
+      }
+      // Left without saving, or for another article, while waiting.
+      if (this.destroyed || this.draft() !== draft) return false;
+      images = this.images();
+      await draft.flush();
+      if (this.destroyed || this.draft() !== draft) return false;
+      // Again for what was added, or arrived, while saving.
+    } while ((uploads?.pending() ?? 0) > 0 || this.images() !== images);
     // A failed addition refuses this departure only: the report on screen says why.
     if (!draft.hasUnsaved()) return added;
     // The banner has to be reachable.
@@ -333,13 +385,16 @@ export class ArticleEditorPage implements LeavableEditor {
     const draft = this.draft();
     if (url === null || !draft || this.leaving()) return;
     this.leaving.set(true);
-    await draft.flush();
-    // The guard runs again and keeps the banner if something is still unsaved.
-    if (!draft.hasUnsaved()) {
-      this.blockedUrl.set(null);
-      await this.router.navigateByUrl(url);
+    try {
+      await draft.flush();
+      // The guard runs again and keeps the banner if something is still unsaved.
+      if (!draft.hasUnsaved()) {
+        this.blockedUrl.set(null);
+        await this.router.navigateByUrl(url);
+      }
+    } finally {
+      this.leaving.set(false);
     }
-    this.leaving.set(false);
   }
 
   protected async leaveWithoutSaving(): Promise<void> {
@@ -364,13 +419,42 @@ export class ArticleEditorPage implements LeavableEditor {
     }
   }
 
-  private replaceSelection(text: string): boolean {
+  private replaceSelection(text: string): void {
     const draft = this.draft();
     const area = this.textarea()?.nativeElement;
-    if (!draft || !area || draft.missing()) return false;
-    area.setRangeText(text, area.selectionStart, area.selectionEnd, 'end');
-    draft.setBody(area.value);
-    return true;
+    if (!draft || !area || draft.missing()) return;
+    // `execCommand` keeps Ctrl+Z working, but only acts on the focused field (and not in jsdom).
+    const typed =
+      document.activeElement === area &&
+      typeof document.execCommand === 'function' &&
+      document.execCommand('insertText', false, text);
+    if (!typed) area.setRangeText(text, area.selectionStart, area.selectionEnd, 'end');
+    // `execCommand` has already reported the text through its `input` event.
+    if (draft.body() !== area.value) draft.setBody(area.value);
+  }
+
+  private commitTagField(draft: ArticleDraft, field: HTMLInputElement): void {
+    draft.commitTags();
+    // The binding does not see a value that changed and came back within one event.
+    field.value = draft.tagInput();
+  }
+
+  private async waitForImages(uploads: ImageUploads): Promise<boolean> {
+    const timer = setTimeout(() => this.waitingForImage.set(true), IMAGE_WAIT_BANNER_DELAY_MS);
+    try {
+      return await uploads.settled();
+    } finally {
+      clearTimeout(timer);
+      const banner = this.imageWaitBanner();
+      this.waitingForImage.set(false);
+      this.keepFocus(banner);
+    }
+  }
+
+  /** A banner about to disappear gives the focus back to the editor. */
+  private keepFocus(banner: ElementRef<HTMLElement> | undefined): void {
+    if (this.destroyed || !banner?.nativeElement.contains(document.activeElement)) return;
+    (this.tab() === 'write' ? this.textarea() : this.previewTab())?.nativeElement.focus();
   }
 
   private uploadsOf(draft: ArticleDraft): ImageUploads {

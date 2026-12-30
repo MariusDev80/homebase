@@ -59,8 +59,32 @@
   @default {
     @if (draft(); as d) {
       <div class="flex flex-col gap-3" (focusout)="saveOnBlur()">
+        @if (waitingForImage()) {
+          <div
+            #imageWaitBanner
+            role="alert"
+            class="flash flash-attention flex-wrap"
+            data-testid="editor-image-wait"
+          >
+            <i class="pi pi-spin pi-spinner" aria-hidden="true"></i>
+            <p class="min-w-0 flex-1">{{ 'resources.editor.waitingImage' | transloco }}</p>
+            <button
+              type="button"
+              class="btn btn-compact"
+              data-testid="editor-image-wait-leave"
+              (click)="leaveWithoutImage()"
+            >
+              {{ 'resources.editor.leaveWithoutImage' | transloco }}
+            </button>
+          </div>
+        }
         @if (blockedUrl() !== null) {
-          <div role="alert" class="flash flash-danger flex-wrap" data-testid="editor-blocked">
+          <div
+            #blockedBanner
+            role="alert"
+            class="flash flash-danger flex-wrap"
+            data-testid="editor-blocked"
+          >
             <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
             <p class="min-w-0 flex-1">{{ 'resources.editor.saveFailed' | transloco }}</p>
             <button

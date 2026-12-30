@@ -136,6 +136,14 @@ describe('ExternalLinkDialogComponent', () => {
     });
   });
 
+  it('names the focusable area of the address', async () => {
+    await show();
+    const area = document.querySelector('[data-testid="link-address"]')!.parentElement!;
+    expect(area.getAttribute('role')).toBe('group');
+    const label = document.getElementById(area.getAttribute('aria-labelledby')!);
+    expect(label?.textContent?.trim()).toBe('Adresse');
+  });
+
   it('starts unchecked and has no close cross', async () => {
     await show();
     expect(find<HTMLInputElement>('link-remember')!.checked).toBe(false);

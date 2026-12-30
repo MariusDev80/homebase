@@ -105,6 +105,8 @@
       "externalLink": "Lien externe",
       "saveFailed": "Enregistrement impossible",
       "retry": "Réessayer",
+      "waitingImage": "Ajout d'image en cours : la page sera quittée dès qu'il sera terminé.",
+      "leaveWithoutImage": "Quitter sans attendre l'image",
       "leaveWithoutSaving": "Quitter sans enregistrer",
       "missing": "Cet article n'existe plus",
       "missingKeep": "Votre texte reste affiché : copiez-le avant de quitter la page.",
@@ -151,7 +153,7 @@
           "limit": "10 tags au plus par article."
         },
         "body": {
-          "tooLong": "Texte trop long (100 000 caractères au plus) : il n'est pas enregistré.",
+          "tooLong": "Texte trop long (100 000 caractères au plus) : tant qu'il dépasse, rien n'est enregistré, ni le texte, ni le titre, ni la catégorie, ni les tags.",
           "invalid": "Le texte contient un caractère interdit (caractère nul) : il n'est pas enregistré."
         }
       }
@@ -162,7 +164,6 @@
     },
     "images": {
       "insert": "Image",
-      "unreadable": "Image illisible",
       "adding": "Ajout d'image en cours… ({{count}} restante(s))",
       "pasted": "Image collée",
       "errors": {

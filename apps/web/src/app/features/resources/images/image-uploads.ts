@@ -28,6 +28,10 @@ export class ImageUploads {
   private queue: Promise<void> = Promise.resolve();
   /** Never reset, unlike the report: a waiter compares it. */
   private failed = 0;
+  /** Bumped by `abandon`: what was queued before is no longer wanted. */
+  private generation = 0;
+  private wakeWaiters: () => void = () => undefined;
+  private abandonment = this.nextAbandonment();
 
   readonly pending = this.pendingState.asReadonly();
   readonly failures = this.failuresState.asReadonly();
@@ -39,39 +43,58 @@ export class ImageUploads {
     // A new batch: the report of the former one goes.
     if (this.pendingState() === 0) this.failuresState.set([]);
     this.pendingState.update((count) => count + files.length);
+    const generation = this.generation;
     for (const file of files) {
-      this.queue = this.queue.then(() => this.addOne(file, pasted ? null : file.name));
+      const name = pasted ? null : file.name;
+      this.queue = this.queue.then(() => this.addOne(file, name, generation));
     }
   }
 
   /**
    * Waits until nothing is being added any more, the files added during the wait included.
-   * False when one of them failed meanwhile.
+   * False when one of them failed meanwhile. Also ends, with true, when they are abandoned.
    */
   async settled(): Promise<boolean> {
     const failedBefore = this.failed;
+    const generation = this.generation;
     let awaited: Promise<void>;
     do {
       awaited = this.queue;
-      await awaited;
+      await Promise.race([awaited, this.abandonment]);
+      if (generation !== this.generation) return true;
     } while (awaited !== this.queue);
     return this.failed === failedBefore;
   }
 
-  private async addOne(file: Blob, name: string | null): Promise<void> {
+  /** Gives up what is being added, even what will never end: nothing of it is inserted. */
+  abandon(): void {
+    this.generation++;
+    this.queue = Promise.resolve();
+    this.pendingState.set(0);
+    this.wakeWaiters();
+    this.abandonment = this.nextAbandonment();
+  }
+
+  private nextAbandonment(): Promise<void> {
+    return new Promise((resolve) => (this.wakeWaiters = resolve));
+  }
+
+  private async addOne(file: Blob, name: string | null, generation: number): Promise<void> {
+    const wanted = () => generation === this.generation && this.target.isCurrent();
     try {
-      if (!this.target.isCurrent()) return;
+      if (!wanted()) return;
       const bytes = await this.target.normalize(file);
-      if (!this.target.isCurrent()) return;
+      if (!wanted()) return;
       const image = await this.target.upload(bytes);
-      if (!this.target.isCurrent()) return;
+      if (!wanted()) return;
       const alt = name === null ? '' : escapeMarkdownText(name.replace(/\.[^.]*$/, ''));
       this.target.insert(image, alt);
     } catch (error) {
+      if (generation !== this.generation) return;
       this.failed++;
       this.failuresState.update((failures) => [...failures, { name, reason: reasonOf(error) }]);
     } finally {
-      this.pendingState.update((count) => count - 1);
+      if (generation === this.generation) this.pendingState.update((count) => count - 1);
     }
   }
 }

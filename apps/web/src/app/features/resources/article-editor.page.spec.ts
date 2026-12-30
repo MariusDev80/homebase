@@ -1,5 +1,6 @@
 import { ApplicationInitStatus } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { SETTINGS_REPOSITORY } from '../../data';
@@ -11,6 +12,8 @@ import {
 } from '../../core/testing/fake-resource.repository';
 import { FakeSettingsRepository } from '../../core/testing/fake-settings.repository';
 import { SYSTEM_TIME_ZONE_READER } from '../../core/time';
+import { PendingWrites } from '../../core/widgets';
+import { ArticleEditorPage } from './article-editor.page';
 import { CanvasImageNormalizer } from './images/canvas-image-normalizer';
 import { RESOURCE_ROUTES } from './resources.routes';
 
@@ -343,6 +346,298 @@ describe('article editor', () => {
       await tick();
       expect(upload).not.toHaveBeenCalled();
       expect(writes).not.toHaveBeenCalled();
+    });
+  });
+
+  /** The members the template uses, for what cannot be reached through it. */
+  const page = () =>
+    harness.fixture.debugElement.query(By.directive(ArticleEditorPage))
+      .componentInstance as unknown as {
+      insertAtSelection(text: string): void;
+      canLeave(url: string): Promise<boolean>;
+      retryLeave(): Promise<void>;
+      load(id: string): Promise<void>;
+    };
+  const pause = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
+  const failingWrites = () =>
+    vi.spyOn(repository, 'updateArticle').mockRejectedValue(new Error('disk'));
+  /** A normalisation that never ends by itself. */
+  function hanging(): { release: () => void } {
+    const held = { release: (): void => undefined };
+    normalize.mockImplementationOnce(
+      () => new Promise((resolve) => (held.release = () => resolve(new Uint8Array([9])))),
+    );
+    return held;
+  }
+
+  describe('tag field', () => {
+    const field = () => query<HTMLInputElement>('#article-tags')!;
+    const tags = () =>
+      [...el.querySelectorAll('[data-testid="editor-tag"] bdi')].map((t) => t.textContent);
+    async function typeKeys(text: string): Promise<void> {
+      for (const char of text) {
+        field().value += char;
+        field().dispatchEvent(new Event('input'));
+        await flush();
+      }
+    }
+    async function paste(text: string): Promise<void> {
+      field().value += text;
+      field().dispatchEvent(new Event('input'));
+      await flush();
+    }
+
+    it('empties the field after a pasted list, and takes what is typed next alone', async () => {
+      await edit();
+      field().focus();
+      await paste('linux, docker,');
+      expect(field().value).toBe('');
+      await typeKeys('web');
+      expect(tags()).toEqual(['linux', 'docker']);
+      expect(field().value).toBe('web');
+      await navigate('/resources');
+      expect(stored(A)!.tags).toEqual(['linux', 'docker', 'web']);
+    });
+
+    it('does not turn each letter after a lone comma into a tag', async () => {
+      await edit();
+      field().focus();
+      await typeKeys(',rust');
+      expect(tags()).toEqual([]);
+      expect(field().value).toBe('rust');
+    });
+
+    it('keeps a refused tag in the field', async () => {
+      await edit();
+      field().focus();
+      const long = 'x'.repeat(33);
+      await paste(`ok,${long},`);
+      expect(tags()).toEqual(['ok']);
+      expect(field().value).toBe(long);
+    });
+
+    it.each([
+      ['Entrée', () => field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))],
+      ['the focus leaving', () => field().blur()],
+      ['a flush of the application', () => TestBed.inject(PendingWrites).flushAll()],
+    ])('empties the field on %s', async (_name, commit) => {
+      await edit();
+      field().focus();
+      await paste('seul');
+      await commit();
+      await flush();
+      expect(tags()).toEqual(['seul']);
+      expect(field().value).toBe('');
+    });
+  });
+
+  describe('leaving', () => {
+    const url = () => TestBed.inject(Router).url;
+    const leave = () => TestBed.inject(Router).navigateByUrl('/resources');
+
+    it('offers to leave without an image that never ends, and saves the text', async () => {
+      hanging();
+      await edit();
+      await choose(file('a.png'), file('b.png'));
+      write('le texte');
+      const add = vi.spyOn(repository, 'addImage');
+      const leaving = leave();
+      await pause(100);
+      harness.detectChanges();
+      expect(find('editor-image-wait')).toBeNull();
+      await pause(550);
+      harness.detectChanges();
+      expect(one('editor-image-wait').getAttribute('role')).toBe('alert');
+      one('editor-image-wait-leave').focus();
+      one('editor-image-wait-leave').click();
+      expect(await leaving).toBe(true);
+      expect(url()).toBe('/resources');
+      expect(stored(A)!.body).toBe('le texte');
+      expect(add).not.toHaveBeenCalled();
+    });
+
+    it('gives the focus back to the text when the waited image arrives', async () => {
+      const held = hanging();
+      await edit();
+      await choose(file('a.png'));
+      vi.spyOn(repository, 'updateArticle').mockRejectedValue(new Error('disk'));
+      const leaving = leave();
+      await pause(650);
+      harness.detectChanges();
+      one('editor-image-wait-leave').focus();
+      held.release();
+      expect(await leaving).toBe(false);
+      await flush();
+      expect(find('editor-image-wait')).toBeNull();
+      expect(document.activeElement).toBe(one('editor-blocked-retry'));
+    });
+
+    it('takes an image added while the departure is saving', async () => {
+      await edit();
+      write('texte');
+      let release!: () => void;
+      const save = repository.updateArticle.bind(repository);
+      vi.spyOn(repository, 'updateArticle').mockImplementationOnce(async (id, input) => {
+        await new Promise<void>((resolve) => (release = resolve));
+        return save(id, input);
+      });
+      const leaving = leave();
+      await pause();
+      normalize.mockImplementationOnce(() => pause(30).then(() => new Uint8Array([9])));
+      await Promise.resolve();
+      const input = one<HTMLInputElement>('image-input');
+      Object.defineProperty(input, 'files', { configurable: true, value: [file('late.png')] });
+      input.dispatchEvent(new Event('change'));
+      release();
+      expect(await leaving).toBe(true);
+      expect(stored(A)!.images).toHaveLength(1);
+      expect(stored(A)!.body).toContain(`](${stored(A)!.images[0]!.path})`);
+    });
+
+    it('refuses when the article changed while waiting', async () => {
+      const held = hanging();
+      await edit();
+      await choose(file('a.png'));
+      write('de Alpha');
+      const answer = page().canLeave('/resources');
+      await page().load(B);
+      held.release();
+      expect(await answer).toBe(false);
+      await flush();
+    });
+
+    it('enables the banner again after a navigation that failed', async () => {
+      await edit();
+      const writes = failingWrites();
+      write('un');
+      await navigate('/resources');
+      writes.mockRestore();
+      const router = TestBed.inject(Router);
+      vi.spyOn(router, 'navigateByUrl').mockRejectedValueOnce(new Error('chunk'));
+      await expect(page().retryLeave()).rejects.toThrow('chunk');
+      failingWrites();
+      write('deux');
+      await navigate('/resources');
+      expect(one<HTMLButtonElement>('editor-blocked-retry').disabled).toBe(false);
+      expect(one<HTMLButtonElement>('editor-blocked-leave').disabled).toBe(false);
+    });
+
+    it('drops the refusal once everything is saved, keeping the focus', async () => {
+      await edit();
+      const writes = failingWrites();
+      write('un');
+      await navigate('/resources');
+      expect(document.activeElement).toBe(one('editor-blocked-retry'));
+      writes.mockRestore();
+      await TestBed.inject(PendingWrites).flushAll();
+      await flush();
+      expect(find('editor-blocked')).toBeNull();
+      expect(document.activeElement).toBe(area());
+      write('deux');
+      area().blur();
+      await flush();
+      expect(stored(A)!.body).toBe('deux');
+    });
+
+    it('writes what was typed when the page is destroyed', async () => {
+      await edit();
+      write('juste avant');
+      harness.fixture.destroy();
+      await pause();
+      expect(stored(A)!.body).toBe('juste avant');
+      expect(TestBed.inject(PendingWrites).count).toBe(0);
+    });
+  });
+
+  describe('reload of the window', () => {
+    const unload = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+
+    it('is not held when everything is saved', async () => {
+      await edit();
+      expect(unload()).toBe(false);
+    });
+
+    it('is held, and the text written, when something is unsaved', async () => {
+      await edit();
+      write('avant');
+      expect(unload()).toBe(true);
+      await flush();
+      expect(stored(A)!.body).toBe('avant');
+      expect(unload()).toBe(false);
+    });
+
+    it('is held while an image is being added', async () => {
+      hanging();
+      await edit();
+      await choose(file('a.png'));
+      expect(unload()).toBe(true);
+    });
+  });
+
+  describe('insertion', () => {
+    afterEach(() => {
+      delete (document as { execCommand?: unknown }).execCommand;
+    });
+
+    /** jsdom has no `execCommand`: inserts as Chromium does, with its `input` event. */
+    function stubExecCommand(result = true) {
+      const exec = vi.fn((_command: string, _ui: boolean, text: string) => {
+        if (!result) return false;
+        const target = document.activeElement as HTMLTextAreaElement;
+        target.setRangeText(text, target.selectionStart, target.selectionEnd, 'end');
+        target.dispatchEvent(new Event('input'));
+        return true;
+      });
+      Object.defineProperty(document, 'execCommand', { configurable: true, value: exec });
+      return exec;
+    }
+
+    it('goes through the undo history of the focused text, once', async () => {
+      const exec = stubExecCommand();
+      await edit();
+      write('ab', 1);
+      await click(one('insert-heading'));
+      expect(exec).toHaveBeenCalledExactlyOnceWith('insertText', false, '\n# ');
+      expect(area().value).toBe('a\n# b');
+      await navigate('/resources');
+      expect(stored(A)!.body).toBe('a\n# b');
+    });
+
+    it('falls back when the command is refused', async () => {
+      stubExecCommand(false);
+      await edit();
+      write('ab', 1);
+      await click(one('insert-heading'));
+      expect(area().value).toBe('a\n# b');
+    });
+
+    it('does not take the focus for an image that arrives', async () => {
+      const held = hanging();
+      await edit();
+      await choose(file('a.png'));
+      const exec = stubExecCommand();
+      const title = query<HTMLInputElement>('#article-title')!;
+      title.focus();
+      held.release();
+      await flush();
+      expect(area().value).toContain('![a](images/');
+      expect(document.activeElement).toBe(title);
+      expect(exec).not.toHaveBeenCalled();
+    });
+
+    it('inserts nothing into an article that was deleted', async () => {
+      await edit();
+      await repository.removeArticle(A);
+      write('à copier', 0);
+      area().blur();
+      await flush();
+      expect(find('editor-missing')).not.toBeNull();
+      page().insertAtSelection('ajout');
+      expect(area().value).toBe('à copier');
     });
   });
 });

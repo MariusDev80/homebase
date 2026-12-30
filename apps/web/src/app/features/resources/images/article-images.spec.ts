@@ -331,6 +331,26 @@ describe('article images', () => {
   });
 
   describe('reading page', () => {
+    it('watches the images against the scrolling <main> of the page', async () => {
+      const roots: unknown[] = [];
+      vi.stubGlobal(
+        'IntersectionObserver',
+        class {
+          constructor(_callback: unknown, init: IntersectionObserverInit) {
+            roots.push(init.root);
+          }
+          observe = () => undefined;
+          unobserve = () => undefined;
+          disconnect = () => undefined;
+        },
+      );
+      await withImages(A, ['webp']);
+      // The page is in <main> before the article is shown.
+      await render('/resources');
+      await navigate(`/resources/${A}`);
+      expect(roots.at(-1)).toBe(main);
+    });
+
     it('gives each image an address of the type of its path, revoked when leaving', async () => {
       await withImages(A, ['webp', 'gif']);
       await render(`/resources/${A}`);
