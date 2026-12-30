@@ -7,6 +7,7 @@ use crate::schedule::notice::Toast;
 use crate::schedule::notifier::Notifier;
 use crate::schedule::notifier::RecordingNotifier;
 use crate::schedule::reminder::ReminderRow;
+use crate::schedule::ringer::RecordingRinger;
 use crate::schedule::store;
 use crate::schedule::worker::{self, WaitOutcome, WakeSignal};
 use crate::schedule::{SchedulerCtx, SchedulerState};
@@ -27,6 +28,7 @@ fn ctx(db: &Path) -> (Arc<SchedulerCtx>, Arc<RecordingNotifier>) {
         db: db.to_path_buf(),
         clock: Arc::new(FixedClock::new(parse_instant(NOW).expect("instant"))),
         notifier: notifier.clone(),
+        ringer: Arc::new(RecordingRinger::default()),
         gate: tokio::sync::Mutex::new(()),
         busy_timeout: Duration::from_millis(200),
         signal: WakeSignal::default(),
@@ -47,6 +49,7 @@ fn due_reminder() -> ReminderRow {
         next_fire_at: Some(NOW.to_owned()),
         next_fire_key: Some("2026-11-16T09:00:00".to_owned()),
         habit_id: None,
+        alarm: false,
         created_at: "2026-11-01T00:00:00.000Z".to_owned(),
         updated_at: "2026-11-01T00:00:00.000Z".to_owned(),
     }
@@ -262,6 +265,7 @@ fn a_disabled_line_with_a_past_cache_does_not_make_the_loop_spin() {
         db,
         clock: clock.clone(),
         notifier: Arc::new(RecordingNotifier::default()),
+        ringer: Arc::new(RecordingRinger::default()),
         gate: tokio::sync::Mutex::new(()),
         busy_timeout: Duration::from_millis(200),
         signal: WakeSignal::default(),
@@ -303,6 +307,7 @@ fn a_panicking_pass_is_retried_and_the_next_pass_works() {
         db: db.clone(),
         clock: Arc::new(FixedClock::new(parse_instant(NOW).expect("instant"))),
         notifier: notifier.clone(),
+        ringer: Arc::new(RecordingRinger::default()),
         gate: tokio::sync::Mutex::new(()),
         busy_timeout: Duration::from_millis(200),
         signal: WakeSignal::default(),

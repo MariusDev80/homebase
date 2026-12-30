@@ -14,6 +14,7 @@ use crate::schedule::commands::{
 use crate::schedule::error::ScheduleError;
 use crate::schedule::notifier::RecordingNotifier;
 use crate::schedule::reminder::{ReminderRow, ReminderStatus};
+use crate::schedule::ringer::RecordingRinger;
 use crate::schedule::session::SessionKind;
 use crate::schedule::store;
 use crate::schedule::tick::{tick, Phase};
@@ -88,6 +89,7 @@ impl Fx {
                 scheduler_reads: scheduler_reads.clone(),
             }),
             notifier: notifier.clone(),
+            ringer: Arc::new(RecordingRinger::default()),
             gate: tokio::sync::Mutex::new(()),
             busy_timeout: Duration::from_millis(200),
             signal: WakeSignal::default(),
@@ -168,6 +170,7 @@ fn create_dto(n: u32, title: &str, start_local: &str, rrule: Option<&str>) -> Re
         rrule: rrule.map(str::to_owned),
         exdates: Vec::new(),
         enabled: true,
+        alarm: false,
     }
 }
 
@@ -221,6 +224,7 @@ fn raw_reminder_row(n: u32, title: &str, rrule: Option<&str>) -> ReminderRow {
         next_fire_at: None,
         next_fire_key: None,
         habit_id: None,
+        alarm: false,
         created_at: NOW.to_owned(),
         updated_at: NOW.to_owned(),
     }
@@ -233,9 +237,10 @@ fn raw_reminder_row(n: u32, title: &str, rrule: Option<&str>) -> ReminderRow {
 #[test]
 fn input_dtos_are_camel_case_and_refuse_unknown_fields() {
     let create: ReminderCreateDto = serde_json::from_str(
-        r#"{"id":"x","title":"t","startLocal":"2026-11-17T09:00:00","timeZone":"Europe/Paris","rrule":null,"exdates":[],"enabled":true}"#,
+        r#"{"id":"x","title":"t","startLocal":"2026-11-17T09:00:00","timeZone":"Europe/Paris","rrule":null,"exdates":[],"enabled":true,"alarm":true}"#,
     )
     .expect("create dto");
+    assert!(create.alarm);
     assert_eq!(create.start_local, "2026-11-17T09:00:00");
     assert_eq!(create.time_zone, PARIS);
 
@@ -246,6 +251,9 @@ fn input_dtos_are_camel_case_and_refuse_unknown_fields() {
     };
     assert!(serde_json::from_str::<ReminderInputDto>(&with_extra("")).is_ok());
     assert!(serde_json::from_str::<ReminderInputDto>(&with_extra(r#","extra":1"#)).is_err());
+    // `alarm` belongs to the creation only, where it is required.
+    assert!(serde_json::from_str::<ReminderInputDto>(&with_extra(r#","alarm":true"#)).is_err());
+    assert!(serde_json::from_str::<ReminderCreateDto>(&with_extra(r#","id":"x""#)).is_err());
     assert!(serde_json::from_str::<ReminderCreateDto>(&with_extra(r#","id":"x","z":1"#)).is_err());
     // snake_case names are not accepted.
     assert!(serde_json::from_str::<ReminderInputDto>(
@@ -310,6 +318,7 @@ fn output_dtos_are_camel_case() {
         assert_eq!(
             keys,
             [
+                "alarm",
                 "createdAt",
                 "enabled",
                 "exdates",
@@ -346,6 +355,7 @@ fn output_dtos_are_camel_case() {
             skipped_count: 2,
             seen_at: None,
             created_at: "c".to_owned(),
+            alarm: false,
         };
         let value = serde_json::to_value(&delivery).expect("json");
         for key in [
@@ -1086,7 +1096,13 @@ fn stop_ends_a_running_session_and_completes_a_finished_one() {
         let watch = stop_session(&fx.ctx, uuid(3)).await.expect("watch");
         assert_eq!(watch.end_reason.as_deref(), Some("stopped"));
         assert_eq!(watch.ended_at.as_deref(), Some("2026-11-16T08:02:15.000Z"));
-        assert!(running_sessions(&fx.ctx).await.expect("running").is_empty());
+        // Only the timer that ended by itself is left, waiting to be acknowledged.
+        let left = running_sessions(&fx.ctx).await.expect("running");
+        assert_eq!(left.len(), 1);
+        assert_eq!(
+            (left[0].id.as_str(), left[0].ringing),
+            (uuid(2).as_str(), true)
+        );
     });
 }
 

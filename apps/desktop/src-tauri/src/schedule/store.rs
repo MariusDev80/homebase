@@ -73,6 +73,7 @@ pub struct UnseenDelivery {
     pub skipped_count: u32,
     pub seen_at: Option<String>,
     pub created_at: String,
+    pub alarm: bool,
 }
 
 /// Which deliveries `mark_seen` touches.
@@ -96,7 +97,7 @@ macro_rules! reminder_select {
     ($tail:literal) => {
         concat!(
             "SELECT id, title, start_local, time_zone, rrule, exdates, enabled, ",
-            "next_fire_at, next_fire_key, habit_id, created_at, updated_at ",
+            "next_fire_at, next_fire_key, habit_id, alarm, created_at, updated_at ",
             $tail
         )
     };
@@ -106,7 +107,7 @@ macro_rules! session_select {
     ($tail:literal) => {
         concat!(
             "SELECT id, kind, label, started_at, ends_at, ended_at, end_reason, ",
-            "created_at, updated_at ",
+            "paused_at, paused_ms, ringing, created_at, updated_at ",
             $tail
         )
     };
@@ -129,6 +130,7 @@ fn reminder_from(row: &SqliteRow) -> Result<ReminderRow, ScheduleError> {
         next_fire_at: row.try_get("next_fire_at")?,
         next_fire_key: row.try_get("next_fire_key")?,
         habit_id: row.try_get("habit_id")?,
+        alarm: row.try_get::<i64, _>("alarm")? != 0,
         created_at: row.try_get("created_at")?,
         updated_at: row.try_get("updated_at")?,
     })
@@ -144,6 +146,9 @@ fn session_from(row: &SqliteRow) -> Result<SessionRow, ScheduleError> {
         ends_at: row.try_get("ends_at")?,
         ended_at: row.try_get("ended_at")?,
         end_reason: row.try_get("end_reason")?,
+        paused_at: row.try_get("paused_at")?,
+        paused_ms: row.try_get("paused_ms")?,
+        ringing: row.try_get::<i64, _>("ringing")? != 0,
         created_at: row.try_get("created_at")?,
         updated_at: row.try_get("updated_at")?,
     })
@@ -181,6 +186,7 @@ fn unseen_from(row: &SqliteRow) -> Result<UnseenDelivery, ScheduleError> {
         skipped_count: u32::try_from(skipped).map_err(|_| corrupt())?,
         seen_at: row.try_get("seen_at")?,
         created_at: row.try_get("created_at")?,
+        alarm: row.try_get::<i64, _>("alarm")? != 0,
     })
 }
 
@@ -194,8 +200,8 @@ pub async fn insert_reminder(
 ) -> Result<(), ScheduleError> {
     sqlx::query(
         "INSERT INTO reminders (id, title, start_local, time_zone, rrule, exdates, enabled, \
-         next_fire_at, next_fire_key, created_at, updated_at, habit_id) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+         next_fire_at, next_fire_key, created_at, updated_at, habit_id, alarm) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
     )
     .bind(&row.id)
     .bind(&row.title)
@@ -209,6 +215,7 @@ pub async fn insert_reminder(
     .bind(&row.created_at)
     .bind(&row.updated_at)
     .bind(row.habit_id.as_deref())
+    .bind(i64::from(row.alarm))
     .execute(conn)
     .await?;
     Ok(())
@@ -557,7 +564,7 @@ pub async fn unseen_deliveries(
 ) -> Result<Vec<UnseenDelivery>, ScheduleError> {
     let rows = sqlx::query(
         "SELECT d.reminder_id, r.title, r.time_zone, d.occurrence_key, d.due_at, d.outcome, \
-         d.skipped_count, d.seen_at, d.created_at \
+         d.skipped_count, d.seen_at, d.created_at, r.alarm \
          FROM reminder_deliveries d JOIN reminders r ON r.id = d.reminder_id \
          WHERE d.seen_at IS NULL AND r.habit_id IS NULL \
          ORDER BY d.created_at DESC, d.reminder_id, d.occurrence_key LIMIT ?1",
@@ -597,8 +604,45 @@ pub async fn mark_seen(
 // sessions
 // ---------------------------------------------------------------------------------------------
 
+/// Sessions that are running or wait for an acknowledgement: what the limit of
+/// `MAX_RUNNING_SESSIONS` counts.
+async fn count_active_sessions(conn: &mut SqliteConnection) -> Result<i64, ScheduleError> {
+    Ok(sqlx::query_scalar(
+        "SELECT COUNT(*) FROM time_sessions WHERE ended_at IS NULL OR ringing = 1",
+    )
+    .fetch_one(conn)
+    .await?)
+}
+
+/// The insert itself; the callers check the bounds in the same transaction.
+async fn insert_session_row(
+    conn: &mut SqliteConnection,
+    row: &SessionRow,
+) -> Result<(), ScheduleError> {
+    sqlx::query(
+        "INSERT INTO time_sessions (id, kind, label, started_at, ends_at, ended_at, end_reason, \
+         paused_at, paused_ms, ringing, created_at, updated_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+    )
+    .bind(&row.id)
+    .bind(row.kind.as_sql())
+    .bind(&row.label)
+    .bind(&row.started_at)
+    .bind(row.ends_at.as_deref())
+    .bind(row.ended_at.as_deref())
+    .bind(row.end_reason.as_deref())
+    .bind(row.paused_at.as_deref())
+    .bind(row.paused_ms)
+    .bind(i64::from(row.ringing))
+    .bind(&row.created_at)
+    .bind(&row.updated_at)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 /// Inserts a new running session inside a `BEGIN IMMEDIATE` transaction after checking the
-/// bounds: at most `max_running` running sessions (`LimitReached`) and a single running
+/// bounds: at most `max_running` active sessions (`LimitReached`) and a single running
 /// pomodoro (`AlreadyRunning`). An existing id gives `Conflict`.
 pub async fn insert_session(
     conn: &mut SqliteConnection,
@@ -606,11 +650,7 @@ pub async fn insert_session(
     max_running: i64,
 ) -> Result<(), ScheduleError> {
     let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
-    let running: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM time_sessions WHERE ended_at IS NULL")
-            .fetch_one(&mut *tx)
-            .await?;
-    if running >= max_running {
+    if count_active_sessions(&mut tx).await? >= max_running {
         return Err(ScheduleError::LimitReached);
     }
     if row.kind.is_pomodoro() {
@@ -624,23 +664,134 @@ pub async fn insert_session(
             return Err(ScheduleError::AlreadyRunning);
         }
     }
-    sqlx::query(
-        "INSERT INTO time_sessions (id, kind, label, started_at, ends_at, ended_at, end_reason, \
-         created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-    )
-    .bind(&row.id)
-    .bind(row.kind.as_sql())
-    .bind(&row.label)
-    .bind(&row.started_at)
-    .bind(row.ends_at.as_deref())
-    .bind(row.ended_at.as_deref())
-    .bind(row.end_reason.as_deref())
-    .bind(&row.created_at)
-    .bind(&row.updated_at)
-    .execute(&mut *tx)
-    .await?;
+    insert_session_row(&mut tx, row).await?;
     tx.commit().await?;
     Ok(())
+}
+
+/// How a running session is closed by a stop, a pause being over at the same time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionClose {
+    pub ended_at: String,
+    /// The end pushed back by the current pause (`None` for a stopwatch).
+    pub ends_at: Option<String>,
+    /// Length of the current pause, 0 if not paused.
+    pub added_pause_ms: i64,
+}
+
+/// Stops a running session, paused or not, in one statement. `false` if it was not running.
+pub async fn close_session(
+    conn: &mut SqliteConnection,
+    id: &str,
+    close: &SessionClose,
+    now: &str,
+) -> Result<bool, ScheduleError> {
+    let result = sqlx::query(
+        "UPDATE time_sessions SET ended_at = ?2, end_reason = 'stopped', ends_at = ?3, \
+         paused_ms = paused_ms + ?4, paused_at = NULL, updated_at = ?5 \
+         WHERE id = ?1 AND ended_at IS NULL",
+    )
+    .bind(id)
+    .bind(&close.ended_at)
+    .bind(close.ends_at.as_deref())
+    .bind(close.added_pause_ms)
+    .bind(now)
+    .execute(conn)
+    .await?;
+    Ok(result.rows_affected() > 0)
+}
+
+/// Pauses a running session. `false` if it was not running or already paused.
+pub async fn pause_session(
+    conn: &mut SqliteConnection,
+    id: &str,
+    paused_at: &str,
+    now: &str,
+) -> Result<bool, ScheduleError> {
+    let result = sqlx::query(
+        "UPDATE time_sessions SET paused_at = ?2, updated_at = ?3 \
+         WHERE id = ?1 AND ended_at IS NULL AND paused_at IS NULL",
+    )
+    .bind(id)
+    .bind(paused_at)
+    .bind(now)
+    .execute(conn)
+    .await?;
+    Ok(result.rows_affected() > 0)
+}
+
+/// Ends a pause: adds its length to the total and sets the pushed back end. `false` if the
+/// session was not paused.
+pub async fn resume_session(
+    conn: &mut SqliteConnection,
+    id: &str,
+    added_pause_ms: i64,
+    ends_at: Option<&str>,
+    now: &str,
+) -> Result<bool, ScheduleError> {
+    let result = sqlx::query(
+        "UPDATE time_sessions SET paused_at = NULL, paused_ms = paused_ms + ?2, ends_at = ?3, \
+         updated_at = ?4 WHERE id = ?1 AND ended_at IS NULL AND paused_at IS NOT NULL",
+    )
+    .bind(id)
+    .bind(added_pause_ms)
+    .bind(ends_at)
+    .bind(now)
+    .execute(conn)
+    .await?;
+    Ok(result.rows_affected() > 0)
+}
+
+/// Acknowledges a ringing session. `false` if it was not ringing.
+pub async fn acknowledge_session(
+    conn: &mut SqliteConnection,
+    id: &str,
+    now: &str,
+) -> Result<bool, ScheduleError> {
+    let result = sqlx::query(
+        "UPDATE time_sessions SET ringing = 0, updated_at = ?2 WHERE id = ?1 AND ringing = 1",
+    )
+    .bind(id)
+    .bind(now)
+    .execute(conn)
+    .await?;
+    Ok(result.rows_affected() > 0)
+}
+
+/// One transaction: closes `old_id` if it still runs (`close`), otherwise acknowledges it, then
+/// inserts `row` if the limit allows it (`LimitReached`, and nothing is written). An existing id
+/// gives `Conflict`.
+pub async fn restart_session(
+    conn: &mut SqliteConnection,
+    old_id: &str,
+    close: Option<&SessionClose>,
+    row: &SessionRow,
+    max_running: i64,
+) -> Result<(), ScheduleError> {
+    let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
+    match close {
+        Some(close) => close_session(&mut tx, old_id, close, &row.created_at).await?,
+        None => acknowledge_session(&mut tx, old_id, &row.created_at).await?,
+    };
+    if count_active_sessions(&mut tx).await? >= max_running {
+        return Err(ScheduleError::LimitReached);
+    }
+    insert_session_row(&mut tx, row).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// How many things still call for the user: ringing countdowns and unseen, notified deliveries
+/// of alarms. The ring stops when this is 0.
+pub async fn pending_acknowledgements(conn: &mut SqliteConnection) -> Result<i64, ScheduleError> {
+    Ok(sqlx::query_scalar(
+        "SELECT (SELECT COUNT(*) FROM time_sessions WHERE ringing = 1) + \
+         (SELECT COUNT(*) FROM reminder_deliveries d JOIN reminders r ON r.id = d.reminder_id \
+          WHERE d.seen_at IS NULL AND d.outcome IN ('on_time', 'late') \
+          AND r.alarm = 1 AND r.habit_id IS NULL)",
+    )
+    .fetch_one(conn)
+    .await?)
 }
 
 pub async fn get_session(
@@ -658,7 +809,7 @@ pub async fn list_running_sessions(
     conn: &mut SqliteConnection,
 ) -> Result<Vec<SessionRow>, ScheduleError> {
     let rows = sqlx::query(session_select!(
-        "FROM time_sessions WHERE ended_at IS NULL \
+        "FROM time_sessions WHERE ended_at IS NULL OR ringing = 1 \
          ORDER BY started_at, id"
     ))
     .fetch_all(conn)
@@ -666,7 +817,7 @@ pub async fn list_running_sessions(
     rows.iter().map(session_from).collect()
 }
 
-/// Finished sessions, newest first, after `before` (exclusive) when given.
+/// Finished sessions (those that still ring excluded), newest first, after `before` (exclusive) when given.
 pub async fn session_history(
     conn: &mut SqliteConnection,
     before: Option<HistoryCursor<'_>>,
@@ -674,7 +825,7 @@ pub async fn session_history(
 ) -> Result<Vec<SessionRow>, ScheduleError> {
     let rows = sqlx::query(session_select!(
         "FROM time_sessions \
-         WHERE ended_at IS NOT NULL \
+         WHERE ended_at IS NOT NULL AND ringing = 0 \
          AND (?1 IS NULL OR started_at < ?1 OR (started_at = ?1 AND id < ?2)) \
          ORDER BY started_at DESC, id DESC LIMIT ?3"
     ))
@@ -686,7 +837,7 @@ pub async fn session_history(
     rows.iter().map(session_from).collect()
 }
 
-/// Running countdowns and pomodoro phases whose `ends_at` is `<= now`, oldest first.
+/// Running, not paused countdowns and pomodoro phases whose `ends_at` is `<= now`, oldest first.
 pub async fn due_sessions(
     conn: &mut SqliteConnection,
     now: &str,
@@ -694,7 +845,7 @@ pub async fn due_sessions(
 ) -> Result<Vec<SessionRow>, ScheduleError> {
     let rows = sqlx::query(session_select!(
         "FROM time_sessions \
-         WHERE ended_at IS NULL AND ends_at IS NOT NULL AND ends_at <= ?1 \
+         WHERE ended_at IS NULL AND paused_at IS NULL AND ends_at IS NOT NULL AND ends_at <= ?1 \
          ORDER BY ends_at, id LIMIT ?2"
     ))
     .bind(now)
@@ -705,37 +856,22 @@ pub async fn due_sessions(
 }
 
 /// Completes a running session at its own `ends_at`. `false` if it was not running (so the
-/// caller shows no toast).
+/// caller shows no toast). With `ringing`, a countdown then waits to be acknowledged; a
+/// pomodoro never does.
 pub async fn complete_session(
     conn: &mut SqliteConnection,
     id: &str,
     now: &str,
+    ringing: bool,
 ) -> Result<bool, ScheduleError> {
     let result = sqlx::query(
-        "UPDATE time_sessions SET ended_at = ends_at, end_reason = 'completed', updated_at = ?2 \
-         WHERE id = ?1 AND ended_at IS NULL AND ends_at IS NOT NULL",
+        "UPDATE time_sessions SET ended_at = ends_at, end_reason = 'completed', updated_at = ?2, \
+         ringing = (kind = 'countdown' AND ?3) \
+         WHERE id = ?1 AND ended_at IS NULL AND paused_at IS NULL AND ends_at IS NOT NULL",
     )
     .bind(id)
     .bind(now)
-    .execute(conn)
-    .await?;
-    Ok(result.rows_affected() > 0)
-}
-
-/// Stops a running session at `ended_at`. `false` if it was not running.
-pub async fn stop_session(
-    conn: &mut SqliteConnection,
-    id: &str,
-    ended_at: &str,
-    now: &str,
-) -> Result<bool, ScheduleError> {
-    let result = sqlx::query(
-        "UPDATE time_sessions SET ended_at = ?2, end_reason = 'stopped', updated_at = ?3 \
-         WHERE id = ?1 AND ended_at IS NULL",
-    )
-    .bind(id)
-    .bind(ended_at)
-    .bind(now)
+    .bind(i64::from(ringing))
     .execute(conn)
     .await?;
     Ok(result.rows_affected() > 0)
@@ -768,13 +904,14 @@ pub async fn delete_session(conn: &mut SqliteConnection, id: &str) -> Result<boo
 // next wake-up
 // ---------------------------------------------------------------------------------------------
 
-/// Earliest of the next reminder occurrence and the next running session end.
+/// Earliest of the next reminder occurrence and the next running (not paused) session end.
 pub async fn next_due(conn: &mut SqliteConnection) -> Result<Option<String>, ScheduleError> {
     Ok(sqlx::query_scalar(
         "SELECT MIN(t) FROM (\
          SELECT MIN(next_fire_at) AS t FROM reminders \n         WHERE enabled = 1 AND next_fire_at IS NOT NULL \
          UNION ALL \
-         SELECT MIN(ends_at) FROM time_sessions WHERE ended_at IS NULL AND ends_at IS NOT NULL)",
+         SELECT MIN(ends_at) FROM time_sessions \
+         WHERE ended_at IS NULL AND paused_at IS NULL AND ends_at IS NOT NULL)",
     )
     .fetch_one(conn)
     .await?)

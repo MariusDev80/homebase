@@ -16,6 +16,7 @@ use crate::schedule::habit_commands::{
 use crate::schedule::habit_store;
 use crate::schedule::notifier::RecordingNotifier;
 use crate::schedule::reminder::ReminderRow;
+use crate::schedule::ringer::RecordingRinger;
 use crate::schedule::store;
 use crate::schedule::text::check_id;
 use crate::schedule::tick::{tick, Phase};
@@ -71,6 +72,7 @@ impl Fx {
             db,
             clock: clock.clone(),
             notifier: notifier.clone(),
+            ringer: Arc::new(RecordingRinger::default()),
             gate: tokio::sync::Mutex::new(()),
             busy_timeout: Duration::from_millis(200),
             signal: WakeSignal::default(),
@@ -570,6 +572,7 @@ fn a_full_reminder_table_refuses_the_habit_as_a_whole() {
                 next_fire_at: None,
                 next_fire_key: None,
                 habit_id: None,
+                alarm: false,
                 created_at: NOW.to_owned(),
                 updated_at: NOW.to_owned(),
             };

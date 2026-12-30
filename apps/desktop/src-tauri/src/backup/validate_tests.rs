@@ -633,19 +633,19 @@ fn contiguous_history_beyond_the_supported_version_is_schema_too_new() {
         try_extract(&path).expect_err("refused"),
         BackupError::SchemaTooNew {
             archive: 99,
-            supported: 12
+            supported: 13
         }
     );
     // A schema that also differs from ours stays "too new" (R4).
     let dir = TempDir::new().expect("tmp");
     let path = db_archive(
         &dir,
-        12,
-        "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) VALUES (13, 'x', 1, X'00', 0); CREATE TABLE future (a)",
+        13,
+        "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) VALUES (14, 'x', 1, X'00', 0); CREATE TABLE future (a)",
     );
     assert!(matches!(
         try_extract(&path).expect_err("refused"),
-        BackupError::SchemaTooNew { archive: 13, .. }
+        BackupError::SchemaTooNew { archive: 14, .. }
     ));
 }
 
@@ -1993,17 +1993,24 @@ fn rows_of_version_11(path: &Path) -> Vec<(String, Vec<String>)> {
         })
         .map(|(_, name, _, _)| name)
         .collect();
+    let reference = TempDir::new().expect("tmp");
+    let v11 = reference.path().join("v11.db");
+    make_database(&v11, 11, false);
     run(async {
         let options = SqliteConnectOptions::new().filename(path);
         let mut conn = SqliteConnection::connect_with(&options)
             .await
             .expect("open");
+        let options = SqliteConnectOptions::new().filename(&v11);
+        let mut reference = SqliteConnection::connect_with(&options)
+            .await
+            .expect("open v11");
         let mut out = Vec::new();
         for table in tables {
             let columns: Vec<String> =
                 sqlx::query_scalar("SELECT name FROM pragma_table_info(?1) ORDER BY cid")
                     .bind(&table)
-                    .fetch_all(&mut conn)
+                    .fetch_all(&mut reference)
                     .await
                     .expect("columns");
             let literals: Vec<String> = columns.iter().map(|c| format!("quote({c})")).collect();
@@ -2020,6 +2027,7 @@ fn rows_of_version_11(path: &Path) -> Vec<(String, Vec<String>)> {
                 .collect();
             out.push((table, rows));
         }
+        reference.close().await.expect("close");
         conn.close().await.expect("close");
         out
     })
@@ -2220,4 +2228,60 @@ fn v12_enforces_uniqueness_and_foreign_keys() {
            AND (SELECT COUNT(*) FROM resource_images WHERE id = '{IMAGE}' AND article_id IS NULL) = 1"
     );
     try_statement(&db, &probe).expect("tags gone, image detached");
+}
+
+// ---- V13, timer ringing (spec timers-ringing, lot T1) ----
+
+#[test]
+fn expected_schema_of_version_13_matches_a_real_database() {
+    let dir = TempDir::new().expect("tmp");
+    let path = dir.path().join("homebase.db");
+    make_database(&path, 13, false);
+    let expected = run(expected_schema(13)).expect("expected");
+    assert_eq!(schema_of(&path), expected);
+    assert_ne!(expected, run(expected_schema(12)).expect("v12"));
+}
+
+/// Valid V13 states: a paused timer, a paused stopwatch with past pauses, a ringing timer.
+#[test]
+fn valid_v13_rows_are_accepted() {
+    for sql in [
+        "UPDATE time_sessions SET ringing = 1",
+        "UPDATE time_sessions SET ended_at = NULL, end_reason = NULL, paused_at = '2026-06-30T07:10:00.000Z', paused_ms = 60000",
+        "UPDATE time_sessions SET kind = 'stopwatch', ends_at = NULL, ended_at = NULL, end_reason = NULL, paused_at = '2026-06-30T07:10:00.000Z'",
+        "UPDATE reminders SET alarm = 1",
+    ] {
+        let work = TempDir::new().expect("tmp");
+        let db = work.path().join("m.db");
+        make_healthy_database(&db);
+        try_statement(&db, sql).expect(sql);
+        let dir = TempDir::new().expect("tmp");
+        try_extract(&healthy_archive(&dir, sql)).expect(sql);
+    }
+}
+
+/// CA-T5: a version 12 archive is accepted and, once migrated, its completed timer does not ring
+/// and its reminder stays an ordinary one.
+#[test]
+fn a_v12_archive_is_accepted_and_migrated_without_anything_ringing() {
+    let work = TempDir::new().expect("tmp");
+    let db = work.path().join("m.db");
+    make_database(&db, 12, false);
+    try_statement(&db, &v11_rows_sql()).expect("rows");
+    let bytes = fs::read(&db).expect("read");
+    let dir = TempDir::new().expect("tmp");
+    let path = archive(dir.path(), &bytes, &[], 12, |_| {});
+    try_extract(&path).expect("accepted");
+    let staged = dir.path().join("dest").join("homebase.db");
+    migrate_for_real(&staged);
+    assert_eq!(
+        schema_of(&staged),
+        run(expected_schema(supported_schema_version())).expect("latest")
+    );
+    let probe = "CREATE TEMP TABLE probe (ok INTEGER CHECK (ok = 1)); \
+        INSERT INTO probe SELECT \
+          (SELECT COUNT(*) FROM time_sessions WHERE end_reason = 'completed' \
+             AND ringing = 0 AND paused_at IS NULL AND paused_ms = 0) = 1 \
+          AND (SELECT COUNT(*) FROM reminders WHERE alarm = 0) = 1";
+    try_statement(&staged, probe).expect("defaults");
 }

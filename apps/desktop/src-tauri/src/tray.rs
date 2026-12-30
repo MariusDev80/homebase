@@ -6,12 +6,16 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Runtime};
 
 const MENU_OPEN: &str = "open";
+const MENU_MUTE: &str = "mute";
 const MENU_QUIT: &str = "quit";
 
 pub fn setup<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let open = MenuItemBuilder::with_id(MENU_OPEN, "Ouvrir Homebase").build(app)?;
+    let mute = MenuItemBuilder::with_id(MENU_MUTE, "Couper la sonnerie").build(app)?;
     let quit = MenuItemBuilder::with_id(MENU_QUIT, "Quitter").build(app)?;
-    let menu = MenuBuilder::new(app).items(&[&open, &quit]).build()?;
+    let menu = MenuBuilder::new(app)
+        .items(&[&open, &mute, &quit])
+        .build()?;
 
     let mut builder = TrayIconBuilder::with_id("main")
         .tooltip("Homebase")
@@ -19,6 +23,7 @@ pub fn setup<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
             MENU_OPEN => crate::show_main_window(app),
+            MENU_MUTE => crate::schedule::mute(app),
             MENU_QUIT => app.exit(0),
             _ => {}
         })

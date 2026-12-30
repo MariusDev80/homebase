@@ -9,6 +9,7 @@ use crate::schedule::notifier::RecordingNotifier;
 use crate::schedule::reminder::{
     next_fire, spec_of, status_of, Outcome, ReminderRow, ReminderStatus,
 };
+use crate::schedule::ringer::RecordingRinger;
 use crate::schedule::session::{SessionKind, SessionRow};
 use crate::schedule::store::{self, DeliveryRow};
 use crate::schedule::tick::{tick, Phase, TickReport};
@@ -49,6 +50,7 @@ impl Fx {
             db,
             clock: clock.clone(),
             notifier: notifier.clone(),
+            ringer: Arc::new(RecordingRinger::default()),
             gate: tokio::sync::Mutex::new(()),
             busy_timeout: Duration::from_millis(200),
             signal: WakeSignal::default(),
@@ -144,6 +146,9 @@ impl Fx {
             ends_at: Some(ends.to_owned()),
             ended_at: None,
             end_reason: None,
+            paused_at: None,
+            paused_ms: 0,
+            ringing: false,
             created_at: started.to_owned(),
             updated_at: started.to_owned(),
         };
@@ -183,6 +188,7 @@ fn row_of(
         next_fire_at: None,
         next_fire_key: None,
         habit_id: None,
+        alarm: false,
         created_at: "2026-11-01T00:00:00.000Z".to_owned(),
         updated_at: "2026-11-01T00:00:00.000Z".to_owned(),
     }
@@ -212,7 +218,7 @@ fn l1_l2_l3_a_one_off_reminder_fires_once_at_its_time() {
             vec![Toast {
                 title: "R1".to_owned(),
                 body: "Prévu à 09:00".to_owned(),
-                sound: "Reminder",
+                sound: Some("Reminder"),
             }]
         );
         let delivery = fx
@@ -260,7 +266,7 @@ fn l5_a_week_offline_gives_one_late_notice_with_the_skipped_count() {
             vec![Toast {
                 title: "Rappel manqué : R1".to_owned(),
                 body: "Prévu le 16/11 à 09:00 · 6 occurrences précédentes manquées".to_owned(),
-                sound: "Reminder",
+                sound: Some("Reminder"),
             }]
         );
         let delivery = fx
@@ -317,7 +323,7 @@ fn l7_six_due_reminders_give_three_toasts_and_a_summary() {
             toasts[3].body,
             "3 autres rappels. Ouvrez Homebase pour les voir."
         );
-        assert_eq!(toasts[3].sound, "Default");
+        assert_eq!(toasts[3].sound, Some("Default"));
         assert_eq!(fx.deliveries().await, 6);
     });
 }
@@ -582,7 +588,7 @@ fn l20_a_timer_ended_while_the_app_was_closed_completes_at_its_own_end() {
             vec![Toast {
                 title: "Minuteur terminé pendant l'absence".to_owned(),
                 body: "Minuteur de 25 min · il y a 2 h".to_owned(),
-                sound: "Alarm",
+                sound: Some("Alarm"),
             }]
         );
         // Once only.
@@ -622,6 +628,9 @@ fn sessions_on_time_beyond_the_window_and_stopwatches() {
             ends_at: None,
             ended_at: None,
             end_reason: None,
+            paused_at: None,
+            paused_ms: 0,
+            ringing: false,
             created_at: "2026-11-01T08:00:00.000Z".to_owned(),
             updated_at: "2026-11-01T08:00:00.000Z".to_owned(),
         };
@@ -640,7 +649,7 @@ fn sessions_on_time_beyond_the_window_and_stopwatches() {
             vec![Toast {
                 title: "Pomodoro terminé".to_owned(),
                 body: "C'est l'heure de la pause.".to_owned(),
-                sound: "Alarm",
+                sound: Some("Alarm"),
             }]
         );
     });

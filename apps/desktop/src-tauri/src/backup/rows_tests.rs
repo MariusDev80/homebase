@@ -169,6 +169,40 @@ pub(super) fn forged_check_cases() -> Vec<(&'static str, String)> {
             "time_sessions",
             "UPDATE time_sessions SET ended_at = '2026-06-30T07:26:00.000Z'".into(),
         ),
+        // V13: the fixture's session is a completed countdown, its reminder an ordinary one.
+        (
+            "time_sessions",
+            "UPDATE time_sessions SET paused_at = '2026-06-30T07:10:00.000Z'".into(),
+        ),
+        (
+            "time_sessions",
+            "UPDATE time_sessions SET paused_ms = -1".into(),
+        ),
+        (
+            "time_sessions",
+            "UPDATE time_sessions SET ringing = 2".into(),
+        ),
+        (
+            "time_sessions",
+            "UPDATE time_sessions SET ringing = 1, kind = 'pomodoro_work'".into(),
+        ),
+        (
+            "time_sessions",
+            "UPDATE time_sessions SET ringing = 1, end_reason = 'stopped'".into(),
+        ),
+        (
+            "time_sessions",
+            "UPDATE time_sessions SET paused_ms = 1, kind = 'pomodoro_work'".into(),
+        ),
+        (
+            "time_sessions",
+            "UPDATE time_sessions SET ended_at = NULL, end_reason = NULL, paused_at = 'x'".into(),
+        ),
+        (
+            "time_sessions",
+            "UPDATE time_sessions SET ended_at = NULL, end_reason = NULL, kind = 'pomodoro_work', paused_at = '2026-06-30T07:10:00.000Z'".into(),
+        ),
+        ("reminders", "UPDATE reminders SET alarm = 2".into()),
         ("habits", "UPDATE habits SET kind = 'weekly'".into()),
         (
             "habit_checks",

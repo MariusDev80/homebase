@@ -32,6 +32,7 @@ pub mod habit_store;
 pub mod notice;
 pub mod notifier;
 pub mod reminder;
+pub mod ringer;
 pub mod session;
 pub mod store;
 pub mod text;
@@ -39,6 +40,7 @@ pub mod tick;
 pub mod worker;
 
 use notifier::{Notifier, TauriNotifier};
+use ringer::{Ringer, SystemRinger};
 use worker::WakeSignal;
 
 /// Longest sleep of the scheduler thread (ADR-003 section 3.10).
@@ -75,6 +77,8 @@ pub struct SchedulerCtx {
     pub db: std::path::PathBuf,
     pub clock: Arc<dyn Clock>,
     pub notifier: Arc<dyn Notifier>,
+    /// Started and stopped under `gate` (tray mute and shutdown excepted, which only stop).
+    pub ringer: Arc<dyn Ringer>,
     /// Serialises every operation of the module (passes and commands).
     pub gate: tokio::sync::Mutex<()>,
     /// Wait for a busy database ([`store::BUSY_TIMEOUT`] in production).
@@ -106,6 +110,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) -> Result<(), Box<dyn std::error::E
         db: backup.root.db(),
         clock: backup.clock.clone(),
         notifier: Arc::new(TauriNotifier::new(app.clone())),
+        ringer: Arc::new(SystemRinger::new(app.clone())),
         gate: tokio::sync::Mutex::new(()),
         busy_timeout: store::BUSY_TIMEOUT,
         signal: WakeSignal::default(),
@@ -120,6 +125,19 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) -> Result<(), Box<dyn std::error::E
 pub fn shutdown<R: Runtime>(app: &AppHandle<R>) {
     if let Some(state) = app.try_state::<SchedulerState>() {
         worker::shutdown_within(&state, EXIT_JOIN_MAX);
+        // After the thread: no pass can start the ring again. Without the gate, which an
+        // abandoned pass may still hold; the process is exiting anyway.
+        state.ctx.ringer.stop();
+    }
+}
+
+/// Tray entry "Couper la sonnerie": stops the sound and acknowledges nothing (T-D4). Never waits
+/// for the gate, as this runs on the UI thread. The one race left: a pass that is starting the
+/// ring for a newly due item at this very moment can ring after the click, which is what a new
+/// deadline does anyway.
+pub fn mute<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(state) = app.try_state::<SchedulerState>() {
+        state.ctx.ringer.stop();
     }
 }
 
@@ -130,6 +148,7 @@ mod tests {
     mod habit_plan_tests;
     mod habit_store_tests;
     mod plan_tests;
+    mod ringing_tests;
     mod store_tests;
     mod tick_tests;
     mod worker_tests;

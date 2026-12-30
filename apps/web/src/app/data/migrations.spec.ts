@@ -705,4 +705,76 @@ describe('migrations', () => {
       }
     });
   });
+
+  describe('V13 (session pause and ringing, reminders.alarm)', () => {
+    const AT = '2026-01-01T00:00:00.000Z';
+    const START = '2026-11-16T07:00:00.000Z';
+    const END = '2026-11-16T07:10:00.000Z';
+    const PAUSE = '2026-11-16T07:05:00.000Z';
+    const R1 = '00000000-0000-4000-8000-000000000001';
+    const S1 = '00000000-0000-4000-8000-000000000011';
+
+    type Db = ReturnType<typeof createTestDatabase>;
+
+    async function seed(db: Db): Promise<void> {
+      await db.execute(
+        "INSERT INTO time_sessions (id, kind, label, started_at, ends_at, ended_at, end_reason, created_at, updated_at) VALUES ($1, 'countdown', '', $2, $3, $3, 'completed', $4, $4)",
+        [S1, START, END, AT],
+      );
+      await db.execute(
+        "INSERT INTO reminders (id, title, start_local, time_zone, rrule, exdates, enabled, next_fire_at, next_fire_key, created_at, updated_at) VALUES ($1, 'T', '2026-11-16T09:00:00', 'Europe/Paris', NULL, '[]', 1, NULL, NULL, $2, $2)",
+        [R1, AT],
+      );
+    }
+
+    it('keeps existing completed countdowns silent and reminders ordinary', async () => {
+      const db = createTestDatabase(12);
+      try {
+        await seed(db);
+        const v13 = listMigrationFiles().find((m) => m.version === 13);
+        expect(v13?.name).toBe('timer_ringing');
+        db.exec('BEGIN');
+        db.exec(v13?.sql ?? '');
+        db.exec('COMMIT');
+        expect(
+          await db.select('SELECT paused_at, paused_ms, ringing, updated_at FROM time_sessions'),
+        ).toEqual([{ paused_at: null, paused_ms: 0, ringing: 0, updated_at: AT }]);
+        expect(await db.select('SELECT alarm, updated_at FROM reminders')).toEqual([
+          { alarm: 0, updated_at: AT },
+        ]);
+        expect(await db.select('PRAGMA integrity_check')).toEqual([{ integrity_check: 'ok' }]);
+        expect(await db.select('PRAGMA foreign_key_check')).toEqual([]);
+      } finally {
+        db.close();
+      }
+    });
+
+    it('checks the new columns', async () => {
+      const db = createTestDatabase();
+      try {
+        await seed(db);
+        const set = (assignments: string) => db.execute(`UPDATE time_sessions SET ${assignments}`);
+        const refused = (promise: Promise<unknown>, label: string) =>
+          expect(promise, label).rejects.toMatchObject({ kind: 'constraint' });
+        const running = 'ended_at = NULL, end_reason = NULL';
+
+        await refused(set(`paused_at = '${PAUSE}'`), 'paused but finished');
+        await refused(set('ringing = 2'), 'ringing 2');
+        await refused(set('paused_ms = -1'), 'negative total');
+        await set('ringing = 1');
+        await refused(set(running), 'ringing but running');
+        await refused(set("ringing = 1, end_reason = 'stopped'"), 'ringing but stopped');
+        await set(`ringing = 0, ${running}`);
+        await set(`paused_at = '${PAUSE}', paused_ms = 1000`);
+        await refused(set("paused_at = '2026-11-16'"), 'bad instant');
+        await refused(set("kind = 'pomodoro_work'"), 'paused pomodoro');
+        await refused(set("paused_at = NULL, kind = 'pomodoro_work'"), 'pomodoro with a total');
+        await set("paused_at = NULL, paused_ms = 0, kind = 'pomodoro_work'");
+        await refused(db.execute('UPDATE reminders SET alarm = 2'), 'alarm 2');
+        await db.execute('UPDATE reminders SET alarm = 1');
+      } finally {
+        db.close();
+      }
+    });
+  });
 });

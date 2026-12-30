@@ -9,7 +9,7 @@ use super::store::{self, DeliveryRow};
 use super::{SchedulerCtx, CATCHUP_WINDOW, DUE_BATCH, GRACE};
 use crate::time::formats::{format_instant, parse_instant};
 use crate::time::recurrence::OccurrenceStart;
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 use sqlx::SqliteConnection;
 use std::collections::HashSet;
 
@@ -52,17 +52,32 @@ pub async fn tick(ctx: &SchedulerCtx, phase: Phase) -> Result<TickReport, Schedu
     let mut notices = Vec::new();
     let outcome = pass(&mut conn, now, phase, &mut report, &mut notices).await;
     store::close(conn).await;
+    // Still under the gate, and only for what was written.
+    ring(ctx, &notices);
     report.toasts = show_notices(ctx, notices);
     outcome.map(|()| report)
 }
 
 /// Groups the notices (D6) and shows them. Called outside any transaction.
 pub(super) fn show_notices(ctx: &SchedulerCtx, notices: Vec<Notice>) -> usize {
+    let ringing = notices.iter().any(Notice::rings);
     let grouped = group(notices);
     for notice in &grouped {
-        ctx.notifier.show(&render(notice));
+        let mut toast = render(notice);
+        if ringing && matches!(notice, Notice::Summary { .. }) {
+            toast.sound = None;
+        }
+        ctx.notifier.show(&toast);
     }
     grouped.len()
+}
+
+/// Starts the ring once if any of the notices of a pass calls for it. To be called under the
+/// gate, after the writes, so that an acknowledgement cannot slip in between.
+pub(super) fn ring(ctx: &SchedulerCtx, notices: &[Notice]) {
+    if notices.iter().any(Notice::rings) {
+        ctx.ringer.start();
+    }
 }
 
 /// Steps 1 and 2 of 4.3: completes the due timers and fires the due reminders, collecting the
@@ -106,18 +121,18 @@ async fn complete_due_sessions(
     loop {
         let rows = store::due_sessions(conn, now_text, DUE_BATCH).await?;
         for row in &rows {
+            let ends = row.ends_at.as_deref().and_then(|t| parse_instant(t).ok());
+            // A timer that ended long ago is not to be acknowledged.
+            let ringing = ends.is_some_and(|ends| now.duration_since(ends) <= CATCHUP_WINDOW);
             // At most once: only the pass that changes the row shows the toast.
-            if !store::complete_session(conn, &row.id, now_text).await? {
+            if !store::complete_session(conn, &row.id, now_text, ringing).await? {
                 continue;
             }
             report.sessions_completed += 1;
             if row.kind == SessionKind::Stopwatch {
                 continue;
             }
-            let (Some(ends), Ok(started)) = (
-                row.ends_at.as_deref().and_then(|t| parse_instant(t).ok()),
-                parse_instant(&row.started_at),
-            ) else {
+            let (Some(ends), Ok(started)) = (ends, parse_instant(&row.started_at)) else {
                 eprintln!("schedule: a session has unreadable instants");
                 continue;
             };
@@ -128,7 +143,7 @@ async fn complete_due_sessions(
             notices.push(Notice::SessionEnded {
                 kind: row.kind,
                 label: row.label.clone(),
-                planned: ends.duration_since(started),
+                planned: ends.duration_since(started) - SignedDuration::from_millis(row.paused_ms),
                 late_by: (late > GRACE).then_some(late),
                 due_at: ends,
             });
@@ -239,6 +254,7 @@ async fn fire_one(
                 outcome: d.outcome,
                 skipped: d.skipped,
                 due_at: d.due_at,
+                alarm: row.alarm && row.habit_id.is_none(),
             });
         }
     }

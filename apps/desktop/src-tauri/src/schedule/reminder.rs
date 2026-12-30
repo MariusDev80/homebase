@@ -24,6 +24,8 @@ pub struct ReminderRow {
     pub next_fire_key: Option<String>,
     /// Owner habit (spec habits): such a reminder is written only by the habit commands.
     pub habit_id: Option<String>,
+    /// Rings until its delivery is seen (T-D6). Always false for a habit's reminder.
+    pub alarm: bool,
     pub created_at: String,
     pub updated_at: String,
 }

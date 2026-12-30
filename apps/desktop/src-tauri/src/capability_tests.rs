@@ -91,6 +91,10 @@ fn main_window_permissions_are_exactly_the_expected_ones() {
             "allow-session-stop",
             "allow-session-rename",
             "allow-session-delete",
+            "allow-session-pause",
+            "allow-session-resume",
+            "allow-session-restart",
+            "allow-session-acknowledge",
             "allow-habit-list",
             "allow-habit-create",
             "allow-habit-update",
@@ -356,7 +360,7 @@ fn dialog_plugin_exposes_nothing_to_the_front() {
     }
 }
 
-/// The scheduler shows its notifications from Rust: the front gets the twelve schedule commands,
+/// The scheduler shows its notifications from Rust: the front gets the sixteen schedule commands,
 /// the seven habit commands and no `core:`, `notification:` or `autostart:` plugin permission.
 #[test]
 fn schedule_commands_add_no_plugin_permission() {
@@ -381,7 +385,7 @@ fn schedule_commands_add_no_plugin_permission() {
             })
         })
         .count();
-    assert_eq!(schedule, 12);
+    assert_eq!(schedule, 16);
     let habits = permissions()
         .iter()
         .filter(|p| p.as_str().is_some_and(|s| s.starts_with("allow-habit-")))
@@ -567,10 +571,11 @@ fn raw_tcp_only_in_probes() {
 }
 
 /// N19: `unsafe_code` is denied crate-wide by the compiler (`[lints.rust]` in Cargo.toml); this guard
-/// checks that the denial is there, and that the only exception, the Win32 bindings and the task
-/// dialog call live in `task_dialog.rs`, which never enables hyperlinks.
+/// checks that the denial is there, and that the only exceptions are the listed files, each with
+/// its own Win32 call: the consent task dialog (`task_dialog.rs`, which never enables
+/// hyperlinks) and the ring of timers and alarms (`ringer.rs`, which only plays from memory).
 #[test]
-fn unsafe_and_win32_bindings_are_confined_to_the_task_dialog() {
+fn unsafe_and_win32_bindings_are_confined_to_the_listed_files() {
     let cargo = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"))
         .expect("read Cargo.toml");
     let lints = cargo
@@ -584,35 +589,40 @@ fn unsafe_and_win32_bindings_are_confined_to_the_task_dialog() {
         lints.replace(' ', "").contains("unsafe_code=\"deny\""),
         "unsafe_code must be denied"
     );
-    let allowed = "/src/net/targets/task_dialog.rs";
-    let mut found = false;
+    // `(file, the Win32 call only it may name)`.
+    let allowed = [
+        ("/src/net/targets/task_dialog.rs", "TaskDialogIndirect"),
+        ("/src/schedule/ringer.rs", "PlaySoundW"),
+    ];
+    let mut found = 0;
     for (path, text) in all_sources() {
         let production = production_part(&text);
-        let is_allowed = path.ends_with(allowed);
-        if is_allowed {
-            found = true;
-            assert!(
-                production.contains("allow(unsafe_code)"),
-                "{path} lacks its exception"
+        let exception = allowed.iter().find(|(file, _)| path.ends_with(file));
+        if exception.is_some() {
+            found += 1;
+            assert_eq!(
+                production.matches("allow(unsafe_code)").count(),
+                1,
+                "{path} must have exactly one exception"
             );
-            assert!(
-                !production.contains("TDF_ENABLE_HYPERLINKS"),
-                "{path} enables hyperlinks"
-            );
+            assert_eq!(production.matches("unsafe {").count(), 1, "{path}");
+            assert!(production.contains("// SAFETY:"), "{path} lacks SAFETY");
+            for flag in ["TDF_ENABLE_HYPERLINKS", "SND_FILENAME", "SND_ALIAS"] {
+                assert!(!production.contains(flag), "{path} uses {flag}");
+            }
+        } else {
+            for needle in ["allow(unsafe_code)", "windows_sys", "extern \""] {
+                assert!(!production.contains(needle), "{path} contains {needle}");
+            }
         }
-        for needle in [
-            "allow(unsafe_code)",
-            "windows_sys",
-            "TaskDialogIndirect",
-            "extern \"",
-        ] {
+        for (file, call) in allowed {
             assert!(
-                is_allowed || !production.contains(needle),
-                "{path} contains {needle}"
+                path.ends_with(file) || !production.contains(call),
+                "{path} contains {call}"
             );
         }
     }
-    assert!(found, "src/net/targets/task_dialog.rs must exist");
+    assert_eq!(found, allowed.len(), "every listed file must exist");
 }
 
 /// CA-OH4-2: the LAN client is built with the resolver that refuses every name, no redirect, no

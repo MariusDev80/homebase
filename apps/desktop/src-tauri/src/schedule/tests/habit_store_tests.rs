@@ -57,6 +57,7 @@ fn habit_reminder(owner: u32) -> ReminderRow {
         next_fire_at: Some(DUE.to_owned()),
         next_fire_key: Some(KEY.to_owned()),
         habit_id: Some(uuid(owner)),
+        alarm: false,
         created_at: AT.to_owned(),
         updated_at: AT.to_owned(),
     }
@@ -67,6 +68,7 @@ fn plain_reminder(n: u32) -> ReminderRow {
         id: uuid(n),
         title: format!("Rappel {n}"),
         habit_id: None,
+        alarm: false,
         ..habit_reminder(1)
     }
 }
@@ -489,6 +491,7 @@ fn generic_reminder_functions_do_not_see_habit_reminders() {
         let edited = ReminderRow {
             title: "Piratage".to_owned(),
             habit_id: None,
+            alarm: false,
             updated_at: LATER.to_owned(),
             ..owned.clone()
         };
@@ -572,6 +575,7 @@ fn habit_reminder_functions_read_replace_disable_and_delete() {
         );
         let wrong_owner = ReminderRow {
             habit_id: Some(uuid(2)),
+            alarm: false,
             ..edited.clone()
         };
         assert!(!store::replace_habit_reminder(&mut conn, &wrong_owner)
@@ -579,6 +583,7 @@ fn habit_reminder_functions_read_replace_disable_and_delete() {
             .expect("wrong owner"));
         let unowned = ReminderRow {
             habit_id: None,
+            alarm: false,
             ..plain_reminder(3)
         };
         assert!(!store::replace_habit_reminder(&mut conn, &unowned)

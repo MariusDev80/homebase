@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-session-restart"
+description = "Enables the session_restart command without any pre-configured scope."
+commands.allow = ["session_restart"]
+
+[[permission]]
+identifier = "deny-session-restart"
+description = "Denies the session_restart command without any pre-configured scope."
+commands.deny = ["session_restart"]

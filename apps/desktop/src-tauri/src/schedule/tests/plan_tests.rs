@@ -26,6 +26,7 @@ fn row(start_local: &str, time_zone: &str, rrule: Option<&str>, exdates: &str) -
         next_fire_key: Some("2026-11-16T09:00:00".to_owned()),
         created_at: "2026-11-01T00:00:00.000Z".to_owned(),
         habit_id: None,
+        alarm: false,
         updated_at: "2026-11-01T00:00:00.000Z".to_owned(),
     }
 }
@@ -359,7 +360,16 @@ fn toast(title: &str, body: &str, sound: &'static str) -> Toast {
     Toast {
         title: title.to_owned(),
         body: body.to_owned(),
-        sound,
+        sound: Some(sound),
+    }
+}
+
+/// The toast of what Homebase rings for.
+fn silent(title: &str, body: &str) -> Toast {
+    Toast {
+        title: title.to_owned(),
+        body: body.to_owned(),
+        sound: None,
     }
 }
 
@@ -370,6 +380,7 @@ fn reminder_notice(outcome: Outcome, skipped: u32) -> Notice {
         outcome,
         skipped,
         due_at: at("2026-11-16T08:05:00.000Z"),
+        alarm: false,
     }
 }
 
@@ -436,6 +447,7 @@ fn render_truncates_a_long_title_to_200_code_points() {
         outcome: Outcome::OnTime,
         skipped: 0,
         due_at: at("2026-11-16T08:05:00.000Z"),
+        alarm: false,
     };
     assert_eq!(render(&notice).title.chars().count(), 200);
 }
@@ -450,11 +462,11 @@ fn render_sessions() {
             ten_min,
             None
         )),
-        toast("Minuteur terminé", "Thé", "Alarm")
+        silent("Minuteur terminé", "Thé")
     );
     assert_eq!(
         render(&session_notice(SessionKind::Countdown, "", ten_min, None)),
-        toast("Minuteur terminé", "Minuteur de 10 min", "Alarm")
+        silent("Minuteur terminé", "Minuteur de 10 min")
     );
     assert_eq!(
         render(&session_notice(
@@ -564,7 +576,7 @@ fn render_summary_singular_and_plural() {
 }
 
 #[test]
-fn every_toast_names_a_sound() {
+fn every_toast_names_a_sound_unless_homebase_rings_for_it() {
     for notice in [
         reminder_notice(Outcome::OnTime, 0),
         session_notice(
@@ -578,7 +590,8 @@ fn every_toast_names_a_sound() {
             sessions: 0,
         },
     ] {
-        assert!(["Reminder", "Alarm", "Default"].contains(&render(&notice).sound));
+        let silent = notice.rings();
+        assert_eq!(render(&notice).sound.is_none(), silent, "{notice:?}");
     }
 }
 
@@ -611,6 +624,7 @@ fn numbered(outcome: Outcome, minute: u32) -> Notice {
         due_at: at("2026-11-16T08:00:00.000Z")
             .checked_add(SignedDuration::from_mins(i64::from(minute)))
             .expect("add"),
+        alarm: false,
     }
 }
 
