@@ -161,14 +161,14 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
 - [x] (S) Lot T2 : onglets Minuteur, Chrono et Alarme, barre de progression, pause (front)
 - [x] (S) Lot T3 : arrêt automatique du son après 10 minutes
 - [x] (O) Revue des lots T1 à T3
-- [ ] (Marius) Vérifications manuelles M-T1 à M-T7
+- [x] (Marius) Vérifications manuelles M-T1 à M-T7 (2026-12-30) : aucun défaut
 
 ### Épingler des ressources
 *Demandé par Marius le 2026-12-30. Spec : `docs/specs/resource-pins.md`.*
 - [x] (S) Lot P1 : table `resource_pins` (V14) et commande `resource_article_pin` (Rust)
 - [x] (S) Lot P2 : bouton d'épinglage et ordre de la liste (front)
 - [x] (O) Revue des lots P1 et P2
-- [ ] (Marius) Vérifications manuelles M-P1 à M-P3
+- [x] (Marius) Vérifications manuelles M-P1 à M-P3 (2026-12-30) : aucun défaut
 
 ## Phase 5 : Documentation utilisateur
 *Ajoutée le 2026-12-29 à la demande de Marius.*
