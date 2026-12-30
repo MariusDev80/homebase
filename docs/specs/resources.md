@@ -378,7 +378,7 @@ Noms, titres et tags sont normalisés en NFC avant l'envoi. `DataErrorKind` et `
 
 `core/resources/` :
 - `resource.store.ts` : **seul** appelant du dépôt pour articles et catégories. Signaux `categories`, `articles`, `status`, et `articleTitles` (`ReadonlyMap<string, string>`, `null` tant que la liste n'est pas lue). Chaque écriture met à jour les signaux. La suppression d'une catégorie relit les deux listes.
-- `resource-changes.ts` : `ResourceChanges` (`providedIn: 'root'`), petit bus sans dépendance : `notify(change)` et `subscribe(listener)`, avec `change = { kind: 'saved' | 'removed'; id: string } | { kind: 'reset' }`. Le magasin y publie ; l'index (§6) s'y abonne. R9 n'a donc pas à modifier le magasin.
+- `resource-changes.ts` : `ResourceChanges` (`providedIn: 'root'`), petit bus sans dépendance : `notify(change)` et `subscribe(listener)`, avec `change = { kind: 'saved' | 'removed'; id: string } | { kind: 'reset' }`. Le magasin y publie ce qui change un article ; créer, renommer ou déplacer une catégorie ne publie rien (l'index ne garde que `categoryId`), en supprimer une publie `reset`. L'index (§6) s'y abonne. R9 n'a donc pas à modifier le magasin.
 - `category-tree.ts` (pur) : `buildCategoryTree(categories, collator)`, `categoryPath(id)`, `descendantIds(id)`. Tri `Intl.Collator('fr', { sensitivity: 'base', numeric: true })`. Un nœud inaccessible depuis une racine (cycle, parent absent) est **rattaché à la racine** : rien ne disparaît, rien ne boucle.
 - `fold.ts` (pur) : `foldTerm`, commun à la recherche (§6) et au sélecteur d'article (§5.8).
 - `escape-markdown.ts` (pur) : `escapeMarkdownText`, met une barre oblique inverse devant ``\ ` * _ [ ] < > ~ & !`` et remplace les sauts de ligne par une espace. Commun à §5.6 et §5.8.
@@ -758,7 +758,7 @@ R3a : `image_format.rs`, ses tests, petits fichiers réels (`src/data/resources/
 Fichiers : tout le §3, `data-error.ts`, `invoke-command.ts`, `package.json` et verrou, blocs de `fr.json`, tests. Articles et lignes insérés par faux `invoke`, sans Rust.
 - CA-R4-1 : schémas Valibot acceptent les bornes de V12 et refusent clé inconnue, UUID mal formé, instant mal formé, choix inconnu.
 - CA-R4-2 : arbre : tri français, cycle et parent absent rattachés à la racine, chemins, descendants. `foldTerm` : accents, ligatures, casse. `escapeMarkdownText` : chaque caractère, saut de ligne.
-- CA-R4-3 : magasin : chaque écriture répercutée, titres compris, et publiée une fois sur `ResourceChanges` ; échec sans état modifié ni publication.
+- CA-R4-3 : magasin : chaque écriture répercutée, titres compris, et publiée une fois sur `ResourceChanges` si elle change un article ; échec sans état modifié ni publication.
 - CA-R4-4 : aucun ajout au barrel `data/` ; `invokeRaw` transmet octets et en-têtes et traduit les erreurs.
 - CA-R4-5 : `npm audit --omit=dev --audit-level=high` propre avec les trois dépendances ; taille initiale inchangée à quelques octets près (`storage`), donnée au rapport.
 

@@ -59,13 +59,13 @@ describe('ResourceStore (CA-R4-3)', () => {
     expect(store.error()).toBeNull();
   });
 
-  it('applies category writes and publishes each once', async () => {
+  it('applies category writes without announcing them: no article changes', async () => {
     const store = await create();
     const category = await store.createCategory({ parentId: null, name: 'A' });
     expect(store.categories()).toEqual([category]);
     await store.updateCategory(category.id, { parentId: null, name: 'B' });
     expect(store.categories().map((c) => c.name)).toEqual(['B']);
-    expect(published).toEqual([{ kind: 'reset' }, { kind: 'reset' }]);
+    expect(published).toEqual([]);
   });
 
   it('re-reads both lists after a category removal, and publishes once', async () => {

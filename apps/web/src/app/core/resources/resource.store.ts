@@ -27,9 +27,9 @@ function byRecency(a: ResourceArticleSummary, b: ResourceArticleSummary): number
 
 /**
  * Only caller of the repository for categories and articles (spec resources section 3). Both lists
- * are read at first use; each write applies the answer of Rust, the only writer, then is announced
- * once on ResourceChanges. A failed write changes nothing and announces nothing. There is no
- * optimistic write.
+ * are read at first use; each write applies the answer of Rust, the only writer. A write that changes
+ * an article is then announced once on ResourceChanges; creating, renaming or moving a category
+ * changes none. A failed write changes nothing and announces nothing. There is no optimistic write.
  */
 @Injectable({ providedIn: 'root' })
 export class ResourceStore {
@@ -89,14 +89,14 @@ export class ResourceStore {
   async createCategory(input: ResourceCategoryInput): Promise<ResourceCategory> {
     const category = await this.run(() => this.repository.createCategory(input));
     this.upsertCategory(category);
-    this.written({ kind: 'reset' });
+    this.rereadIfReading();
     return category;
   }
 
   async updateCategory(id: string, input: ResourceCategoryInput): Promise<ResourceCategory> {
     const category = await this.run(() => this.repository.updateCategory(id, input));
     this.upsertCategory(category);
-    this.written({ kind: 'reset' });
+    this.rereadIfReading();
     return category;
   }
 
@@ -152,7 +152,11 @@ export class ResourceStore {
 
   private written(change: ResourceChange): void {
     this.changes.notify(change);
-    // A read still in flight may have been answered before the commit: read again.
+    this.rereadIfReading();
+  }
+
+  /** A read still in flight may have been answered before the commit: read again. */
+  private rereadIfReading(): void {
     if (this.activeReads > 0) void this.reload();
   }
 

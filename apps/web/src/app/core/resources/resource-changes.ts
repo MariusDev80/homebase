@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 
-/** `id` is an article id. `reset`: too much changed (category writes), rebuild from scratch. */
+/** `id` is an article id. `reset`: too much changed (category removed, its articles moved), rebuild. */
 export type ResourceChange =
   { readonly kind: 'saved' | 'removed'; readonly id: string } | { readonly kind: 'reset' };
 

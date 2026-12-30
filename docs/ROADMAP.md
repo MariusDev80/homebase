@@ -141,7 +141,7 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
 - [ ] (S) R1 : catégories (Rust)
 - [ ] (S) R2 : articles, tags, pages de recherche (Rust)
 - [ ] (S) R3 : images et balayage (Rust)
-- [ ] (S) R4 : données, magasin, dépendances (front)
+- [x] (S) R4 : données, magasin, dépendances (front)
 - [ ] (S) R5 : rendu Markdown assaini
 - [ ] (S) R6 : navigation, liste, catégories en arbre, filtres
 - [ ] (S) R7 : lecture, création, éditeur avec aperçu
