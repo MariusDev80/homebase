@@ -468,3 +468,196 @@ fn writes_are_refused_while_a_restoration_is_pending() {
         1
     );
 }
+
+// Pins (spec resource-pins).
+
+/// A category under `parent` (`None` = root).
+fn child(f: &Fixture, n: u32, parent: Option<u32>) {
+    let parent = parent.map_or_else(|| "NULL".to_owned(), |p| format!("'{}'", uid(p)));
+    f.exec(&format!(
+        "INSERT INTO resource_categories (id, parent_id, name, name_key, created_at, updated_at)
+         VALUES ('{id}', {parent}, 'c{n}', 'c{n}', '{T0}', '{T0}')",
+        id = uid(n)
+    ));
+}
+
+/// 21 > 22 > 23, and 24 alone; article 1 in 22.
+fn pin_fixture() -> Fixture {
+    let f = Fixture::create();
+    child(&f, 21, None);
+    child(&f, 22, Some(21));
+    child(&f, 23, Some(22));
+    child(&f, 24, None);
+    create(&f, 1);
+    move_to(&f, 1, Some(22));
+    f
+}
+
+fn move_to(f: &Fixture, n: u32, category: Option<u32>) -> ResourceArticleSummaryDto {
+    let mut change = input("Titre", "", &[]);
+    change.category_id = category.map(uid);
+    update(f, n, &change).expect("update")
+}
+
+fn pin(
+    f: &Fixture,
+    n: u32,
+    view: &str,
+    pinned: bool,
+) -> Result<ResourceArticleSummaryDto, DataError> {
+    run(set_pinned(&f.ctx, &uid(n), view, pinned))
+}
+
+fn views(summary: &ResourceArticleSummaryDto) -> Vec<&str> {
+    summary.pins.iter().map(|p| p.view.as_str()).collect()
+}
+
+#[test]
+fn a_view_must_contain_the_article_to_pin_it() {
+    let f = pin_fixture();
+    for view in ["all".to_owned(), uid(21), uid(22)] {
+        pin(&f, 1, &view, true).expect("contained");
+    }
+    for view in ["none".to_owned(), uid(23), uid(24), uid(99)] {
+        invalid(pin(&f, 1, &view, true), "view");
+    }
+    create(&f, 2);
+    pin(&f, 2, "none", true).expect("uncategorised");
+    invalid(pin(&f, 2, &uid(21), true), "view");
+    assert_eq!(f.scalar("SELECT count(*) FROM resource_pins"), 4);
+}
+
+#[test]
+fn a_malformed_view_and_an_absent_article_are_refused() {
+    let f = pin_fixture();
+    for view in ["", "All", "nothing", &"a".repeat(10_000)] {
+        invalid(pin(&f, 1, view, true), "view");
+        invalid(pin(&f, 1, view, false), "view");
+    }
+    for pinned in [true, false] {
+        assert_eq!(
+            pin(&f, 9, "all", pinned).expect_err("absent"),
+            DataError::NotFound
+        );
+    }
+}
+
+#[test]
+fn pinning_is_idempotent_and_leaves_the_article_untouched() {
+    let f = pin_fixture();
+    f.at(T1);
+    let pinned = pin(&f, 1, "all", true).expect("pin");
+    assert_eq!(pinned.updated_at, T0);
+    assert_eq!(
+        pinned.pins,
+        [ResourcePinDto {
+            view: "all".into(),
+            pinned_at: T1.into()
+        }]
+    );
+    f.at(T2);
+    assert_eq!(pin(&f, 1, "all", true).expect("again"), pinned);
+    let unpinned = pin(&f, 1, "all", false).expect("unpin");
+    assert!(unpinned.pins.is_empty());
+    assert_eq!(pin(&f, 1, "all", false).expect("again"), unpinned);
+    assert!(pin(&f, 1, &uid(99), false).expect("absent").pins.is_empty());
+}
+
+#[test]
+fn pins_are_ordered_by_date_then_view_everywhere() {
+    let f = pin_fixture();
+    create(&f, 2);
+    pin(&f, 1, &uid(22), true).expect("pin");
+    pin(&f, 1, &uid(21), true).expect("pin");
+    f.at(T1);
+    let last = pin(&f, 1, "all", true).expect("pin");
+    assert_eq!(views(&last), ["all".to_owned(), uid(21), uid(22)]);
+    let listed = list(&f);
+    let of = |n: u32| listed.iter().find(|a| a.id == uid(n)).expect("listed");
+    assert_eq!(of(1), &last);
+    assert!(of(2).pins.is_empty());
+    assert_eq!(move_to(&f, 1, Some(22)).pins, last.pins);
+}
+
+#[test]
+fn the_twenty_first_pin_of_a_view_is_refused() {
+    let f = pin_fixture();
+    bulk(&f, 100, 120, "''");
+    for n in 100..120 {
+        pin(&f, n, "all", true).expect("pin");
+    }
+    assert_eq!(
+        pin(&f, 120, "all", true).expect_err("21st"),
+        DataError::LimitReached
+    );
+    assert_eq!(f.scalar("SELECT count(*) FROM resource_pins"), 20);
+    pin(&f, 100, "all", true).expect("already pinned");
+    pin(&f, 120, "none", true).expect("another view");
+    pin(&f, 100, "all", false).expect("unpin");
+    pin(&f, 120, "all", true).expect("a free place");
+}
+
+#[test]
+fn a_pin_left_by_a_moved_category_is_kept_but_does_not_count() {
+    let f = pin_fixture();
+    let view = uid(21);
+    pin(&f, 1, &view, true).expect("pin");
+    bulk(&f, 100, 120, "''");
+    for n in 100..=120 {
+        move_to(&f, n, Some(21));
+    }
+    // 22 (with article 1) leaves 21.
+    f.exec(&format!(
+        "UPDATE resource_categories SET parent_id = NULL WHERE id = '{}'",
+        uid(22)
+    ));
+    for n in 100..120 {
+        pin(&f, n, &view, true).expect("the stale pin is not counted");
+    }
+    assert_eq!(
+        pin(&f, 120, &view, true).expect_err("21st"),
+        DataError::LimitReached
+    );
+    invalid(pin(&f, 1, &view, true), "view");
+    // It comes back: 21 pins, nothing removed, only new pins are refused.
+    f.exec(&format!(
+        "UPDATE resource_categories SET parent_id = '{}' WHERE id = '{}'",
+        uid(21),
+        uid(22)
+    ));
+    assert_eq!(views(&pin(&f, 1, &view, true).expect("again")), [uid(21)]);
+    pin(&f, 100, &view, true).expect("already pinned");
+    assert_eq!(
+        pin(&f, 120, &view, true).expect_err("still full"),
+        DataError::LimitReached
+    );
+    assert_eq!(f.scalar("SELECT count(*) FROM resource_pins"), 21);
+}
+
+#[test]
+fn changing_the_category_keeps_the_views_that_still_contain_the_article() {
+    let f = pin_fixture();
+    for view in ["all".to_owned(), uid(21), uid(22)] {
+        pin(&f, 1, &view, true).expect("pin");
+    }
+    // Down: every view still contains it.
+    assert_eq!(move_to(&f, 1, Some(23)).pins.len(), 3);
+    // Up: 22 does not contain it any more.
+    let up = move_to(&f, 1, Some(21));
+    assert_eq!(views(&up), [uid(21), "all".to_owned()]);
+    // Elsewhere.
+    assert_eq!(views(&move_to(&f, 1, Some(24))), ["all"]);
+    pin(&f, 1, &uid(24), true).expect("pin");
+    assert_eq!(views(&move_to(&f, 1, None)), ["all"]);
+    pin(&f, 1, "none", true).expect("pin");
+    assert_eq!(views(&move_to(&f, 1, Some(24))), ["all"]);
+}
+
+#[test]
+fn deleting_the_article_removes_its_pins() {
+    let f = pin_fixture();
+    pin(&f, 1, "all", true).expect("pin");
+    pin(&f, 1, &uid(21), true).expect("pin");
+    assert!(run(delete_article(&f.ctx, &uid(1))).expect("delete"));
+    assert_eq!(f.scalar("SELECT count(*) FROM resource_pins"), 0);
+}

@@ -29,6 +29,8 @@ pub const MAX_CORPUS_BYTES: i64 = 33_554_432;
 pub const MAX_TAGS_PER_ARTICLE: usize = 10;
 /// Code points.
 pub const MAX_TAG_CHARS: usize = 32;
+/// Pins of one view (spec resource-pins P-D4).
+pub const MAX_PINS_PER_VIEW: i64 = 20;
 /// Images waiting for deletion included.
 pub const MAX_IMAGES: i64 = 2_000;
 /// Only the images with no `orphaned_at`.
@@ -73,8 +75,18 @@ pub struct ResourceArticleSummaryDto {
     pub title: String,
     pub category_id: Option<String>,
     pub tags: Vec<String>,
+    /// Most recently pinned first, then by view.
+    pub pins: Vec<ResourcePinDto>,
     pub created_at: String,
     pub updated_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResourcePinDto {
+    /// `all`, `none` or a category id.
+    pub view: String,
+    pub pinned_at: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

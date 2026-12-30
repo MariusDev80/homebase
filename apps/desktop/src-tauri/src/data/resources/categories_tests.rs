@@ -313,3 +313,30 @@ fn writes_are_refused_while_a_restoration_is_pending_but_not_the_read() {
     assert_eq!(read.len(), 1);
     assert_eq!(read[0].name, "a");
 }
+
+/// P-D6: the pins of the deleted category go, the other pins of the moved article stay.
+#[test]
+fn deleting_a_category_removes_its_pins_only() {
+    let f = Fixture::create();
+    f.exec(&format!(
+        "INSERT INTO resource_categories (id, parent_id, name, name_key, created_at, updated_at)
+           VALUES ('{p}', NULL, 'p', 'p', '{T0}', '{T0}'), ('{c}', '{p}', 'c', 'c', '{T0}', '{T0}');
+         INSERT INTO resource_articles (id, category_id, title, created_at, updated_at, body)
+           VALUES ('{a}', '{c}', 't', '{T0}', '{T0}', '');
+         INSERT INTO resource_pins (article_id, view, category_id, created_at)
+           VALUES ('{a}', 'all', NULL, '{T0}'), ('{a}', '{p}', '{p}', '{T0}'),
+                  ('{a}', '{c}', '{c}', '{T0}');",
+        p = uid(1),
+        c = uid(2),
+        a = uid(3)
+    ));
+    assert!(run(delete_category(&f.ctx, &uid(2))).expect("delete"));
+    assert_eq!(f.scalar("SELECT count(*) FROM resource_pins"), 2);
+    assert_eq!(
+        f.scalar(&format!(
+            "SELECT count(*) FROM resource_pins WHERE view IN ('all', '{}')",
+            uid(1)
+        )),
+        2
+    );
+}

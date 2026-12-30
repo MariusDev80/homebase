@@ -633,19 +633,19 @@ fn contiguous_history_beyond_the_supported_version_is_schema_too_new() {
         try_extract(&path).expect_err("refused"),
         BackupError::SchemaTooNew {
             archive: 99,
-            supported: 13
+            supported: 14
         }
     );
     // A schema that also differs from ours stays "too new" (R4).
     let dir = TempDir::new().expect("tmp");
     let path = db_archive(
         &dir,
-        13,
-        "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) VALUES (14, 'x', 1, X'00', 0); CREATE TABLE future (a)",
+        14,
+        "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) VALUES (15, 'x', 1, X'00', 0); CREATE TABLE future (a)",
     );
     assert!(matches!(
         try_extract(&path).expect_err("refused"),
-        BackupError::SchemaTooNew { archive: 14, .. }
+        BackupError::SchemaTooNew { archive: 15, .. }
     ));
 }
 
@@ -2284,4 +2284,87 @@ fn a_v12_archive_is_accepted_and_migrated_without_anything_ringing() {
              AND ringing = 0 AND paused_at IS NULL AND paused_ms = 0) = 1 \
           AND (SELECT COUNT(*) FROM reminders WHERE alarm = 0) = 1";
     try_statement(&staged, probe).expect("defaults");
+}
+
+// ---- V14, resource pins (spec resource-pins) ----
+
+#[test]
+fn expected_schema_of_version_14_matches_a_real_database() {
+    let dir = TempDir::new().expect("tmp");
+    let path = dir.path().join("homebase.db");
+    make_database(&path, 14, false);
+    let expected = run(expected_schema(14)).expect("expected");
+    assert_eq!(schema_of(&path), expected);
+    let v13 = run(expected_schema(13)).expect("v13");
+    for name in [
+        "resource_pins",
+        "resource_pins_view_idx",
+        "resource_pins_category_id_idx",
+    ] {
+        assert!(expected.iter().any(|r| r.1 == name), "{name} missing");
+        assert!(!v13.iter().any(|r| r.1 == name), "{name} present in V13");
+    }
+}
+
+/// The fixture pins its article in its category; `all` and `none` pins are valid too.
+#[test]
+fn valid_v14_pins_are_accepted() {
+    let sql = format!(
+        "INSERT INTO resource_pins (article_id, view, category_id, created_at) VALUES \
+           ('{ARTICLE}', 'all', NULL, '2026-01-02T00:00:00.000Z'), \
+           ('{ARTICLE}', 'none', NULL, '2026-01-02T00:00:00.000Z')"
+    );
+    let work = TempDir::new().expect("tmp");
+    let db = work.path().join("m.db");
+    make_healthy_database(&db);
+    try_statement(&db, &sql).expect("accepted by the schema");
+    let dir = TempDir::new().expect("tmp");
+    try_extract(&healthy_archive(&dir, &sql)).expect("accepted");
+}
+
+#[test]
+fn every_forged_pin_is_refused_by_the_schema_and_by_the_validation() {
+    for set in [
+        "view = 'other'",
+        "view = 'all'",
+        "category_id = NULL",
+        "view = '00000000-0000-4000-8000-000000000001'",
+        "created_at = '2026-01-01'",
+        "created_at = '2026-02-30T00:00:00.000Z'",
+    ] {
+        let sql = format!("UPDATE resource_pins SET {set}");
+        let work = TempDir::new().expect("tmp");
+        let db = work.path().join("m.db");
+        make_healthy_database(&db);
+        let error = try_statement(&db, &sql).expect_err(set);
+        assert!(
+            error.to_string().contains("CHECK constraint"),
+            "{set}: {error}"
+        );
+        let dir = TempDir::new().expect("tmp");
+        let path = healthy_archive(&dir, &sql);
+        assert_eq!(refused(&path), ArchiveProblem::IntegrityFailed, "{set}");
+    }
+}
+
+/// CA-P5: a version 13 archive is accepted and migrated, with no pin.
+#[test]
+fn a_v13_archive_is_accepted_and_migrated_without_any_pin() {
+    let work = TempDir::new().expect("tmp");
+    let db = work.path().join("m.db");
+    make_database(&db, 13, false);
+    try_statement(&db, &v11_rows_sql()).expect("rows");
+    let bytes = fs::read(&db).expect("read");
+    let dir = TempDir::new().expect("tmp");
+    let path = archive(dir.path(), &bytes, &[], 13, |_| {});
+    try_extract(&path).expect("accepted");
+    let staged = dir.path().join("dest").join("homebase.db");
+    migrate_for_real(&staged);
+    assert_eq!(
+        schema_of(&staged),
+        run(expected_schema(supported_schema_version())).expect("latest")
+    );
+    let probe = "CREATE TEMP TABLE probe (ok INTEGER CHECK (ok = 1)); \
+        INSERT INTO probe SELECT (SELECT COUNT(*) FROM resource_pins) = 0";
+    try_statement(&staged, probe).expect("empty");
 }

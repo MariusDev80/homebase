@@ -18,6 +18,18 @@ fn outputs_are_camel_case() {
 }
 
 #[test]
+fn pins_are_camel_case() {
+    let pin = ResourcePinDto {
+        view: "all".into(),
+        pinned_at: "t".into(),
+    };
+    assert_eq!(
+        serde_json::to_string(&pin).expect("json"),
+        r#"{"view":"all","pinnedAt":"t"}"#
+    );
+}
+
+#[test]
 fn link_choices_are_snake_case() {
     for (choice, text) in [
         (LinkChoice::Trusted, r#""trusted""#),

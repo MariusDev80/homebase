@@ -228,7 +228,9 @@ pub(crate) async fn update_category(
 }
 
 /// `true` if a category was removed. Refused (`Conflict`) while it has subcategories; its
-/// articles move to its parent.
+/// articles move to its parent. The pins of its view go by cascade, the other pins of the moved
+/// articles stay. (Moving a category elsewhere, in `update_category`, leaves every pin as it is:
+/// the front only reads the pins of the displayed view.)
 pub(crate) async fn delete_category(ctx: &DataCtx, id: &str) -> Result<bool, DataError> {
     ctx.ensure_writable()?;
     with_conn!(ctx, conn => {

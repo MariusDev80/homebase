@@ -160,6 +160,7 @@ fn main_window_permissions_are_exactly_the_expected_ones() {
             "allow-resource-article-create",
             "allow-resource-article-update",
             "allow-resource-article-delete",
+            "allow-resource-article-pin",
             "allow-resource-search-page",
             "allow-resource-image-add",
             "allow-resource-image-read",
@@ -1118,9 +1119,10 @@ fn goal_sql_guard_detects_each_pattern_and_not_the_module_path() {
     assert!(goal_sql_patterns("data::goals::goal_list,").is_empty());
 }
 
-/// Spec resources §2.10: fifteen permissions for the fifteen `resource_*` commands, nothing else.
+/// Spec resources §2.10 and resource-pins §2.2: sixteen permissions for the sixteen `resource_*`
+/// commands, nothing else.
 #[test]
-fn resource_commands_add_exactly_fifteen_permissions() {
+fn resource_commands_add_exactly_sixteen_permissions() {
     let count = |prefix: &str| {
         permissions()
             .iter()
@@ -1128,29 +1130,33 @@ fn resource_commands_add_exactly_fifteen_permissions() {
             .count()
     };
     assert_eq!(count("allow-resource-category-"), 4);
-    assert_eq!(count("allow-resource-article-"), 5);
+    assert_eq!(count("allow-resource-article-"), 6);
     assert_eq!(count("allow-resource-search-"), 1);
     assert_eq!(count("allow-resource-image-"), 2);
     assert_eq!(count("allow-resource-link-"), 3);
-    assert_eq!(count("allow-resource-"), 15);
+    assert_eq!(count("allow-resource-"), 16);
 }
 
-const RESOURCE_TABLES: [&str; 5] = [
+const RESOURCE_TABLES: [&str; 6] = [
     "resource_categories",
     "resource_articles",
     "resource_article_tags",
     "resource_images",
     "resource_link_choices",
+    "resource_pins",
 ];
 
-/// Spec resources §2.10: the tables of V12 are named in `src/data/resources/` only.
+/// Spec resources §2.10: the tables of V12 and V14 are named in `src/data/resources/` only.
 #[test]
 fn resource_sql_stays_in_data_resources() {
-    let migration = include_str!("../migrations/V12__resources.sql");
+    let migrations = concat!(
+        include_str!("../migrations/V12__resources.sql"),
+        include_str!("../migrations/V14__resource_pins.sql")
+    );
     for table in RESOURCE_TABLES {
         assert!(
-            migration.contains(&format!("CREATE TABLE {table} (")),
-            "{table} is not a table of V12"
+            migrations.contains(&format!("CREATE TABLE {table} (")),
+            "{table} is not a table of V12 or V14"
         );
     }
     let mut scanned_module = false;
@@ -1162,7 +1168,13 @@ fn resource_sql_stays_in_data_resources() {
         if path.contains("/tests/") {
             continue;
         }
-        let production = production_part(&text);
+        let mut production = production_part(&text).to_owned();
+        // `db.rs` names the frozen V14 file, which is the name of its table.
+        if path.ends_with("/src/db.rs") {
+            for name in ["V14__resource_pins.sql", "\"resource_pins\""] {
+                production = production.replace(name, "");
+            }
+        }
         for table in RESOURCE_TABLES {
             assert!(
                 !production.contains(table),
@@ -1191,7 +1203,7 @@ fn resource_sources() -> Vec<(String, String)> {
         .collect()
 }
 
-/// Spec resources §2.10: the fifteen commands live in `src/data/resources/`, and none takes a
+/// Spec resources §2.10: the sixteen commands live in `src/data/resources/`, and none takes a
 /// path, a file, a directory, a name, an extension or a URL. (The `url` field of
 /// `ResourceLinkChoiceInputDto` is stored data, never opened by Rust.)
 #[test]
@@ -1209,7 +1221,7 @@ fn resource_commands_take_no_path() {
             }
         }
     }
-    assert_eq!(commands, 15, "commands of src/data/resources");
+    assert_eq!(commands, 16, "commands of src/data/resources");
     for (path, text) in all_sources() {
         if path.contains("/src/data/resources/") {
             continue;

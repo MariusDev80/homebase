@@ -83,6 +83,7 @@ describe('migrations', () => {
         'resource_categories',
         'resource_images',
         'resource_link_choices',
+        'resource_pins',
         'settings',
         'shortcuts',
         'time_sessions',
@@ -772,6 +773,68 @@ describe('migrations', () => {
         await set("paused_at = NULL, paused_ms = 0, kind = 'pomodoro_work'");
         await refused(db.execute('UPDATE reminders SET alarm = 2'), 'alarm 2');
         await db.execute('UPDATE reminders SET alarm = 1');
+      } finally {
+        db.close();
+      }
+    });
+  });
+
+  describe('V14 (resource pins)', () => {
+    const AT = '2026-01-01T00:00:00.000Z';
+    const C1 = '00000000-0000-4000-8000-000000000001';
+    const A1 = '00000000-0000-4000-8000-000000000011';
+
+    type Db = ReturnType<typeof createTestDatabase>;
+
+    async function seed(db: Db): Promise<void> {
+      await db.execute(
+        "INSERT INTO resource_categories (id, parent_id, name, name_key, created_at, updated_at) VALUES ($1, NULL, 'C', 'c', $2, $2)",
+        [C1, AT],
+      );
+      await db.execute(
+        "INSERT INTO resource_articles (id, category_id, title, created_at, updated_at, body) VALUES ($1, $2, 'T', $3, $3, '')",
+        [A1, C1, AT],
+      );
+    }
+
+    const pin = (db: Db, view: string, category: string | null, at = AT) =>
+      db.execute(
+        'INSERT INTO resource_pins (article_id, view, category_id, created_at) VALUES ($1, $2, $3, $4)',
+        [A1, view, category, at],
+      );
+
+    it('checks the view, the category and the instant', async () => {
+      const db = createTestDatabase();
+      try {
+        await seed(db);
+        const refused = (promise: Promise<unknown>, label: string) =>
+          expect(promise, label).rejects.toMatchObject({ kind: 'constraint' });
+        await refused(pin(db, 'other', null), 'unknown view');
+        await refused(pin(db, C1, null), 'category view without category');
+        await refused(pin(db, 'all', C1), 'global view with a category');
+        await refused(pin(db, 'all', null, '2026-01-01'), 'bad instant');
+        await pin(db, 'all', null);
+        await pin(db, 'none', null);
+        await pin(db, C1, C1);
+        await expect(pin(db, 'all', null), 'same view twice').rejects.toMatchObject({
+          kind: 'conflict',
+        });
+      } finally {
+        db.close();
+      }
+    });
+
+    it('removes the pins with their category or their article', async () => {
+      const db = createTestDatabase();
+      try {
+        await seed(db);
+        await pin(db, 'all', null);
+        await pin(db, C1, C1);
+        await db.execute('UPDATE resource_articles SET category_id = NULL');
+        await db.execute('DELETE FROM resource_categories');
+        expect(await db.select('SELECT view FROM resource_pins')).toEqual([{ view: 'all' }]);
+        await db.execute('DELETE FROM resource_articles');
+        expect(await db.select('SELECT view FROM resource_pins')).toEqual([]);
       } finally {
         db.close();
       }

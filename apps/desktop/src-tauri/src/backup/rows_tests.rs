@@ -26,7 +26,7 @@ fn healthy_rows_sql() -> String {
     format!("{}{}", v11_rows_sql(), resource_rows_sql())
 }
 
-/// One valid row per table of V12.
+/// One valid row per table of V12 and V14.
 fn resource_rows_sql() -> String {
     format!(
         "INSERT INTO resource_categories (id, parent_id, name, name_key, created_at, updated_at)
@@ -38,7 +38,9 @@ fn resource_rows_sql() -> String {
          INSERT INTO resource_images (id, article_id, path, width, height, byte_size, orphaned_at, created_at, updated_at)
            VALUES ('{IMAGE}', '{ARTICLE}', 'images/{IMAGE}.webp', 4096, 1, 5242880, NULL, '{AT}', '{AT}');
          INSERT INTO resource_link_choices (id, url, choice, created_at, updated_at)
-           VALUES ('00000000-0000-4000-8000-000000000f0b', 'https://example.com/', 'trusted', '{AT}', '{AT}');"
+           VALUES ('00000000-0000-4000-8000-000000000f0b', 'https://example.com/', 'trusted', '{AT}', '{AT}');
+         INSERT INTO resource_pins (article_id, view, category_id, created_at)
+           VALUES ('{ARTICLE}', '{CATEGORY}', '{CATEGORY}', '{AT}');"
     )
 }
 
@@ -246,6 +248,10 @@ pub(super) fn forged_check_cases() -> Vec<(&'static str, String)> {
             "resource_link_choices",
             "UPDATE resource_link_choices SET url = 'javascript:alert(1)'".into(),
         ),
+        (
+            "resource_pins",
+            "UPDATE resource_pins SET view = 'other'".into(),
+        ),
     ]
 }
 
@@ -291,7 +297,7 @@ fn every_user_table_has_a_forged_check_case() {
         .map(|(table, _)| table.to_owned())
         .collect();
     let tables = user_tables();
-    assert_eq!(tables.len(), 23);
+    assert_eq!(tables.len(), 24);
     assert_eq!(cased, tables);
 }
 

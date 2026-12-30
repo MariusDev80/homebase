@@ -1,13 +1,14 @@
-//! Articles and tags: commands `resource_article_*` and `resource_search_page` (spec resources
-//! §2.5). Every bound is checked by Rust before the disk (the `CHECK`s of V12 are the safety net).
+//! Articles, tags and pins: commands `resource_article_*` and `resource_search_page` (spec
+//! resources §2.5, spec resource-pins). Every bound is checked by Rust before the disk (the `CHECK`s of V12 and V14 are the safety net).
 //! `body` is the last column of V12: only `resource_article_get` and the search pages read it.
 
 use super::{
     ResourceArticleDto, ResourceArticleInputDto, ResourceArticleNewDto, ResourceArticleSummaryDto,
-    ResourceImageDto, ResourceSearchDocDto, ResourceSearchPageDto, MAX_ARTICLES,
-    MAX_ARTICLE_TITLE_CHARS, MAX_CORPUS_BYTES, MAX_TAGS_PER_ARTICLE, MAX_TAG_CHARS,
-    SEARCH_PAGE_BYTES, SEARCH_PAGE_ROWS,
+    ResourceImageDto, ResourcePinDto, ResourceSearchDocDto, ResourceSearchPageDto, MAX_ARTICLES,
+    MAX_ARTICLE_TITLE_CHARS, MAX_CORPUS_BYTES, MAX_PINS_PER_VIEW, MAX_TAGS_PER_ARTICLE,
+    MAX_TAG_CHARS, SEARCH_PAGE_BYTES, SEARCH_PAGE_ROWS,
 };
+use crate::backup::names::is_uuid_shape;
 use crate::backup::BackupState;
 use crate::data::error::DataError;
 use crate::data::{validate, DataCtx};
@@ -27,7 +28,7 @@ const SELECT_TAGS_SQL: &str =
 /// Images waiting for deletion included: a text rewritten just now shows them at once.
 const SELECT_IMAGES_SQL: &str = "SELECT id, path, width, height, byte_size
        FROM resource_images WHERE article_id = ?1 ORDER BY created_at, id";
-const EXISTS_SQL: &str = "SELECT count(*) FROM resource_articles WHERE id = ?1";
+const SELECT_CATEGORY_SQL: &str = "SELECT category_id FROM resource_articles WHERE id = ?1";
 const CATEGORY_EXISTS_SQL: &str = "SELECT count(*) FROM resource_categories WHERE id = ?1";
 const COUNT_SQL: &str = "SELECT count(*) FROM resource_articles";
 const OTHER_BODY_BYTES_SQL: &str =
@@ -47,6 +48,36 @@ const INSERT_TAG_SQL: &str =
        VALUES (?1, ?2, ?3, ?4)";
 const ORPHAN_IMAGES_SQL: &str = "UPDATE resource_images SET orphaned_at = ?2, updated_at = ?2
        WHERE article_id = ?1 AND orphaned_at IS NULL";
+const LIST_PINS_SQL: &str = "SELECT article_id, view, created_at FROM resource_pins
+       ORDER BY article_id, created_at DESC, view";
+const SELECT_PINS_SQL: &str = "SELECT view, created_at FROM resource_pins
+       WHERE article_id = ?1 ORDER BY created_at DESC, view";
+/// `?1`: category of an article, `?2`: a category. 1 if `?2` is `?1` or one of its ancestors
+/// (`UNION` ends a stored cycle).
+const CONTAINS_SQL: &str = "WITH RECURSIVE up(id) AS (
+         SELECT ?1
+         UNION SELECT c.parent_id FROM resource_categories c JOIN up ON c.id = up.id)
+       SELECT count(*) FROM up WHERE id = ?2";
+/// An existing pin keeps its date.
+const INSERT_PIN_SQL: &str = "INSERT INTO resource_pins (article_id, view, category_id, created_at)
+       VALUES (?1, ?2, ?3, ?4) ON CONFLICT (article_id, view) DO NOTHING";
+const DELETE_PIN_SQL: &str = "DELETE FROM resource_pins WHERE article_id = ?1 AND view = ?2";
+/// Pins of the view `?1` whose article the view still contains: a moved category can leave a pin
+/// behind, which is kept but does not count. No category has the id `all` or `none`.
+const COUNT_VIEW_PINS_SQL: &str = "WITH RECURSIVE down(id) AS (
+         SELECT ?1
+         UNION SELECT c.id FROM resource_categories c JOIN down ON c.parent_id = down.id)
+       SELECT count(*) FROM resource_pins p JOIN resource_articles a ON a.id = p.article_id
+       WHERE p.view = ?1 AND (?1 = 'all' OR (?1 = 'none' AND a.category_id IS NULL)
+         OR a.category_id IN (SELECT id FROM down))";
+/// P-D5, `?1`: the article, `?2`: its new category. Keeps the pin of `all`, of `none` if it has
+/// no category any more, and of the categories that still contain it.
+const DROP_PINS_SQL: &str = "WITH RECURSIVE up(id) AS (
+         SELECT ?2
+         UNION SELECT c.parent_id FROM resource_categories c JOIN up ON c.id = up.id)
+       DELETE FROM resource_pins
+       WHERE article_id = ?1 AND view <> 'all' AND NOT (view = 'none' AND ?2 IS NULL)
+         AND view NOT IN (SELECT id FROM up WHERE id IS NOT NULL)";
 /// `?1`: last id of the previous page (empty for the first one), `?2`: rows.
 const PAGE_SIZES_SQL: &str = "SELECT id, octet_length(title) + octet_length(body)
        FROM resource_articles WHERE id > ?1 ORDER BY id LIMIT ?2";
@@ -58,12 +89,24 @@ const PAGE_TAGS_SQL: &str = "SELECT article_id, tag FROM resource_article_tags
 
 type SummaryRow = (String, String, Option<String>, String, String);
 
-fn to_summary(row: SummaryRow, tags: Vec<String>) -> ResourceArticleSummaryDto {
+/// `(view, pinned at)`.
+type PinRow = (String, String);
+
+fn to_pin((view, pinned_at): PinRow) -> ResourcePinDto {
+    ResourcePinDto { view, pinned_at }
+}
+
+fn to_summary(
+    row: SummaryRow,
+    tags: Vec<String>,
+    pins: Vec<ResourcePinDto>,
+) -> ResourceArticleSummaryDto {
     ResourceArticleSummaryDto {
         id: row.0,
         title: row.1,
         category_id: row.2,
         tags,
+        pins,
         created_at: row.3,
         updated_at: row.4,
     }
@@ -89,9 +132,16 @@ async fn fetch_summary(
         .ok_or(DataError::NotFound)?;
     let tags = sqlx::query_scalar::<_, String>(SELECT_TAGS_SQL)
         .bind(id)
-        .fetch_all(conn)
+        .fetch_all(&mut *conn)
         .await?;
-    Ok(to_summary(row, tags))
+    let pins = sqlx::query_as::<_, PinRow>(SELECT_PINS_SQL)
+        .bind(id)
+        .fetch_all(conn)
+        .await?
+        .into_iter()
+        .map(to_pin)
+        .collect();
+    Ok(to_summary(row, tags, pins))
 }
 
 /// Trimmed title of 1..=200 code points.
@@ -148,7 +198,7 @@ pub(crate) async fn list_articles(
     ctx: &DataCtx,
 ) -> Result<Vec<ResourceArticleSummaryDto>, DataError> {
     with_conn!(ctx, conn => {
-        // One snapshot for the articles and their tags.
+        // One snapshot for the articles, their tags and their pins.
         let mut tx = conn.begin().await?;
         let rows = sqlx::query_as::<_, SummaryRow>(LIST_SQL)
             .fetch_all(&mut *tx)
@@ -158,12 +208,23 @@ pub(crate) async fn list_articles(
                 .fetch_all(&mut *tx)
                 .await?,
         );
+        let mut pins: HashMap<String, Vec<ResourcePinDto>> = HashMap::new();
+        for (article_id, view, pinned_at) in
+            sqlx::query_as::<_, (String, String, String)>(LIST_PINS_SQL)
+                .fetch_all(&mut *tx)
+                .await?
+        {
+            pins.entry(article_id)
+                .or_default()
+                .push(to_pin((view, pinned_at)));
+        }
         tx.commit().await?;
         Ok(rows
             .into_iter()
             .map(|row| {
                 let own = tags.remove(&row.0).unwrap_or_default();
-                to_summary(row, own)
+                let pinned = pins.remove(&row.0).unwrap_or_default();
+                to_summary(row, own, pinned)
             })
             .collect())
     })
@@ -235,7 +296,8 @@ pub(crate) async fn create_article(
     })
 }
 
-/// Full replacement, tags included. Returns the summary only: no echo of the body.
+/// Full replacement, tags included. A change of category drops the pins of the views that no
+/// longer contain the article (P-D5). Returns the summary only: no echo of the body.
 pub(crate) async fn update_article(
     ctx: &DataCtx,
     id: &str,
@@ -248,13 +310,11 @@ pub(crate) async fn update_article(
     let now = ctx.now();
     with_conn!(ctx, conn => {
         let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
-        let found = sqlx::query_scalar::<_, i64>(EXISTS_SQL)
+        let previous = sqlx::query_scalar::<_, Option<String>>(SELECT_CATEGORY_SQL)
             .bind(id)
-            .fetch_one(&mut *tx)
-            .await?;
-        if found == 0 {
-            return Err(DataError::NotFound);
-        }
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(DataError::NotFound)?;
         check_category(&mut tx, input.category_id.as_deref()).await?;
         let others = sqlx::query_scalar::<_, i64>(OTHER_BODY_BYTES_SQL)
             .bind(id)
@@ -273,6 +333,14 @@ pub(crate) async fn update_article(
             .bind(&now)
             .execute(&mut *tx)
             .await?;
+        // Only on a change: the autosave calls this often.
+        if previous != input.category_id {
+            sqlx::query(DROP_PINS_SQL)
+                .bind(id)
+                .bind(input.category_id.as_deref())
+                .execute(&mut *tx)
+                .await?;
+        }
         sqlx::query(DELETE_TAGS_SQL)
             .bind(id)
             .execute(&mut *tx)
@@ -296,8 +364,81 @@ pub(crate) async fn update_article(
     })
 }
 
+/// `all`, `none` or the shape of an id; the category of the view, if it is one.
+fn view_category(view: &str) -> Result<Option<&str>, DataError> {
+    match view {
+        "all" | "none" => Ok(None),
+        id if is_uuid_shape(id) => Ok(Some(id)),
+        _ => Err(DataError::invalid("view")),
+    }
+}
+
+/// Pins or unpins an article in a view. Idempotent, `updated_at` of the article untouched.
+/// Only pinning requires the view to contain the article (an absent category contains nothing):
+/// a pin left behind by a moved category can still be removed.
+pub(crate) async fn set_pinned(
+    ctx: &DataCtx,
+    id: &str,
+    view: &str,
+    pinned: bool,
+) -> Result<ResourceArticleSummaryDto, DataError> {
+    ctx.ensure_writable()?;
+    let category = view_category(view)?;
+    let now = ctx.now();
+    with_conn!(ctx, conn => {
+        let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
+        let own = sqlx::query_scalar::<_, Option<String>>(SELECT_CATEGORY_SQL)
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(DataError::NotFound)?;
+        if pinned {
+            let contains = match category {
+                None => view == "all" || own.is_none(),
+                Some(category) => {
+                    sqlx::query_scalar::<_, i64>(CONTAINS_SQL)
+                        .bind(own.as_deref())
+                        .bind(category)
+                        .fetch_one(&mut *tx)
+                        .await?
+                        > 0
+                }
+            };
+            if !contains {
+                return Err(DataError::invalid("view"));
+            }
+            let added = sqlx::query(INSERT_PIN_SQL)
+                .bind(id)
+                .bind(view)
+                .bind(category)
+                .bind(&now)
+                .execute(&mut *tx)
+                .await?
+                .rows_affected();
+            if added > 0 {
+                let count = sqlx::query_scalar::<_, i64>(COUNT_VIEW_PINS_SQL)
+                    .bind(view)
+                    .fetch_one(&mut *tx)
+                    .await?;
+                if count > MAX_PINS_PER_VIEW {
+                    tx.rollback().await?;
+                    return Err(DataError::LimitReached);
+                }
+            }
+        } else {
+            sqlx::query(DELETE_PIN_SQL)
+                .bind(id)
+                .bind(view)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        fetch_summary(&mut conn, id).await
+    })
+}
+
 /// `true` if an article was removed. Its images become orphans (the sweep deletes the files
-/// later), its tags go with it.
+/// later), its tags and pins go with it.
 pub(crate) async fn delete_article(ctx: &DataCtx, id: &str) -> Result<bool, DataError> {
     ctx.ensure_writable()?;
     let now = ctx.now();
@@ -423,6 +564,16 @@ pub async fn resource_article_delete(
     id: String,
 ) -> Result<bool, DataError> {
     delete_article(&DataCtx::from_backup(&backup), &id).await
+}
+
+#[tauri::command]
+pub async fn resource_article_pin(
+    backup: State<'_, BackupState>,
+    id: String,
+    view: String,
+    pinned: bool,
+) -> Result<ResourceArticleSummaryDto, DataError> {
+    set_pinned(&DataCtx::from_backup(&backup), &id, &view, pinned).await
 }
 
 #[tauri::command]

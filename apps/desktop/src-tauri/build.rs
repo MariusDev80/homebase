@@ -135,6 +135,7 @@ fn main() {
                 "resource_article_create",
                 "resource_article_update",
                 "resource_article_delete",
+                "resource_article_pin",
                 "resource_search_page",
                 "resource_image_add",
                 "resource_image_read",

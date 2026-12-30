@@ -87,6 +87,12 @@ pub fn migrations() -> Vec<Migration> {
             sql: include_str!("../migrations/V13__timer_ringing.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 14,
+            description: "resource_pins",
+            sql: include_str!("../migrations/V14__resource_pins.sql"),
+            kind: MigrationKind::Up,
+        },
     ]
 }
 
