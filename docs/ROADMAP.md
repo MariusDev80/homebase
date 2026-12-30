@@ -155,6 +155,13 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
 - [x] (S) Bouton « Sous-titre » (`##`) dans l'éditeur
 - [x] (S) Retour à l'article d'origine après un lien interne
 
+### Reprise du widget Minuteurs
+*Demandée par Marius le 2026-12-30. Spec : `docs/specs/timers-ringing.md`.*
+- [ ] (S) Lot T1 : sonnerie jouée par Homebase, pause, relance et acquittement (Rust, V13)
+- [ ] (S) Lot T2 : onglets Minuteur, Chrono et Alarme, barre de progression, pause (front)
+- [ ] (O) Revue des lots T1 et T2
+- [ ] (Marius) Vérifications manuelles M-T1 à M-T6
+
 ## Phase 5 : Documentation utilisateur
 *Ajoutée le 2026-12-29 à la demande de Marius.*
 - [ ] (O) Plan de la documentation : public (Marius), forme (pages dans l'application, éventuellement dans les Ressources de la phase 4, ou fichiers Markdown), structure, captures

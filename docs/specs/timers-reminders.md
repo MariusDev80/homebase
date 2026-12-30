@@ -7,6 +7,8 @@
 
 Cette spec vaut compte rendu de décision (contexte, options, décision, conséquences, risques). Elle ne modifie aucun autre document : les amendements à appliquer par le coordinateur sont au §10. Chemins TS relatifs à `apps/web/src/app/`, chemins Rust relatifs à `apps/desktop/src-tauri/`, sauf mention.
 
+*Amendement (2026-12-30)* : M4 (pas de pause) et M7 (son des minuteurs et alarmes) sont remplacés par `docs/specs/timers-ringing.md`.
+
 ---
 
 ## 0. Décisions validées par Marius (2026-11-16)
