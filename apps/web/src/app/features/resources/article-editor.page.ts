@@ -232,12 +232,14 @@ export class ArticleEditorPage implements LeavableEditor {
     this.uploads()?.add(files, true);
   }
 
-  protected insertHeading(): void {
+  protected insertHeading(level: 1 | 2): void {
     const area = this.textarea()?.nativeElement;
     if (!area) return;
     const start = area.selectionStart;
     const lineBreak = start === 0 || area.value[start - 1] === '\n' ? '' : '\n';
-    this.insertAtSelection(`${lineBreak}# ${area.value.slice(start, area.selectionEnd)}`);
+    this.insertAtSelection(
+      `${lineBreak}${'#'.repeat(level)} ${area.value.slice(start, area.selectionEnd)}`,
+    );
   }
 
   protected insertExternalLink(): void {

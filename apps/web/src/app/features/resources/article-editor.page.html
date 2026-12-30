@@ -306,9 +306,18 @@
                 class="btn btn-compact"
                 data-testid="insert-heading"
                 [disabled]="d.missing()"
-                (click)="insertHeading()"
+                (click)="insertHeading(1)"
               >
                 {{ 'resources.editor.heading' | transloco }}
+              </button>
+              <button
+                type="button"
+                class="btn btn-compact"
+                data-testid="insert-subheading"
+                [disabled]="d.missing()"
+                (click)="insertHeading(2)"
+              >
+                {{ 'resources.editor.subheading' | transloco }}
               </button>
               <button
                 type="button"
@@ -420,6 +429,9 @@
               <summary>{{ 'resources.editor.helpSummary' | transloco }}</summary>
               <ul>
                 <li><code># Titre</code> : {{ 'resources.editor.help.heading' | transloco }}</li>
+                <li>
+                  <code>## Sous-titre</code> : {{ 'resources.editor.help.subheading' | transloco }}
+                </li>
                 <li>
                   <code>**gras** *italique*</code> : {{ 'resources.editor.help.style' | transloco }}
                 </li>

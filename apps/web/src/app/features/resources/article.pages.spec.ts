@@ -525,6 +525,36 @@ describe('article pages', () => {
       expect(stored(A)?.body).toBe('un [site](https://) ici\n# ');
     });
 
+    it('inserts a subheading into an empty text', async () => {
+      await edit();
+      type(area(), '');
+      area().setSelectionRange(0, 0);
+      await click(one('insert-subheading'));
+      expect(area().value).toBe('## ');
+      await navigate('/resources');
+      expect(stored(A)?.body).toBe('## ');
+    });
+
+    it('starts a new line for a subheading asked for mid-line', async () => {
+      await edit();
+      type(area(), 'ab');
+      area().setSelectionRange(1, 1);
+      await click(one('insert-subheading'));
+      expect(area().value).toBe('a\n## b');
+    });
+
+    it('keeps the selection as the text of a subheading or of a heading', async () => {
+      await edit();
+      type(area(), 'Partie');
+      area().setSelectionRange(0, 6);
+      await click(one('insert-subheading'));
+      expect(area().value).toBe('## Partie');
+      type(area(), 'Partie');
+      area().setSelectionRange(0, 6);
+      await click(one('insert-heading'));
+      expect(area().value).toBe('# Partie');
+    });
+
     it('edits the category and removes a tag', async () => {
       const category = await repository.createCategory({ name: 'Dev', parentId: null });
       await edit();

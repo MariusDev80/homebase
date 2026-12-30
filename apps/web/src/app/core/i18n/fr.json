@@ -102,6 +102,7 @@
       "write": "Écrire",
       "preview": "Aperçu",
       "heading": "Titre",
+      "subheading": "Sous-titre",
       "externalLink": "Lien externe",
       "saveFailed": "Enregistrement impossible",
       "retry": "Réessayer",
@@ -130,6 +131,7 @@
       "helpSummary": "Aide Markdown",
       "help": {
         "heading": "titre de section",
+        "subheading": "sous-titre dans une section",
         "style": "gras, italique",
         "list": "liste",
         "link": "lien externe",
