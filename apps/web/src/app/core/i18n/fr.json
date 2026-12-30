@@ -80,7 +80,18 @@
     },
     "picker": {
       "button": "Lien vers une ressource",
-      "refine": "Affinez votre recherche"
+      "refine": "Affinez votre recherche",
+      "search": "Rechercher un article par son titre",
+      "loading": "Chargement des articles…",
+      "loadError": "Impossible de lire les articles.",
+      "retry": "Réessayer",
+      "noOther": "Aucun autre article",
+      "noResult": "Aucun résultat",
+      "countOne": "1 résultat",
+      "count": "{{ count }} résultats",
+      "countTruncated": "{{ shown }} résultats affichés sur {{ total }}. Affinez votre recherche",
+      "uncategorized": "Sans catégorie",
+      "cancel": "Annuler"
     }
   },
   "theme": {
