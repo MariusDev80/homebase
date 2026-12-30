@@ -613,9 +613,9 @@ new MiniSearch<ResourceSearchDoc>({
 ```
 - `ResourceSearch` (`providedIn: 'root'`) : `search(term, limit): Promise<ResourceHit[]>`. S'abonne à `ResourceChanges` (§3) : `saved` note l'identifiant, `removed` le retire, `reset` jette l'index.
 - Construction à la première recherche, une seule à la fois : pages lues jusqu'à `next === null`, `addAllAsync` par page. Échec : index jeté, erreur rendue, nouvel essai à la recherche suivante.
-- `tags` est joint par des espaces. Les cibles `](images/…)` **et `](resources/<uuid>)`** sont retirées du corps avant l'indexation ; le texte des liens et les adresses externes restent trouvables. Le reste du Markdown est laissé, la ponctuation étant déjà un séparateur.
+- `tags` est joint par des espaces. Les cibles `](images/…)` **et `](resources/<uuid>)`** sont retirées du corps avant l'indexation ; le texte des liens et les adresses externes restent trouvables. Dans le corps, l'accent grave, `~`, `|`, `<`, `>` et la tabulation deviennent des espaces : le découpage par défaut de MiniSearch ne les sépare pas (constaté en R9a). Le reste du Markdown est laissé, la ponctuation étant déjà un séparateur.
 - Un identifiant noté est relu et remplacé à la recherche suivante. Un article modifié **pendant** la construction est donc relu après.
-- `core/search/search.service.ts` : `SearchKind` gagne `'resource'`, `ResourceResult { kind, id, title, subtitle? }` (sous-titre = chemin de catégorie), quatrième source de `Promise.allSettled`, groupe placé en dernier. `core/resources` n'y est importé que par `import()`.
+- `core/search/search.service.ts` : `SearchKind` gagne `'resource'`, `ResourceResult { kind, id, title, subtitle? }` (sous-titre = chemin de catégorie), groupe placé en dernier. **Les ressources ne retardent jamais les autres groupes** *(amendement après R9a, 2026-12-30 : 2,4 à 4,3 s mesurées pour construire l'index de 5 Mio)* : raccourcis, notes et tâches s'affichent dès qu'ils sont prêts ; le groupe Ressources arrive ensuite, avec un état d'attente annoncé (« Recherche dans les ressources… »). « Aucun résultat » n'apparaît qu'une fois les quatre sources terminées. Une réponse tardive d'une saisie précédente est ignorée. L'arrivée du groupe ne déplace ni la sélection au clavier ni le focus. `core/resources` n'y est importé que par `import()`.
 - `widgets/search/search.component.ts` : icône `pi pi-book`, activation → `Router.navigate(['/resources', id])`, repli de `failed` complété, textes `hint`, `noResults` et `groups.resource`. Aucun import depuis `features/`.
 
 ---
@@ -799,6 +799,7 @@ R9a : `resource-search.ts`, tests avec un faux dépôt. R9b : champ `q` de `Reso
 - CA-R9-1 (R9a) : « ete » trouve « Été », « coeur » trouve « cœur », « article » trouve « l'article » ; titre avant corps ; un identifiant d'image ou d'article cité ne donne rien, le texte d'un lien oui.
 - CA-R9-2 (R9a) : article créé, modifié, supprimé, y compris pendant la construction.
 - CA-R9-3 (R9b) : source en échec → les trois autres groupes s'affichent, « Ressources » nommé dans l'avertissement.
+- CA-R9-5 (R9b) : source des ressources lente → les trois autres groupes affichés sans attendre, état d'attente visible, « Aucun résultat » seulement à la fin ; réponse tardive d'une ancienne saisie ignorée ; sélection au clavier inchangée à l'arrivée du groupe.
 - CA-R9-4 (R9a) : temps de construction de l'index mesuré sur 5 Mio de texte français, donné au rapport sans seuil imposé.
 
 ### R10 — Choix de liens (Rust)
