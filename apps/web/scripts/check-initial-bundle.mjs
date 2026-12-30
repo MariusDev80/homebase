@@ -2,6 +2,7 @@
 // the command names of the lazy content repositories (todo, note, shortcut: data/content.tokens.ts), of the RSS feed API (feed_fetch) and of the app launcher (app_launcher_*) and of the goals (goal_*). Those
 // repositories must only be reachable through dynamic imports (lazy widgets / calendar sources).
 // It also fails when `plugin:sql` appears in ANY file of the dist: the front has no SQL plugin access.
+// Resources page (data/resources.tokens): resource_*, only reachable from its lazy route.
 // Usage: node scripts/check-initial-bundle.mjs [distDir]
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -31,6 +32,10 @@ const FORBIDDEN = [
   'goal_set_archived',
   'goal_delete',
   'resource_link_set',
+  'resource_category_list',
+  'resource_article_list',
+  'resource_search_page',
+  'resource_image_add',
 ];
 // Must appear in no .js file of the dist at all (no relevance guard: absence is the goal).
 const FORBIDDEN_EVERYWHERE = ['plugin:sql'];

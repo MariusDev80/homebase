@@ -29,10 +29,54 @@
       "newArticle": "Nouvel article",
       "all": "Tous",
       "uncategorized": "Sans catégorie",
-      "retry": "Réessayer"
+      "retry": "Réessayer",
+      "loading": "Chargement des ressources…",
+      "loadError": "Impossible de lire les ressources.",
+      "unavailable": "Indisponible (restauration en attente de redémarrage, ou application lancée hors Homebase).",
+      "filtersLabel": "Filtres des articles",
+      "tags": "Tags",
+      "listLabel": "Articles",
+      "updatedOn": "Modifié le {{date}}",
+      "empty": "Aucun article pour le moment.",
+      "noResult": "Aucun article ne correspond à ces filtres.",
+      "showAll": "Voir tous les articles",
+      "count": "{{count}} articles affichés",
+      "countOne": "1 article affiché"
     },
     "categories": {
-      "manage": "Gérer"
+      "manage": "Gérer",
+      "manageLabel": "Gérer les catégories",
+      "title": "Catégories",
+      "back": "Retour",
+      "name": "Nom",
+      "parent": "Catégorie parente",
+      "root": "Aucune (premier niveau)",
+      "add": "Ajouter",
+      "edit": "Modifier",
+      "editLabel": "Modifier la catégorie {{name}}",
+      "save": "Enregistrer",
+      "cancel": "Annuler",
+      "remove": "Supprimer",
+      "removeLabel": "Supprimer la catégorie {{name}}",
+      "confirm": "Confirmer la suppression",
+      "confirmNone": "Supprimer « {{name}} » ? Elle ne contient aucun article.",
+      "confirmOne": "Supprimer « {{name}} » ? Son article sera déplacé dans « {{target}} ».",
+      "confirmMany": "Supprimer « {{name}} » ? Ses {{count}} articles seront déplacés dans « {{target}} ».",
+      "blocked": "Suppression impossible : déplacez ou supprimez d'abord ses sous-catégories.",
+      "empty": "Aucune catégorie pour le moment.",
+      "added": "Catégorie « {{name}} » ajoutée.",
+      "saved": "Catégorie « {{name}} » enregistrée.",
+      "removed": "Catégorie « {{name}} » supprimée.",
+      "errors": {
+        "nameInvalid": "Le nom doit contenir de 1 à 60 caractères.",
+        "duplicate": "Une catégorie porte déjà ce nom à cet endroit.",
+        "hasChildren": "Cette catégorie contient des sous-catégories.",
+        "limit": "Limite de 200 catégories atteinte.",
+        "notFound": "Cette catégorie n'existe plus.",
+        "invalid": "Nom ou catégorie parente refusés.",
+        "unavailable": "Modification impossible (restauration en attente de redémarrage, ou application lancée hors Homebase).",
+        "generic": "La modification a échoué."
+      }
     },
     "article": {
       "edit": "Modifier",
@@ -684,7 +728,10 @@
     "calendar": {
       "title": "Calendrier",
       "description": "Rappels, tâches, habitudes et objectifs, en agenda ou par mois",
-      "view": { "agenda": "Agenda", "month": "Mois" },
+      "view": {
+        "agenda": "Agenda",
+        "month": "Mois"
+      },
       "daysLabel": "Nombre de jours affichés",
       "days": "{{count}} jours",
       "prevMonth": "Mois précédent",

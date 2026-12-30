@@ -142,6 +142,18 @@ describe('SidebarComponent', () => {
       expect(settings().hasAttribute('aria-current')).toBe(false);
     });
 
+    it('has a resources bubble just before the settings one, marked when open', async () => {
+      const resources = el.querySelector<HTMLAnchorElement>('[data-testid="sidebar-resources"]');
+      expect(resources?.getAttribute('aria-label')).toBe('Ressources');
+      expect(resources?.getAttribute('href')).toBe('/resources');
+      expect(resources?.querySelector('i')?.className).toBe('pi pi-book');
+      expect(resources?.closest('li')?.nextElementSibling?.contains(settings())).toBe(true);
+      await TestBed.inject(Router).navigateByUrl('/resources');
+      await flush();
+      expect(resources?.getAttribute('aria-current')).toBe('page');
+      expect(settings().hasAttribute('aria-current')).toBe(false);
+    });
+
     it('marks the settings bubble with aria-current', async () => {
       await TestBed.inject(Router).navigateByUrl('/settings');
       await flush();

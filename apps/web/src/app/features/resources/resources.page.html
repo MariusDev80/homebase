@@ -1,0 +1,220 @@
+<div class="page-header">
+  <h1 #heading class="page-title" tabindex="-1">{{ 'pages.resources.title' | transloco }}</h1>
+  @if (store.status() === 'ready') {
+    <div class="flex gap-2">
+      <button
+        #manageButton
+        type="button"
+        class="btn"
+        data-testid="resources-manage"
+        [attr.aria-expanded]="managing()"
+        [attr.aria-label]="'resources.categories.manageLabel' | transloco"
+        (click)="toggleManager()"
+      >
+        {{ 'resources.categories.manage' | transloco }}
+      </button>
+      <a
+        routerLink="/resources/new"
+        class="btn btn-primary"
+        data-testid="resources-new"
+        [queryParams]="newArticleParams()"
+      >
+        <i class="pi pi-plus" aria-hidden="true"></i>
+        {{ 'resources.list.newArticle' | transloco }}
+      </a>
+    </div>
+  }
+</div>
+
+@switch (store.status()) {
+  @case ('loading') {
+    <p role="status" class="text-fg-muted" data-testid="resources-loading">
+      <i class="pi pi-spin pi-spinner" aria-hidden="true"></i>
+      {{ 'resources.list.loading' | transloco }}
+    </p>
+  }
+  @case ('error') {
+    <p
+      role="alert"
+      class="flash"
+      [class.flash-danger]="!unavailable()"
+      [class.flash-attention]="unavailable()"
+      data-testid="resources-error"
+    >
+      <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
+      {{ (unavailable() ? 'resources.list.unavailable' : 'resources.list.loadError') | transloco }}
+      @if (!unavailable()) {
+        <button
+          type="button"
+          class="btn btn-compact"
+          data-testid="resources-retry"
+          (click)="retry()"
+        >
+          {{ 'resources.list.retry' | transloco }}
+        </button>
+      }
+    </p>
+  }
+  @default {
+    <div class="flex items-start gap-3">
+      <nav
+        class="flex-none"
+        [style.width.rem]="14"
+        [attr.aria-label]="'resources.list.filtersLabel' | transloco"
+      >
+        <ul>
+          <li>
+            <a
+              routerLink="/resources"
+              queryParamsHandling="merge"
+              class="flex rounded-box px-2 py-1 hover:bg-hover"
+              data-testid="filter-all"
+              [queryParams]="{ category: null }"
+              [class.bg-accent-subtle]="filters().category === null"
+              [class.font-semibold]="filters().category === null"
+              [attr.aria-current]="filters().category === null ? 'page' : null"
+              >{{ 'resources.list.all' | transloco }}</a
+            >
+          </li>
+          <li>
+            <a
+              routerLink="/resources"
+              queryParamsHandling="merge"
+              class="flex justify-between gap-2 rounded-box px-2 py-1 hover:bg-hover"
+              data-testid="filter-uncategorized"
+              [queryParams]="{ category: uncategorized }"
+              [class.bg-accent-subtle]="filters().category === uncategorized"
+              [class.font-semibold]="filters().category === uncategorized"
+              [attr.aria-current]="filters().category === uncategorized ? 'page' : null"
+            >
+              <span>{{ 'resources.list.uncategorized' | transloco }}</span>
+              <span class="text-xs tabular-nums text-fg-muted">{{ uncategorizedCount() }}</span>
+            </a>
+          </li>
+        </ul>
+        @if (tree().roots.length > 0) {
+          <ng-container *ngTemplateOutlet="branch; context: { $implicit: tree().roots }" />
+        }
+
+        <ng-template #branch let-nodes>
+          <ul>
+            @for (node of nodes; track node.category.id) {
+              <li>
+                <a
+                  routerLink="/resources"
+                  queryParamsHandling="merge"
+                  class="flex justify-between gap-2 rounded-box px-2 py-1 hover:bg-hover"
+                  data-testid="filter-category"
+                  [queryParams]="{ category: node.category.id }"
+                  [attr.data-category-id]="node.category.id"
+                  [class.bg-accent-subtle]="filters().category === node.category.id"
+                  [class.font-semibold]="filters().category === node.category.id"
+                  [attr.aria-current]="filters().category === node.category.id ? 'page' : null"
+                >
+                  <bdi class="min-w-0 break-words">{{ node.category.name }}</bdi>
+                  <span class="text-xs tabular-nums text-fg-muted">{{
+                    counts().get(node.category.id) ?? 0
+                  }}</span>
+                </a>
+                @if (node.children.length > 0) {
+                  <div class="pl-2">
+                    <ng-container
+                      *ngTemplateOutlet="branch; context: { $implicit: node.children }"
+                    />
+                  </div>
+                }
+              </li>
+            }
+          </ul>
+        </ng-template>
+
+        @if (tags().length > 0) {
+          <h2 class="mt-4 px-2 text-xs font-semibold text-fg-muted">
+            {{ 'resources.list.tags' | transloco }}
+          </h2>
+          <ul>
+            @for (tag of tags(); track tag.key) {
+              <li>
+                <a
+                  routerLink="/resources"
+                  queryParamsHandling="merge"
+                  class="flex justify-between gap-2 rounded-box px-2 py-1 hover:bg-hover"
+                  data-testid="filter-tag"
+                  [queryParams]="{ tag: filters().tag === tag.key ? null : tag.label }"
+                  [class.bg-accent-subtle]="filters().tag === tag.key"
+                  [class.font-semibold]="filters().tag === tag.key"
+                  [attr.aria-current]="filters().tag === tag.key ? 'true' : null"
+                >
+                  <bdi class="min-w-0 break-words">{{ tag.label }}</bdi>
+                  <span class="text-xs tabular-nums text-fg-muted">{{ tag.count }}</span>
+                </a>
+              </li>
+            }
+          </ul>
+        }
+      </nav>
+
+      <div class="min-w-0 flex-1">
+        @if (managing()) {
+          <app-category-manager (closed)="closeManager()" />
+        } @else {
+          <p role="status" class="sr-only" data-testid="resources-count">
+            {{
+              (rows().length === 1 ? 'resources.list.countOne' : 'resources.list.count')
+                | transloco: { count: rows().length }
+            }}
+          </p>
+          @if (store.articles().length === 0) {
+            <div class="empty-state" data-testid="resources-empty">
+              <i class="pi pi-book" aria-hidden="true"></i>
+              <p>{{ 'resources.list.empty' | transloco }}</p>
+            </div>
+          } @else if (rows().length === 0) {
+            <div class="empty-state" data-testid="resources-no-result">
+              <i class="pi pi-filter" aria-hidden="true"></i>
+              <p>{{ 'resources.list.noResult' | transloco }}</p>
+              <a
+                routerLink="/resources"
+                class="btn"
+                data-testid="resources-show-all"
+                (click)="focusHeading()"
+                >{{ 'resources.list.showAll' | transloco }}</a
+              >
+            </div>
+          } @else {
+            <div class="box">
+              <ul class="box-body" [attr.aria-label]="'resources.list.listLabel' | transloco">
+                @for (row of rows(); track row.article.id) {
+                  <li class="box-row" data-testid="article-row">
+                    <a
+                      class="font-semibold text-accent break-words"
+                      data-testid="article-link"
+                      [routerLink]="['/resources', row.article.id]"
+                      ><bdi>{{ row.article.title }}</bdi></a
+                    >
+                    <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-muted">
+                      @if (row.path) {
+                        <bdi data-testid="article-path">{{ row.path }}</bdi>
+                      }
+                      @for (tag of row.article.tags; track tag) {
+                        <span
+                          class="rounded-pill border border-default px-2"
+                          data-testid="article-tag"
+                        >
+                          <bdi>{{ tag }}</bdi>
+                        </span>
+                      }
+                      <span data-testid="article-date">{{
+                        'resources.list.updatedOn' | transloco: { date: row.date }
+                      }}</span>
+                    </div>
+                  </li>
+                }
+              </ul>
+            </div>
+          }
+        }
+      </div>
+    </div>
+  }
+}
