@@ -9,7 +9,7 @@ import {
 } from '../../../core/testing/fake-resource.repository';
 import type { ResourceImage } from '../../../data/resources';
 import { RESOURCE_REPOSITORY } from '../../../data/resources.tokens';
-import type { RenderedMarkdown } from './markdown-renderer';
+import { renderMarkdown, type RenderedMarkdown } from './markdown-renderer';
 import { MarkdownViewComponent } from './markdown-view.component';
 
 const TARGET = fakeResourceId(100);
@@ -153,7 +153,27 @@ describe('MarkdownViewComponent', () => {
 
   it('shows the source as text when it cannot be rendered', async () => {
     await show('avant');
-    const source = '>'.repeat(100_000);
+    const source = '>'.repeat(99_000) + '<img src=x onerror=alert(1)>';
+    // Makes sure that this input does take the fallback.
+    expect(() =>
+      renderMarkdown(source, {
+        images: [],
+        articleTitles: null,
+        missingImage: String,
+        missingArticle: String,
+      }),
+    ).toThrow();
+    fixture.componentRef.setInput('source', source);
+    await fixture.whenStable();
+    expect(host().textContent).toBe(source);
+    expect(host().children).toHaveLength(0);
+  });
+
+  it('shows the source as text past the parsing deadline', async () => {
+    await show('avant');
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => (now += 100));
+    const source = '*a '.repeat(50) + ' a*'.repeat(50);
     fixture.componentRef.setInput('source', source);
     await fixture.whenStable();
     expect(host().textContent).toBe(source);

@@ -5,6 +5,7 @@ import DOMPurify, { type Config } from 'dompurify';
 import { Marked } from 'marked';
 import type { ResourceImage } from '../../../data/resources';
 import { parseWebUrl } from '../../../core/system/web-url';
+import { REMOVED_TEXT_CHARS } from '../../../core/text';
 
 export type ResourceLink =
   | { readonly kind: 'external'; readonly url: string; readonly text: string }
@@ -53,9 +54,43 @@ function escapeAttribute(text: string): string {
   );
 }
 
+const INVISIBLE_CHARS = new RegExp(REMOVED_TEXT_CHARS.source, 'gu');
+
+// Guards against inputs that would freeze the application. Both are per call of renderMarkdown,
+// which is synchronous.
+/** marked pads every row to the width of the header: a few kilobytes can make millions of cells. */
+const MAX_TABLE_CELLS = 20_000;
+/** Some inline nestings are quadratic; past this, the view falls back to the plain source. */
+const MAX_PARSE_MS = 1_000;
+let tableCells = 0;
+let deadline = 0;
+
+function checkDeadline(): void {
+  if (performance.now() > deadline) throw new Error('Markdown is too slow to render');
+}
+
 // A private instance: the global `marked` is never configured.
 const markdown = new Marked({ gfm: true, breaks: false, async: false });
 markdown.use({
+  tokenizer: {
+    // false: the original tokenizer of marked.
+    emStrong() {
+      checkDeadline();
+      return false;
+    },
+    // Counts the cells before marked builds them. undefined: no table, so a paragraph.
+    table(src) {
+      checkDeadline();
+      const match = this.rules.block.table.exec(src);
+      if (match === null) return false;
+      const columns = match[2].replace(/^[ \t]*\||\|[ \t]*$/g, '').split('|').length;
+      const rows = match[3] ? match[3].replace(/\n[ \t]*$/, '').split('\n').length : 0;
+      const cells = columns * (rows + 1);
+      if (tableCells + cells > MAX_TABLE_CELLS) return undefined;
+      tableCells += cells;
+      return false;
+    },
+  },
   renderer: {
     html({ text, block }) {
       return block ? `<p>${escapeText(text)}</p>\n` : escapeText(text);
@@ -123,6 +158,8 @@ const SANITIZE_CONFIG: Config & { RETURN_DOM_FRAGMENT: true } = {
 };
 
 export function renderMarkdown(source: string, context: MarkdownContext): RenderedMarkdown {
+  tableCells = 0;
+  deadline = performance.now() + MAX_PARSE_MS;
   return sanitizeRendered(markdown.parse(source, { async: false }), context);
 }
 
@@ -154,6 +191,10 @@ export function sanitizeRendered(markup: string, context: MarkdownContext): Rend
       images.push({ element, imageId: image.id });
     }
   }
+  // Only now: a missing image has become a visible text.
+  for (const [element, link] of links) {
+    if (link.kind === 'external') links.set(element, { ...link, text: visibleText(element) });
+  }
   return { fragment, links, images };
 }
 
@@ -167,7 +208,9 @@ function finishLink(
   const href = anchor.getAttribute('href');
   anchor.removeAttribute('data-hb-article');
   anchor.removeAttribute('href');
-  const empty = anchor.textContent?.trim() === '' && anchor.querySelector('img') === null;
+  const empty =
+    (anchor.textContent ?? '').replace(INVISIBLE_CHARS, '').trim() === '' &&
+    anchor.querySelector('img') === null;
 
   // The internal marker wins over any address.
   if (articleId !== null) {
@@ -200,13 +243,21 @@ function finishLink(
   // The normalised address is what the tooltip shows (punycode visible) and what will be opened.
   anchor.setAttribute('title', parsed.url);
   if (empty) anchor.textContent = parsed.url;
-  activate(anchor, { kind: 'external', url: parsed.url, text: anchor.textContent ?? '' }, links);
+  // The text is read once the images are resolved.
+  activate(anchor, { kind: 'external', url: parsed.url, text: '' }, links);
 }
 
 function activate(anchor: Element, link: ResourceLink, links: Map<Element, ResourceLink>): void {
   anchor.setAttribute('role', 'link');
   anchor.setAttribute('tabindex', '0');
   links.set(anchor, link);
+}
+
+/** What the reader sees: the text, and the alt of each image that is kept. */
+function visibleText(node: Node): string {
+  if (node instanceof Element && node.localName === 'img') return node.getAttribute('alt') ?? '';
+  if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? '';
+  return Array.from(node.childNodes, visibleText).join('');
 }
 
 function unwrap(element: Element): void {

@@ -148,6 +148,8 @@ const INERT: readonly (readonly [string, string])[] = [
   ['X24', `[x](/resources/${U1})`],
   ['X24', `[x](Resources/${U1})`],
   ['X24', `<a href="resources/${U1}">x</a>`],
+  ['span', '<span onclick="alert(1)">x</span>'],
+  ['style', '<style>p{color:red}</style><p>x</p>'],
 ];
 
 /**
@@ -433,4 +435,140 @@ describe('Markdown rendering', () => {
       expect(dom(result).textContent?.trim()).not.toBe('');
     },
   );
+});
+
+describe('attributes left on kept elements', () => {
+  const FORBIDDEN =
+    'src="https://evil.example/a.png" srcset="https://evil.example/a.png 2x" id="i" name="n" ' +
+    'ping="https://evil.example/" data-x="1" aria-label="a" class="c" style="color:red" ' +
+    'target="_blank" onclick="alert(1)"';
+
+  it('is exactly the list of the finishing', () => {
+    const result = sanitizeRendered(
+      `<p ${FORBIDDEN}>p</p>` +
+        `<a href="https://a.example/" ${FORBIDDEN}>e</a>` +
+        `<a data-hb-article="${U1}" ${FORBIDDEN}>i</a>` +
+        `<img alt="m" data-hb-image="${U1}" ${FORBIDDEN}>` +
+        `<ul ${FORBIDDEN}><li ${FORBIDDEN}>l</li></ul>`,
+      context(),
+    );
+    const attributes = [...dom(result).querySelectorAll('*')].map((element) => [
+      element.localName,
+      element.getAttributeNames().sort(),
+    ]);
+    expect(attributes).toEqual([
+      ['p', []],
+      ['a', ['role', 'tabindex', 'title']],
+      ['a', ['role', 'tabindex', 'title']],
+      ['img', ['alt', 'data-hb-image', 'height', 'width']],
+      ['ul', []],
+      ['li', []],
+    ]);
+  });
+});
+
+describe('user text stays text', () => {
+  const PAYLOAD = '<img src=x onerror=alert(1)>';
+
+  it('in the label of a missing image', () => {
+    const result = renderMarkdown(`![${PAYLOAD}](a)`, context());
+    const span = dom(result).querySelector(`span.${MISSING_CLASS}`);
+    expect(span?.childElementCount).toBe(0);
+    expect(span?.textContent).toBe(`[image ${PAYLOAD}]`);
+  });
+
+  it('in an article title used as link text', () => {
+    const result = renderMarkdown(
+      `[](resources/${U1})`,
+      context({ articleTitles: new Map([[U1, PAYLOAD]]) }),
+    );
+    const anchor = dom(result).querySelector('a');
+    expect(anchor?.childElementCount).toBe(0);
+    expect(anchor?.textContent).toBe(PAYLOAD);
+  });
+});
+
+describe('visible text of an external link', () => {
+  const textOf = (source: string) => {
+    const [link] = links(renderMarkdown(source, context()));
+    return link.kind === 'external' ? link.text : undefined;
+  };
+
+  it('includes the label of a missing image', () => {
+    expect(textOf('[![https://banque.example/](x)](https://evil.example/)')).toBe(
+      '[image https://banque.example/]',
+    );
+  });
+
+  it('includes the alt of a kept image, in reading order', () => {
+    expect(textOf(`[a ![b](images/${U1}.webp) c](https://evil.example/)`)).toBe('a b c');
+  });
+
+  it('shows the address when the text is only invisible characters', () => {
+    const result = renderMarkdown('[\u200B\u202E](https://evil.example/)', context());
+    expect(dom(result).querySelector('a')?.textContent).toBe('https://evil.example/');
+    expect(links(result)).toEqual([
+      { kind: 'external', url: 'https://evil.example/', text: 'https://evil.example/' },
+    ]);
+  });
+});
+
+describe('inputs that would freeze the application', () => {
+  // A frozen clock: only the cell budget is under test, whatever the speed of the machine.
+  beforeEach(() => vi.spyOn(performance, 'now').mockReturnValue(0));
+  afterEach(() => vi.restoreAllMocks());
+
+  const table = (columns: number, rows: number) =>
+    `|${'a|'.repeat(columns)}\n|${'-|'.repeat(columns)}\n${'|\n'.repeat(rows)}`;
+  const cells = (source: string) =>
+    renderMarkdown(source, context()).fragment.querySelectorAll('th, td').length;
+
+  it.each([
+    [1_000, 1_000],
+    [3_000, 43_000],
+  ])('renders a %i x %i table as text', (columns, rows) => {
+    expect(cells(table(columns, rows))).toBe(0);
+  });
+
+  it('bounds the cells of many medium tables together', () => {
+    const source = `${table(90, 220)}\n`.repeat(100);
+    const total = cells(source);
+    expect(total).toBe(90 * 221);
+    expect(total).toBeLessThanOrEqual(20_000);
+  });
+
+  it('counts tables nested in quotes in the same budget', () => {
+    const quoted = table(90, 220).trimEnd().replace(/^/gm, '> ');
+    expect(cells(`${quoted}\n\n${quoted}`)).toBe(90 * 221);
+  });
+
+  it('renders a 5 x 300 table', () => {
+    expect(cells(table(5, 300))).toBe(5 * 301);
+  });
+
+  it('starts each rendering with a full budget', () => {
+    const source = table(50, 300);
+    expect(cells(source)).toBe(50 * 301);
+    expect(cells(source)).toBe(50 * 301);
+  });
+});
+
+describe('parsing deadline', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const tick = () => {
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => (now += 100));
+  };
+
+  it('stops a nested emphasis', () => {
+    tick();
+    const source = '*a '.repeat(50) + ' a*'.repeat(50);
+    expect(() => renderMarkdown(source, context())).toThrow(/too slow/);
+  });
+
+  it('stops a series of tables', () => {
+    tick();
+    expect(() => renderMarkdown('\\*|\\*\n-|-\n\n'.repeat(50), context())).toThrow(/too slow/);
+  });
 });
