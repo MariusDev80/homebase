@@ -54,7 +54,7 @@
             class="btn btn-compact"
             data-testid="timers-ring-restart"
             [attr.aria-label]="'widgets.timers.restartOf' | transloco: { name: row.name }"
-            (click)="restartRinging(row)"
+            (click)="restartRinging($event, row)"
           >
             <i class="pi pi-replay" aria-hidden="true"></i>
             {{ 'widgets.timers.restart' | transloco }}
@@ -243,7 +243,7 @@
                             [attr.aria-label]="
                               'widgets.timers.restartOf' | transloco: { name: card.name }
                             "
-                            (click)="restart(card.id)"
+                            (click)="restart($event, card.id)"
                           >
                             <i class="pi pi-replay" aria-hidden="true"></i>
                           </button>
@@ -577,6 +577,10 @@
                           type="button"
                           class="btn btn-compact btn-danger"
                           data-testid="timers-alarm-confirm-yes"
+                          [attr.aria-label]="
+                            'widgets.timers.removeAlarm'
+                              | transloco: { name: alarm.name, time: alarm.time }
+                          "
                           (keydown.escape)="cancelRemoveAlarm()"
                           (click)="removeAlarm($event, alarm.id)"
                         >
@@ -586,6 +590,10 @@
                           type="button"
                           class="btn btn-compact"
                           data-testid="timers-alarm-confirm-no"
+                          [attr.aria-label]="
+                            'widgets.timers.keepAlarm'
+                              | transloco: { name: alarm.name, time: alarm.time }
+                          "
                           (keydown.escape)="cancelRemoveAlarm()"
                           (click)="cancelRemoveAlarm()"
                         >

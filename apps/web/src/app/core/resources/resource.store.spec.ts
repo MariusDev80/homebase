@@ -163,6 +163,31 @@ describe('ResourceStore (CA-R4-3)', () => {
     expect(store.articles()[0].pins).toHaveLength(1);
   });
 
+  it('reads again when a save and a pin overlap: the older answer can come last', async () => {
+    const store = await create();
+    await store.createArticle({ id: ARTICLE, title: 'T', categoryId: null });
+    const real = repo.updateArticle.bind(repo);
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    vi.spyOn(repo, 'updateArticle').mockImplementationOnce(async (...args) => {
+      const saved = await real(...args);
+      await held;
+      return saved;
+    });
+    const saving = store.updateArticle(ARTICLE, {
+      title: 'New',
+      categoryId: null,
+      tags: [],
+      body: '',
+    });
+    await store.setPinned(ARTICLE, 'all', true);
+    answer();
+    await saving;
+    await flush();
+    expect(store.articles()[0].title).toBe('New');
+    expect(store.articles()[0].pins).toHaveLength(1);
+  });
+
   it('turns an unexpected failure into a DataError', async () => {
     const store = await create();
     repo.failNext(new Error('boom'));

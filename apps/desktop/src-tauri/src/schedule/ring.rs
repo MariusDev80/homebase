@@ -10,13 +10,9 @@
 use super::ringer::Ringer;
 use super::RING_MAX;
 use crate::time::clock::Clock;
-use jiff::{SignedDuration, Timestamp};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
-
-/// How far back the clock may go (small time adjustments) before the ring is cut.
-const CLOCK_STEP_BACK_TOLERANCE: SignedDuration = SignedDuration::from_secs(2);
 
 /// Something that started the ring.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -30,9 +26,9 @@ pub enum RingItem {
 
 struct Current {
     items: HashSet<RingItem>,
-    deadline: Timestamp,
-    /// Latest instant read while ringing: an earlier one means the clock was set back.
-    seen: Timestamp,
+    /// In [`Clock::monotonic`] time: a change of the system time neither cuts the ring nor
+    /// prolongs it.
+    deadline: Duration,
 }
 
 pub struct Ring {
@@ -59,17 +55,10 @@ impl Ring {
         }
     }
 
-    /// Stops the ring if it has played for `RING_MAX`, or if the clock was set back (it could
-    /// otherwise last longer). The clock is read under the mutex, so that readings are ordered.
-    fn expire_locked(&self, current: &mut Option<Current>, now: Timestamp) {
-        let Some(ring) = current.as_mut() else {
-            return;
-        };
-        let set_back = ring.seen.duration_since(now) > CLOCK_STEP_BACK_TOLERANCE;
-        if set_back || now >= ring.deadline {
+    /// Stops the ring if it has played for `RING_MAX`.
+    fn expire_locked(&self, current: &mut Option<Current>, now: Duration) {
+        if current.as_ref().is_some_and(|ring| now >= ring.deadline) {
             self.stop_locked(current);
-        } else {
-            ring.seen = ring.seen.max(now);
         }
     }
 
@@ -81,20 +70,18 @@ impl Ring {
             return;
         }
         let mut current = self.lock();
-        let now = clock.now();
+        let now = clock.monotonic();
         self.expire_locked(&mut current, now);
-        let deadline = now.checked_add(RING_MAX).unwrap_or(now);
+        let deadline = now + RING_MAX;
         match current.as_mut() {
             Some(ring) => {
                 ring.items.extend(items);
                 ring.deadline = deadline;
-                ring.seen = now;
             }
             None => {
                 *current = Some(Current {
                     items: items.into_iter().collect(),
                     deadline,
-                    seen: now,
                 });
                 self.ringer.start();
             }
@@ -125,18 +112,13 @@ impl Ring {
 
     pub fn expire(&self, clock: &dyn Clock) {
         let mut current = self.lock();
-        // No read without a ring: the scheduler reads the clock once per pass.
-        if current.is_some() {
-            let now = clock.now();
-            self.expire_locked(&mut current, now);
-        }
+        self.expire_locked(&mut current, clock.monotonic());
     }
 
     /// How long the ring in progress may still play.
     pub fn time_left(&self, clock: &dyn Clock) -> Option<Duration> {
         let current = self.lock();
-        let left = current.as_ref()?.deadline.duration_since(clock.now());
-        Some(Duration::try_from(left).unwrap_or(Duration::ZERO))
+        Some(current.as_ref()?.deadline.saturating_sub(clock.monotonic()))
     }
 
     /// Tray entry and shutdown: stops the sound and forgets everything, acknowledging nothing.

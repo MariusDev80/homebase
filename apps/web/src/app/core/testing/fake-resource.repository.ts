@@ -168,7 +168,12 @@ export class FakeResourceRepository implements ResourceRepository {
     } else {
       if (!this.contains(view, article.categoryId)) throw failure('invalid_input');
       if (!present) {
-        const used = [...this.pins.values()].filter((all) => all.some((pin) => pin.view === view));
+        // Like Rust: the pins of articles that the view no longer contains do not count (P-D7).
+        const used = this.articles.filter(
+          (a) =>
+            this.pins.get(a.id)?.some((pin) => pin.view === view) &&
+            this.contains(view, a.categoryId),
+        );
         if (used.length >= RESOURCE_LIMITS.maxPinsPerView) {
           throw new DataError('forbidden', 'Command failed', { cause: { kind: 'limit_reached' } });
         }

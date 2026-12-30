@@ -7,6 +7,7 @@
 use super::error::ScheduleError;
 use super::notice::Notice;
 use super::reminder::{next_fire, status_of, ReminderRow, ReminderStatus};
+use super::ring::RingItem;
 use super::session::{check_duration, SessionKind, SessionRow};
 use super::store::{self, HistoryCursor, SeenTarget, SessionClose, UnseenDelivery};
 use super::text::{check_id, check_label, check_title};
@@ -213,10 +214,12 @@ pub(super) async fn settle(
     Ok(report.sessions_completed + report.reminders_processed + report.invalid > 0)
 }
 
-/// Stops the ring once none of the items that started it waits any more. Under the gate, after a
-/// write that may have handled some. A failure here does not fail the command, which has
-/// committed; the ring still ends with its time limit, and the tray can mute it.
-async fn forget_handled(ctx: &SchedulerCtx, conn: &mut SqliteConnection) {
+/// Stops the ring once none of the items that started it waits any more. Under the gate, after
+/// the write, even if it changed nothing. `target`, what the user has just handled, does not
+/// depend on the read: if that fails, the command has committed and does not fail; the ring still
+/// ends with its time limit, and the tray can mute it.
+async fn forget_handled(ctx: &SchedulerCtx, conn: &mut SqliteConnection, target: &[RingItem]) {
+    ctx.ring.forget(target);
     match store::handled_items(conn, ctx.ring.items()).await {
         Ok(handled) => ctx.ring.forget(&handled),
         Err(e) => eprintln!("schedule: checking what still rings failed ({e:?})"),
@@ -499,9 +502,7 @@ pub(crate) async fn delete_reminder(ctx: &SchedulerCtx, id: String) -> Result<bo
     let result = locked!(ctx, conn => {
         settle(ctx, &mut conn, now_of(ctx)?, &mut notices).await?;
         let deleted = store::delete_reminder(&mut conn, &id).await?;
-        if deleted {
-            forget_handled(ctx, &mut conn).await;
-        }
+        forget_handled(ctx, &mut conn, &[]).await;
         Ok(deleted)
     });
     show_notices(ctx, notices);
@@ -524,6 +525,7 @@ pub(crate) async fn mark_deliveries_seen(
     target: MarkSeenDto,
 ) -> Result<u64, ScheduleError> {
     let key;
+    let mut handled = Vec::new();
     let seen = match &target {
         MarkSeenDto::All {} => SeenTarget::All,
         MarkSeenDto::One {
@@ -535,6 +537,10 @@ pub(crate) async fn mark_deliveries_seen(
                 parse_local_date_time(occurrence_key)
                     .map_err(|_| ScheduleError::invalid("occurrenceKey"))?,
             );
+            handled.push(RingItem::Delivery {
+                reminder_id: reminder_id.clone(),
+                occurrence_key: key.clone(),
+            });
             SeenTarget::One {
                 reminder_id,
                 occurrence_key: &key,
@@ -544,9 +550,7 @@ pub(crate) async fn mark_deliveries_seen(
     locked!(ctx, conn => {
         let now = format_instant(now_of(ctx)?);
         let changed = store::mark_seen(&mut conn, seen, &now).await?;
-        if changed > 0 {
-            forget_handled(ctx, &mut conn).await;
-        }
+        forget_handled(ctx, &mut conn, &handled).await;
         Ok(changed)
     })
 }
@@ -807,7 +811,7 @@ pub(crate) async fn restart_session(
             updated_at: stamp,
         };
         store::restart_session(&mut conn, &id, close.as_ref(), &row, MAX_RUNNING_SESSIONS).await?;
-        forget_handled(ctx, &mut conn).await;
+        forget_handled(ctx, &mut conn, &[RingItem::Session(id.clone())]).await;
         Ok(row)
     });
     show_notices(ctx, notices);
@@ -824,9 +828,8 @@ pub(crate) async fn acknowledge_session(
     check_id(&id)?;
     let row = locked!(ctx, conn => {
         let now = format_instant(now_of(ctx)?);
-        if store::acknowledge_session(&mut conn, &id, &now).await? {
-            forget_handled(ctx, &mut conn).await;
-        }
+        store::acknowledge_session(&mut conn, &id, &now).await?;
+        forget_handled(ctx, &mut conn, &[RingItem::Session(id.clone())]).await;
         require_session(&mut conn, &id).await
     })?;
     Ok(session_dto(row))
@@ -858,9 +861,7 @@ pub(crate) async fn delete_session(ctx: &SchedulerCtx, id: String) -> Result<boo
     let result = locked!(ctx, conn => {
         settle(ctx, &mut conn, now_of(ctx)?, &mut notices).await?;
         let deleted = store::delete_session(&mut conn, &id).await?;
-        if deleted {
-            forget_handled(ctx, &mut conn).await;
-        }
+        forget_handled(ctx, &mut conn, &[RingItem::Session(id.clone())]).await;
         Ok(deleted)
     });
     show_notices(ctx, notices);

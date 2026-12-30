@@ -16,7 +16,7 @@
 ## 2. Décisions
 
 - **T-D1** Homebase **joue lui-même** la sonnerie, côté Rust, sans dépendre des notifications Windows, y compris fenêtre masquée. Le toast est toujours envoyé, muet quand la sonnerie joue. Amende M7 pour les minuteurs et les alarmes ; rappels ordinaires et pomodoro gardent le son du toast.
-- **T-D2** Un minuteur ou une alarme arrivé à l'heure (retard ≤ `GRACE`) sonne **en boucle jusqu'à un geste** : « Terminer », « Relancer » (minuteur) ou « Couper la sonnerie » dans la zone de notification. Sans geste, le son s'arrête au bout de **10 minutes** (demande de Marius du 2026-12-30) ; la ligne reste affichée, sans son, jusqu'à « Terminer ».
+- **T-D2** Un minuteur ou une alarme arrivé à l'heure (retard ≤ `GRACE`) sonne **en boucle jusqu'à un geste** : « Terminer », « Relancer » (minuteur) ou « Couper la sonnerie » dans la zone de notification. Sans geste, le son s'arrête au bout de **10 minutes** (demande de Marius du 2026-12-30) ; la ligne reste affichée, sans son, jusqu'à « Terminer ». Ces 10 minutes sont du temps réellement écoulé : un changement d'heure du système ne les raccourcit ni ne les allonge.
 - **T-D3** L'état « à acquitter » est en base ; le son est en mémoire. Après un redémarrage, ou pour une échéance rattrapée en retard, la ligne reste affichée jusqu'à « Terminer », sans son.
 - **T-D4** « Couper la sonnerie » arrête le son sans acquitter.
 - **T-D8** Le son ne tient qu'aux éléments qui l'ont déclenché : une ancienne ligne silencieuse (retard, redémarrage, 10 minutes passées, son coupé) ne le prolonge pas. Un nouvel élément à l'heure relance 10 minutes.

@@ -105,15 +105,11 @@ export class TimersComponent {
   private readonly injector = inject(Injector);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly tick = createNowSignal(1000, inject(DestroyRef));
-  /** The instant of the last re-read: an action happens between two ticks. */
-  private readonly readAt = computed(() => {
+  /** Read at each tick and at each re-read: an action happens between two ticks. */
+  private readonly now = computed(() => {
+    this.tick();
     this.store.running();
     return this.clock.nowIso();
-  });
-  private readonly now = computed(() => {
-    const tick = this.tick();
-    const read = this.readAt();
-    return tick > read ? tick : read;
   });
 
   protected readonly view = signal<View>('main');
@@ -472,7 +468,8 @@ export class TimersComponent {
     await this.act(id, () => this.store.resume(id));
   }
 
-  protected async restart(id: string): Promise<void> {
+  protected async restart(event: MouseEvent, id: string): Promise<void> {
+    if (this.repeated(event)) return;
     let created = '';
     const done = await this.act(id, async () => (created = (await this.store.restart(id)).id));
     // The card is replaced by the new one.
@@ -521,7 +518,8 @@ export class TimersComponent {
     if (done) this.focusAfterRing(before, row.key);
   }
 
-  protected async restartRinging(row: RingRow): Promise<void> {
+  protected async restartRinging(event: MouseEvent, row: RingRow): Promise<void> {
+    if (this.repeated(event)) return;
     const before = this.ringing();
     const { sessionId } = row;
     if (sessionId === null) return;

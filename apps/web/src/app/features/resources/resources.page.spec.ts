@@ -304,6 +304,30 @@ describe('ResourcesPage', () => {
       expect(pin('Alpha').getAttribute('aria-disabled')).toBeNull();
     });
 
+    it('ignores the second click of a double click, on whichever row it lands', async () => {
+      await render();
+      const before = titles();
+      await click(pin(before[2]));
+      for (const title of [before[1], before[2]]) {
+        pin(title).dispatchEvent(new MouseEvent('click', { detail: 2, bubbles: true }));
+        await flush();
+      }
+      expect(pinnedTitles()).toEqual([before[2]]);
+    });
+
+    it('ignores the pin of a moved category until it comes back (P-D7)', async () => {
+      await render(`/resources?category=${categoryId('Dev')}`);
+      await click(pin('Bravo'));
+      const store = TestBed.inject(ResourceStore);
+      const web = repository.categories.find((c) => c.name === 'Web')!;
+      await store.updateCategory(web.id, { name: 'Web', parentId: null });
+      await flush();
+      expect(titles()).toEqual(['Alpha']);
+      await store.updateCategory(web.id, { name: 'Web', parentId: web.parentId });
+      await flush();
+      expect(pinnedTitles()).toEqual(['Bravo']);
+    });
+
     it('leaves the focus alone when it moved elsewhere meanwhile', async () => {
       await render();
       await click(pin('Delta'));

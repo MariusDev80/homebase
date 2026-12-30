@@ -1093,6 +1093,12 @@ describe('TimersComponent', () => {
       await t.click(remove);
       expect(t.reminders.calls.remove).toBe(0);
       expect(document.activeElement).toBe(t.q('timers-alarm-confirm-no'));
+      expect(t.q('timers-alarm-confirm-no')?.getAttribute('aria-label')).toBe(
+        "Annuler la suppression de l'alarme Ce soir de 18:30",
+      );
+      expect(t.q('timers-alarm-confirm-yes')?.getAttribute('aria-label')).toBe(
+        "Supprimer l'alarme Ce soir de 18:30",
+      );
       await t.click(t.q('timers-alarm-confirm-no'));
       expect(document.activeElement).toBe(t.all('timers-alarm-remove')[0]);
       await t.click(t.all('timers-alarm-remove')[0]);
@@ -1231,6 +1237,17 @@ describe('TimersComponent', () => {
       expect(t.text('timers-stopwatch-clock')).toBe('0:10');
     });
 
+    it('keeps moving after the clock was set back', async () => {
+      const t = await render();
+      await t.click(t.q('timers-start'));
+      await t.elapse(60_000);
+      t.clock.advance(-10_000);
+      await t.elapse(1000);
+      const before = t.text('timers-row-clock');
+      await t.elapse(2000);
+      expect(t.text('timers-row-clock')).not.toBe(before);
+    });
+
     it('keeps the seconds of the planned duration only', async () => {
       const t = await render();
       await t.type('timers-minutes', '1');
@@ -1256,6 +1273,34 @@ describe('TimersComponent', () => {
       t.q('timers-stopwatch-stop')?.dispatchEvent(new MouseEvent('click', { detail: 1 }));
       await t.settle();
       expect(t.sessions.calls.stop).toBe(1);
+    });
+
+    it('does not restart the timer that a double click finds under the pointer', async () => {
+      const t = await render();
+      await t.click(t.q('timers-start'));
+      await t.elapse(1000);
+      await t.click(t.q('timers-start'));
+      const [, other] = t.sessions.items;
+      await t.click(t.q('timers-row-restart'));
+      await second(t, 'timers-row-restart');
+      expect(t.sessions.calls.restart).toBe(1);
+      expect(t.sessions.items.find((s) => s.id === other.id)?.endedAt).toBeNull();
+    });
+
+    it('does not restart the next ringing timer on a double click', async () => {
+      const t = await render();
+      for (const seconds of ['5', '6']) {
+        await t.type('timers-minutes', '0');
+        await t.type('timers-seconds', seconds);
+        await t.click(t.q('timers-start'));
+      }
+      await t.elapse(8000);
+      await t.elapse(2000);
+      expect(t.all('timers-ring-restart')).toHaveLength(2);
+      await t.click(t.q('timers-ring-restart'));
+      await second(t, 'timers-ring-restart');
+      expect(t.sessions.calls.restart).toBe(1);
+      expect(t.all('timers-ring-restart')).toHaveLength(1);
     });
 
     async function unreadable() {

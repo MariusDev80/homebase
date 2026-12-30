@@ -270,7 +270,13 @@ export class ResourcesPage {
     this.searching.set(false);
   }
 
-  protected async togglePin(row: ArticleRow, button: HTMLButtonElement): Promise<void> {
+  protected async togglePin(
+    event: MouseEvent,
+    row: ArticleRow,
+    button: HTMLButtonElement,
+  ): Promise<void> {
+    // The second click of a double click: the list has moved, it may aim at another row.
+    if (event.detail > 1) return;
     const { id, title } = row.article;
     if (this.pinning().has(id)) return;
     const view = this.view();

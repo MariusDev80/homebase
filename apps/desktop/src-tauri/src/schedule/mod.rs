@@ -61,7 +61,7 @@ pub const CATCHUP_WINDOW: SignedDuration = SignedDuration::from_hours(7 * 24);
 /// Look-back used to count the occurrences skipped in one pass (D6).
 pub const COUNT_WINDOW: SignedDuration = SignedDuration::from_hours(399 * 24);
 /// A ring nobody answers stops after this long (T-D2).
-pub const RING_MAX: SignedDuration = SignedDuration::from_mins(10);
+pub const RING_MAX: Duration = Duration::from_secs(10 * 60);
 pub const MAX_TOASTS_PER_TICK: usize = 4;
 pub const DUE_BATCH: i64 = 200;
 pub const MAX_REMINDERS: i64 = 1000;

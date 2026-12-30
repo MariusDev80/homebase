@@ -296,7 +296,7 @@
                       "
                       [attr.aria-pressed]="row.pinned"
                       [attr.aria-disabled]="pinning().has(row.article.id) ? 'true' : null"
-                      (click)="togglePin(row, pinButton)"
+                      (click)="togglePin($event, row, pinButton)"
                     >
                       <i
                         class="pi pi-thumbtack"

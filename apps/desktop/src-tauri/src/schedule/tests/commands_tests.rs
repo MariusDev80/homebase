@@ -53,6 +53,10 @@ impl Clock for CountingClock {
         }
         self.inner.now()
     }
+
+    fn monotonic(&self) -> std::time::Duration {
+        self.inner.monotonic()
+    }
 }
 
 struct Fx {

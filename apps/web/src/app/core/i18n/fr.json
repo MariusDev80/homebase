@@ -843,7 +843,8 @@
       "alarmName": "Nom de l'alarme (facultatif)",
       "today": "Aujourd'hui",
       "tomorrow": "Demain",
-      "removeAlarm": "Supprimer l'alarme {{ name }} de {{ time }}"
+      "removeAlarm": "Supprimer l'alarme {{ name }} de {{ time }}",
+      "keepAlarm": "Annuler la suppression de l'alarme {{ name }} de {{ time }}"
     },
     "calendar": {
       "title": "Calendrier",

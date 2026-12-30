@@ -12,7 +12,7 @@ use crate::schedule::commands::{
 use crate::schedule::error::ScheduleError;
 use crate::schedule::notice::Toast;
 use crate::schedule::notifier::RecordingNotifier;
-use crate::schedule::ring::Ring;
+use crate::schedule::ring::{Ring, RingItem};
 use crate::schedule::ringer::{RecordingRinger, Ringer};
 use crate::schedule::session::SessionKind;
 use crate::schedule::tick::{tick, Phase, TickReport};
@@ -906,33 +906,55 @@ fn the_tray_silence_forgets_the_ring_and_acknowledges_nothing() {
 }
 
 #[test]
-fn a_clock_set_back_cuts_the_ring_but_a_small_adjustment_does_not() {
+fn a_change_of_the_system_time_neither_cuts_nor_prolongs_the_ring() {
     let fx = Fx::new();
     run(async {
         fx.timer(1).await;
         fx.to(10 * MIN);
         fx.tick().await;
-        fx.to(10 * MIN - 1);
+        for minutes in [-60, 180] {
+            fx.clock.adjust(SignedDuration::from_mins(minutes));
+            fx.tick().await;
+            assert!(fx.playing());
+        }
+        fx.clock.advance(SignedDuration::from_secs(10 * MIN - 1));
         fx.tick().await;
         assert!(fx.playing());
-        // Set back after some ringing, to a time still after the start of the ring.
-        fx.to(18 * MIN);
-        fx.tick().await;
-        fx.to(13 * MIN);
+        fx.clock.advance(SignedDuration::from_secs(1));
         fx.tick().await;
         assert!(!fx.playing());
     });
 }
 
 #[test]
-fn a_clock_set_back_before_the_start_of_the_ring_cuts_it() {
+fn a_silence_from_another_thread_never_leaves_a_sound_without_state() {
+    let ringer = Arc::new(RecordingRinger::default());
+    let ring = Ring::new(ringer.clone());
+    let clock = FixedClock::new(at(NOW));
+    for _ in 0..200 {
+        std::thread::scope(|scope| {
+            scope.spawn(|| ring.add(vec![RingItem::Session(uuid(1))], &clock));
+            scope.spawn(|| ring.silence());
+        });
+        assert_eq!(ringer.is_playing(), !ring.items().is_empty());
+    }
+}
+
+#[test]
+fn acknowledging_again_still_stops_a_ring_left_behind() {
     let fx = Fx::new();
     run(async {
         fx.timer(1).await;
         fx.to(10 * MIN);
         fx.tick().await;
-        fx.to(-60 * MIN);
-        fx.tick().await;
+        acknowledge_session(&fx.ctx, uuid(1)).await.expect("ack");
+        // What a failed check after the first acknowledgement would leave.
+        let left = vec![RingItem::Session(uuid(1))];
+        let gate = fx.ctx.gate.lock().await;
+        fx.ctx.ring.add(left, fx.clock.as_ref());
+        drop(gate);
+        assert!(fx.playing());
+        acknowledge_session(&fx.ctx, uuid(1)).await.expect("ack");
         assert!(!fx.playing());
     });
 }

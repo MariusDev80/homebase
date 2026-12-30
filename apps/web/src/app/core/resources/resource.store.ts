@@ -43,6 +43,8 @@ export class ResourceStore {
   private readonly loaded = signal(false);
   private sequence = 0;
   private activeReads = 0;
+  private activeArticleWrites = 0;
+  private startedArticleWrites = 0;
 
   readonly categories: Signal<readonly ResourceCategory[]> = this.categoriesState.asReadonly();
   readonly articles: Signal<readonly ResourceArticleSummary[]> = this.articlesState.asReadonly();
@@ -129,8 +131,7 @@ export class ResourceStore {
   }
 
   async updateArticle(id: string, input: ResourceArticleInput): Promise<ResourceArticleSummary> {
-    const article = await this.run(() => this.repository.updateArticle(id, input));
-    this.upsertArticle(article);
+    const article = await this.writeArticle(() => this.repository.updateArticle(id, input));
     this.written({ kind: 'saved', id: article.id });
     return article;
   }
@@ -144,8 +145,7 @@ export class ResourceStore {
 
   /** A pin changes no article content: nothing is announced on ResourceChanges. */
   async setPinned(id: string, view: string, pinned: boolean): Promise<ResourceArticleSummary> {
-    const article = await this.run(() => this.repository.setPinned(id, view, pinned));
-    this.upsertArticle(article);
+    const article = await this.writeArticle(() => this.repository.setPinned(id, view, pinned));
     this.rereadIfReading();
     return article;
   }
@@ -155,6 +155,25 @@ export class ResourceStore {
       return await action();
     } catch (error) {
       throw asDataError(error);
+    }
+  }
+
+  /**
+   * Applies the whole summary answered by Rust. The answers of two overlapping writes (autosave
+   * and pin) can arrive in any order, the last one being the older: the list is then read again.
+   */
+  private async writeArticle(
+    action: () => Promise<ResourceArticleSummary>,
+  ): Promise<ResourceArticleSummary> {
+    const started = ++this.startedArticleWrites;
+    const alone = this.activeArticleWrites++ === 0;
+    try {
+      const article = await this.run(action);
+      this.upsertArticle(article);
+      if (!alone || started !== this.startedArticleWrites) void this.reload();
+      return article;
+    } finally {
+      this.activeArticleWrites--;
     }
   }
 
