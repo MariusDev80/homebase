@@ -38,6 +38,7 @@ describe('invokeCommand', () => {
     [{ kind: 'forbidden' }, 'forbidden'],
     [{ kind: 'corrupt_data' }, 'corrupt_data'],
     [{ kind: 'unavailable' }, 'unavailable'],
+    [{ kind: 'storage' }, 'storage'],
     ['invalid args `input` for command `dashboard_create`: invalid type', 'invalid_input'],
     [{ kind: 'database' }, 'unknown'],
     [{ kind: 'something_else' }, 'unknown'],

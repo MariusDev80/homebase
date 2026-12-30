@@ -8,6 +8,11 @@
     },
     "settings": {
       "title": "Réglages"
+    },
+    "resources": {
+      "title": "Ressources",
+      "new": "Nouvel article",
+      "edit": "Modifier l'article"
     }
   },
   "layout": {
@@ -16,7 +21,64 @@
     "current": "Tableau affiché : {{ name }}"
   },
   "nav": {
-    "settings": "Réglages"
+    "settings": "Réglages",
+    "resources": "Ressources"
+  },
+  "resources": {
+    "list": {
+      "newArticle": "Nouvel article",
+      "all": "Tous",
+      "uncategorized": "Sans catégorie",
+      "retry": "Réessayer"
+    },
+    "categories": {
+      "manage": "Gérer"
+    },
+    "article": {
+      "edit": "Modifier",
+      "remove": "Supprimer",
+      "missing": "Cet article n'existe plus"
+    },
+    "editor": {
+      "create": "Créer",
+      "write": "Écrire",
+      "preview": "Aperçu",
+      "heading": "Titre",
+      "externalLink": "Lien externe",
+      "saveFailed": "Enregistrement impossible",
+      "retry": "Réessayer",
+      "leaveWithoutSaving": "Quitter sans enregistrer",
+      "missing": "Cet article n'existe plus"
+    },
+    "markdown": {
+      "missingImage": "image introuvable",
+      "missingArticle": "article introuvable"
+    },
+    "images": {
+      "insert": "Image",
+      "unreadable": "Image illisible"
+    },
+    "links": {
+      "site": "Site",
+      "address": "Adresse",
+      "linkText": "Texte du lien",
+      "unusualHost": "Ce nom de site contient des caractères non latins ou spéciaux. Vérifiez-le.",
+      "remember": "Se souvenir de mon choix pour ce lien",
+      "cancel": "Annuler",
+      "open": "Ouvrir",
+      "block": "Ne pas ouvrir et bloquer",
+      "openAndTrust": "Ouvrir et faire confiance",
+      "blocked": "Vous avez bloqué ce lien",
+      "close": "Fermer",
+      "changeMind": "Changer d'avis",
+      "unreadable": "Vos choix mémorisés sont illisibles pour le moment",
+      "openedNotRemembered": "Lien ouvert, mais votre choix n'a pas été gardé",
+      "notRemembered": "Votre choix n'a pas été gardé"
+    },
+    "picker": {
+      "button": "Lien vers une ressource",
+      "refine": "Affinez votre recherche"
+    }
   },
   "theme": {
     "mode": {
@@ -27,6 +89,13 @@
   },
   "settings": {
     "heading": "Réglages",
+    "resourceLinks": {
+      "title": "Liens des ressources",
+      "trusted": "De confiance",
+      "blocked": "Bloqué",
+      "forget": "Oublier",
+      "retry": "Réessayer"
+    },
     "theme": {
       "label": "Thème"
     },
@@ -256,7 +325,8 @@
       "groups": {
         "shortcut": "Raccourcis",
         "note": "Notes",
-        "todo": "Tâches"
+        "todo": "Tâches",
+        "resource": "Ressources"
       },
       "untitledNote": "Note sans titre",
       "completed": "terminée",
