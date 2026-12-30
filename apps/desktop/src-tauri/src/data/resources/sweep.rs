@@ -29,11 +29,13 @@ const MIN_SCHEMA: i64 = 12;
 /// A temporary file older than this belongs to no running addition.
 const TEMPORARY_MAX_AGE: SignedDuration = SignedDuration::from_hours(24);
 
-/// The image is cited by the text of its own article.
+/// The text of its own article holds the identifier of the image. The front displays an image by
+/// its identifier, whatever the extension or the Markdown escapes: looking for the exact `path`
+/// would erase images that are on screen.
 macro_rules! cited {
     () => {
         "EXISTS (SELECT 1 FROM resource_articles AS a WHERE a.id = resource_images.article_id \
-         AND instr(a.body, resource_images.path) > 0)"
+         AND instr(a.body, resource_images.id) > 0)"
     };
 }
 const MARK_SQL: &str = concat!(
@@ -41,11 +43,16 @@ const MARK_SQL: &str = concat!(
      WHERE orphaned_at IS NULL AND NOT ",
     cited!()
 );
+/// `updated_at` never goes down: the clock guard of [`LATEST_WRITE_SQL`] relies on it.
 const UNMARK_SQL: &str = concat!(
-    "UPDATE resource_images SET orphaned_at = NULL, updated_at = ?1 \
+    "UPDATE resource_images SET orphaned_at = NULL, updated_at = max(updated_at, ?1) \
      WHERE orphaned_at IS NOT NULL AND ",
     cited!()
 );
+/// Newest instant written by the application: a clock behind it cannot be trusted.
+const LATEST_WRITE_SQL: &str = "SELECT max(updated_at) FROM (
+       SELECT updated_at FROM resource_images
+       UNION ALL SELECT updated_at FROM resource_articles)";
 /// `?1`: the latest `orphaned_at` old enough; a date in the future never is.
 const EXPIRED_SQL: &str = concat!(
     "SELECT CAST(id AS BLOB), CAST(path AS BLOB) FROM resource_images \
@@ -99,9 +106,10 @@ fn parse_name(name: &str) -> Option<ImageName<'_>> {
 }
 
 /// Called by `backup::daily::tick`, which already holds the `BusyGuard`. Never returns an error:
-/// it logs.
-pub(crate) fn sweep(root: &DataRoot, clock: &dyn Clock) {
-    match tauri::async_runtime::block_on(run_sweep(root, clock.now())) {
+/// it logs. `may_erase` is false while the last automatic backup is in error: no row and no file
+/// is then removed.
+pub(crate) fn sweep(root: &DataRoot, clock: &dyn Clock, may_erase: bool) {
+    match tauri::async_runtime::block_on(run_sweep(root, clock.now(), may_erase)) {
         Ok(report) => {
             if report != Report::default() {
                 eprintln!("resources: image sweep: {report:?}");
@@ -111,7 +119,7 @@ pub(crate) fn sweep(root: &DataRoot, clock: &dyn Clock) {
     }
 }
 
-async fn run_sweep(root: &DataRoot, now: Timestamp) -> Result<Report, DataError> {
+async fn run_sweep(root: &DataRoot, now: Timestamp, may_erase: bool) -> Result<Report, DataError> {
     let db = root.db();
     if !db.is_file() {
         return Ok(Report::default());
@@ -128,7 +136,7 @@ async fn run_sweep(root: &DataRoot, now: Timestamp) -> Result<Report, DataError>
         .busy_timeout(BUSY_TIMEOUT)
         .foreign_keys(true);
     let mut conn = SqliteConnection::connect_with(&options).await?;
-    let result = sweep_with(&mut conn, &root.images(), now).await;
+    let result = sweep_with(&mut conn, &root.images(), now, may_erase).await;
     close(conn).await;
     result
 }
@@ -137,14 +145,27 @@ async fn sweep_with(
     conn: &mut SqliteConnection,
     dir: &Path,
     now: Timestamp,
+    may_erase: bool,
 ) -> Result<Report, DataError> {
     let mut report = Report::default();
     let at = format_instant(now);
-    sqlx::query(MARK_SQL).bind(&at).execute(&mut *conn).await?;
+    let latest: Option<String> = sqlx::query_scalar(LATEST_WRITE_SQL)
+        .fetch_one(&mut *conn)
+        .await?;
+    // Fixed format: the text order is the chronological order.
+    let clock_behind = latest.is_some_and(|latest| at < latest);
+    if !clock_behind {
+        sqlx::query(MARK_SQL).bind(&at).execute(&mut *conn).await?;
+    }
     sqlx::query(UNMARK_SQL)
         .bind(&at)
         .execute(&mut *conn)
         .await?;
+
+    if clock_behind {
+        eprintln!("resources: the clock is behind the last write, images are only recovered");
+        return Ok(report);
+    }
 
     let folder = images_dir(dir).unwrap_or(ImagesDir::Foreign);
     if folder == ImagesDir::Foreign {
@@ -164,6 +185,9 @@ async fn sweep_with(
             Some(_) => {}
             None => report.left += 1,
         }
+    }
+    if !may_erase {
+        return Ok(report);
     }
     let retention = SignedDuration::from_hours(ORPHAN_RETENTION_DAYS * 24);
     if let Ok(cutoff) = now.checked_sub(retention) {

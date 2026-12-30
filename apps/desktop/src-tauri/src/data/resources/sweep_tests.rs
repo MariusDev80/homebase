@@ -67,7 +67,7 @@ impl Setup {
     }
 
     fn run(&self) -> Report {
-        run(run_sweep(&self.root, self.f.clock.now())).expect("sweep")
+        run(run_sweep(&self.root, self.f.clock.now(), true)).expect("sweep")
     }
 
     fn orphaned_at(&self, n: u32) -> String {
@@ -314,7 +314,7 @@ fn does_nothing_without_a_database_or_before_schema_12() {
         if let Some(up_to) = up_to {
             crate::backup::test_support::make_database(&s.root.db(), up_to, false);
         }
-        sweep(&s.root, s.f.clock.as_ref());
+        sweep(&s.root, s.f.clock.as_ref(), true);
         assert_eq!(s.files(), [webp(10)]);
         assert_eq!(s.root.db().exists(), up_to.is_some());
     }
@@ -377,10 +377,144 @@ fn a_failing_sweep_changes_neither_the_backup_nor_its_error() {
         "CREATE TRIGGER refuse BEFORE UPDATE ON resource_images
          BEGIN SELECT RAISE(ABORT, 'refused'); END",
     );
-    assert!(run(run_sweep(&s.root, s.f.clock.now())).is_err());
+    assert!(run(run_sweep(&s.root, s.f.clock.now(), true)).is_err());
     let state = state(&s);
     tick(&state);
     assert_eq!(list_backups(&state.root).len(), 1);
     assert_eq!(*state.last_auto_error.lock().expect("lock"), None);
     assert_eq!(s.files(), [webp(10)]);
+}
+
+/// The front displays an image by its identifier: any form that shows it is a citation.
+#[test]
+fn a_citation_by_identifier_keeps_the_image_whatever_its_extension_or_escapes() {
+    let s = Setup::new();
+    s.f.exec(&article(
+        1,
+        &format!("![x](images/{}) ![y](images/{}\\.webp)", gif(10), uid(11)),
+    ));
+    s.image(10, Some(1), None);
+    s.image(11, Some(1), Some(DAYS_30)); // unmarked, and checked again before the erasure
+    assert_eq!(s.run(), Report::default());
+    assert_eq!((s.orphaned_at(10), s.orphaned_at(11)), Default::default());
+    s.f.at("2026-12-21T12:00:00.000Z");
+    assert_eq!(s.run(), Report::default());
+    assert_eq!(s.files(), [webp(10), webp(11)]);
+}
+
+/// The article cites the second image while the first one is being erased.
+#[test]
+fn the_citation_is_checked_again_under_the_write_lock() {
+    let s = Setup::new();
+    s.f.exec(&article(1, ""));
+    s.image(10, Some(1), Some(DAYS_30));
+    s.image(11, Some(1), Some(DAYS_30));
+    s.f.exec(&format!(
+        "CREATE TRIGGER cite AFTER DELETE ON resource_images WHEN OLD.id = '{}'
+         BEGIN UPDATE resource_articles SET body = 'images/{}'; END",
+        uid(10),
+        webp(11)
+    ));
+    let report = s.run();
+    assert_eq!((report.erased, report.failed), (1, 0));
+    assert_eq!(s.files(), [webp(11)]);
+    assert_eq!(s.rows(), 1);
+}
+
+#[test]
+fn without_the_right_to_erase_it_still_marks_and_adopts() {
+    let s = Setup::new();
+    s.image(10, None, Some(DAYS_30));
+    s.image(11, None, None);
+    s.put(&webp(12), WEBP);
+    let tmp = format!("{}.tmp", webp(13));
+    s.put(&tmp, b"x");
+    set_modified(&s.file(&tmp), T0);
+    let report = run(run_sweep(&s.root, s.f.clock.now(), false)).expect("sweep");
+    assert_eq!(
+        (report.adopted, report.erased, report.temporaries),
+        (1, 0, 0)
+    );
+    assert_eq!(s.orphaned_at(11), NOW);
+    assert_eq!((s.rows(), s.files().len()), (3, 4));
+}
+
+#[test]
+fn a_clock_behind_the_last_write_only_recovers_images() {
+    let s = Setup::new();
+    s.citing(1, &[10]);
+    s.image(10, Some(1), Some(DAYS_30)); // cited again
+    s.image(11, Some(1), None);
+    s.image(12, None, Some("2019-01-01T00:00:00.000Z"));
+    s.put(&webp(13), WEBP);
+    let tmp = format!("{}.tmp", webp(14));
+    s.put(&tmp, b"x");
+    set_modified(&s.file(&tmp), "2019-01-01T00:00:00.000Z");
+    s.f.at("2020-01-01T00:02:00.000Z");
+    assert_eq!(s.run(), Report::default());
+    assert_eq!(s.orphaned_at(10), "");
+    assert_eq!(s.orphaned_at(11), "", "not marked with a date of 2020");
+    assert_eq!((s.rows(), s.files().len()), (3, 5));
+    assert_eq!(
+        s.f.scalar(&format!(
+            "SELECT updated_at = '{T0}' FROM resource_images WHERE id = '{}'",
+            uid(10)
+        )),
+        1,
+        "never lowered"
+    );
+
+    // The clock is right again: the usual marking, and 30 full days.
+    s.f.at(NOW);
+    s.run();
+    assert_eq!(s.orphaned_at(11), NOW);
+    s.f.at("2026-11-19T12:00:00.000Z"); // 29 days later
+    s.run();
+    assert!(s.file(&webp(11)).exists());
+    s.f.at("2026-11-20T12:00:00.000Z");
+    s.run();
+    assert!(!s.file(&webp(11)).exists());
+}
+
+#[test]
+fn nothing_is_erased_until_an_automatic_backup_succeeds_again() {
+    let s = Setup::new();
+    s.image(10, None, Some(DAYS_30));
+    let clock = Arc::new(crate::time::clock::FixedClock::new(
+        parse_instant(NOW).expect("instant"),
+    ));
+    let state = BackupState::new(
+        DataRoot::new(s.root.path().to_path_buf()),
+        clock.clone(),
+        None,
+    );
+    let kept = |s: &Setup| {
+        assert_eq!(s.files(), [webp(10)]);
+        assert_eq!(s.rows(), 1);
+    };
+
+    // The backup of this turn fails: a file takes the place of the folder.
+    fs::write(s.root.backups(), b"x").expect("write");
+    tick(&state);
+    assert!(state.last_auto_error.lock().expect("lock").is_some());
+    kept(&s);
+
+    // Not due any more (manual backup), so not retried: the failure still counts.
+    fs::remove_file(s.root.backups()).expect("remove");
+    run(crate::backup::create::create_backup(
+        &state.root,
+        clock.as_ref(),
+        crate::backup::names::BackupKind::Manual,
+        &[],
+    ))
+    .expect("manual backup");
+    tick(&state);
+    assert_eq!(*state.last_auto_error.lock().expect("lock"), None);
+    kept(&s);
+
+    // The next automatic backup succeeds.
+    clock.set(parse_instant("2026-10-22T13:00:00.000Z").expect("instant"));
+    tick(&state);
+    assert_eq!(*state.last_auto_error.lock().expect("lock"), None);
+    assert_eq!((s.rows(), s.files().len()), (0, 0));
 }

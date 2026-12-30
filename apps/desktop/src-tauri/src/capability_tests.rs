@@ -1231,9 +1231,8 @@ fn resource_links_are_never_opened_by_rust() {
     }
 }
 
-/// Spec resources §2.10. The `ignore` attribute is removed with the last Rust lot of phase 4.
+/// Spec resources §2.10: no provisional body is left.
 #[test]
-#[ignore = "phase 4 en cours"]
 fn no_resource_stub_remains() {
     for (path, text) in resource_sources() {
         assert!(!text.contains("STUB("), "{path} still has a stub");

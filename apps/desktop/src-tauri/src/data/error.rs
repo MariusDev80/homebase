@@ -26,8 +26,8 @@ pub enum DataError {
     Unavailable,
     /// Any other database error (logged by code only).
     Database,
-    /// Reading or writing an image file failed (only the `ErrorKind` is logged, never the path).
-    #[allow(dead_code)] // used from lot R3
+    /// Reading or writing an image file failed (only the `ErrorKind` is logged, never the path),
+    /// or the database could not grow (disk full).
     Storage,
 }
 
@@ -46,6 +46,8 @@ impl DataError {
             Some(1555 | 2067) => Self::Conflict,
             Some(c) if c & 0xFF == 19 => Self::Constraint,
             Some(c) if c & 0xFF == 14 => Self::Unavailable,
+            // SQLITE_FULL: the disk is full.
+            Some(c) if c & 0xFF == 13 => Self::Storage,
             _ => Self::Database,
         }
     }

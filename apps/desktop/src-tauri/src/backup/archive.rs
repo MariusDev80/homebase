@@ -67,6 +67,16 @@ fn read_header(file: &mut File) -> io::Result<Vec<u8>> {
     Ok(header)
 }
 
+/// Size of the entry `name` if it is a conforming image file. The name is checked before the
+/// disk: a temporary file of an addition may be renamed between the listing and here.
+fn conforming_image(path: &Path, name: &str) -> io::Result<Option<u64>> {
+    if !is_image_file_name(name) {
+        return Ok(None);
+    }
+    let meta = fs::symlink_metadata(path)?;
+    Ok(meta.is_file().then_some(meta.len()))
+}
+
 /// Lists `images/`: regular files only (no symlink), `<uuid>.<ext>` names, matching signature.
 /// Anything else is ignored and logged by name. Limits exceeded give `TooLarge`.
 /// Blocking; call from `spawn_blocking`.
@@ -85,17 +95,15 @@ pub fn inventory_images(dir: &Path, limits: &Limits) -> Result<Vec<ImageFile>, B
             continue;
         };
         let path = entry.path();
-        let meta = fs::symlink_metadata(&path)?;
-        if !meta.is_file() || !is_image_file_name(&name) {
+        let Some(size) = conforming_image(&path, &name)? else {
             eprintln!("backup: image ignored (not a conforming regular file): {name}");
             continue;
-        }
+        };
         let ext = name.rsplit('.').next().unwrap_or_default();
         if !image_signature_matches(ext, &read_header(&mut File::open(&path)?)?) {
             eprintln!("backup: image ignored (signature mismatch): {name}");
             continue;
         }
-        let size = meta.len();
         total = total.saturating_add(size);
         if size > limits.max_image_bytes
             || total > limits.max_total_uncompressed
@@ -430,4 +438,24 @@ pub fn open_validated(
         return Err(invalid(ArchiveProblem::InvalidManifest));
     }
     Ok((archive, manifest))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An addition renames its temporary file between the listing of the folder and the read of
+    /// its entry: the absent entry is skipped by its name alone. A real image that disappears
+    /// still fails the backup.
+    #[test]
+    fn a_vanished_temporary_file_is_skipped_but_not_a_vanished_image() {
+        let dir = tempfile::TempDir::new().expect("tmp");
+        let name = "00000000-0000-4000-8000-000000000001.webp";
+        let tmp = format!("{name}.tmp");
+        assert_eq!(
+            conforming_image(&dir.path().join(&tmp), &tmp).expect("skipped"),
+            None
+        );
+        assert!(conforming_image(&dir.path().join(name), name).is_err());
+    }
 }
