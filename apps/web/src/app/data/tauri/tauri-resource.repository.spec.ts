@@ -7,7 +7,7 @@ const ID = '00000000-0000-4000-8000-000000000001';
 const ARTICLE_ID = '00000000-0000-4000-8000-000000000002';
 const AT = '2026-12-30T10:00:00.000Z';
 const CATEGORY = { id: ID, parentId: null, name: 'Été', createdAt: AT, updatedAt: AT };
-const SUMMARY = {
+const HEAD = {
   id: ARTICLE_ID,
   title: 'Été',
   categoryId: null,
@@ -15,7 +15,8 @@ const SUMMARY = {
   createdAt: AT,
   updatedAt: AT,
 };
-const ARTICLE = { ...SUMMARY, body: 'b', images: [] };
+const SUMMARY = { ...HEAD, pins: [{ view: 'all', pinnedAt: AT }] };
+const ARTICLE = { ...HEAD, body: 'b', images: [] };
 const IMAGE = { id: ID, path: `images/${ID}.webp`, width: 2, height: 3, byteSize: 4 };
 // Decomposed (NFD) input, composed (NFC) expectation.
 const NFD = 'Été'.normalize('NFD');
@@ -83,6 +84,26 @@ describe('TauriResourceRepository', () => {
     expect(await repo.getArticle(ARTICLE_ID)).toBeNull();
     vi.mocked(invoke).mockRejectedValue({ kind: 'busy' });
     await expect(repo.getArticle(ARTICLE_ID)).rejects.toMatchObject({ kind: 'busy' });
+  });
+
+  it('setPinned sends the view and the wanted state', async () => {
+    answer(SUMMARY);
+    expect(await repo.setPinned(ARTICLE_ID, 'all', true)).toEqual(SUMMARY);
+    expect(invoke).toHaveBeenLastCalledWith('resource_article_pin', {
+      id: ARTICLE_ID,
+      view: 'all',
+      pinned: true,
+    });
+    await repo.setPinned(ARTICLE_ID, ID, false);
+    expect(invoke).toHaveBeenLastCalledWith('resource_article_pin', {
+      id: ARTICLE_ID,
+      view: ID,
+      pinned: false,
+    });
+    vi.mocked(invoke).mockRejectedValue({ kind: 'limit_reached' });
+    await expect(repo.setPinned(ARTICLE_ID, 'none', true)).rejects.toMatchObject({
+      kind: 'forbidden',
+    });
   });
 
   it('searchPage', async () => {

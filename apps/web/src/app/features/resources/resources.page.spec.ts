@@ -4,7 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { DataError, SETTINGS_REPOSITORY } from '../../data';
-import type { ResourceSearchPage } from '../../data/resources';
+import type { ResourceArticleSummary, ResourceSearchPage } from '../../data/resources';
 import { RESOURCE_REPOSITORY } from '../../data/resources.tokens';
 import { ResourceStore } from '../../core/resources/resource.store';
 import { provideAppI18n } from '../../core/i18n';
@@ -193,6 +193,181 @@ describe('ResourcesPage', () => {
       expect(url()).toBe('/resources');
       await TestBed.inject(Router).navigateByUrl('/elsewhere');
       expect(url()).toBe('/resources');
+    });
+  });
+
+  describe('pins', () => {
+    beforeEach(seed);
+
+    const rowOf = (title: string): HTMLElement => {
+      const found = all('article-row').find(
+        (r) => r.querySelector('[data-testid="article-link"]')?.textContent?.trim() === title,
+      );
+      if (!found) throw new Error(`no row ${title}`);
+      return found;
+    };
+    const pin = (title: string): HTMLButtonElement =>
+      rowOf(title).querySelector<HTMLButtonElement>('[data-testid="article-pin"]')!;
+    const status = (): string => one('resources-pin-status').textContent?.trim() ?? '';
+    const pinnedTitles = (): string[] =>
+      titles().filter((t) => rowOf(t).querySelector('[data-testid="article-pinned"]'));
+    const id = (n: number): string => fakeResourceId(100 + n);
+
+    it('pins in "Tous": first, marked, focused and announced; then unpins', async () => {
+      await render();
+      const before = titles();
+      const last = before[before.length - 1];
+      expect(pin(last).getAttribute('aria-label')).toBe(`Épingler ${last} dans Tous`);
+      expect(pin(last).getAttribute('aria-pressed')).toBe('false');
+      await click(pin(last));
+      expect(titles()).toEqual([last, ...before.slice(0, -1)]);
+      expect(pinnedTitles()).toEqual([last]);
+      expect(pin(last).getAttribute('aria-pressed')).toBe('true');
+      expect(pin(last).getAttribute('aria-label')).toBe(`Désépingler ${last} de Tous`);
+      expect(document.activeElement).toBe(pin(last));
+      expect(status()).toBe(`${last} épinglé dans Tous`);
+
+      await click(pin(last));
+      expect(titles()).toEqual(before);
+      expect(pinnedTitles()).toEqual([]);
+      expect(document.activeElement).toBe(pin(last));
+      expect(status()).toBe(`${last} désépinglé de Tous`);
+    });
+
+    it('keeps the views independent, a subcategory article included', async () => {
+      await render(`/resources?category=${categoryId('Dev')}`);
+      const before = titles();
+      const second = before[1];
+      await click(pin(second));
+      expect(titles()).toEqual([second, before[0]]);
+      expect(status()).toBe(`${second} épinglé dans Dev`);
+      expect(pin('Bravo').getAttribute('aria-label')).toContain('Dev');
+      await click(filterLink('Dev'));
+      await click(one('filter-all'));
+      expect(pinnedTitles()).toEqual([]);
+      expect(status()).toBe('');
+      await click(one('filter-uncategorized'));
+      expect(pinnedTitles()).toEqual([]);
+      await click(pin('Delta'));
+      expect(status()).toBe('Delta épinglé dans Sans catégorie');
+      await click(one('filter-all'));
+      expect(pinnedTitles()).toEqual([]);
+      await click(filterLink('Dev'));
+      expect(titles()[0]).toBe(second);
+      expect(pinnedTitles()).toEqual([second]);
+    });
+
+    it('puts a subcategory article first in the parent only', async () => {
+      await render(`/resources?category=${categoryId('Dev')}`);
+      await click(pin('Bravo'));
+      expect(titles()[0]).toBe('Bravo');
+      expect(repository.articles.find((a) => a.title === 'Bravo')?.categoryId).toBe(
+        categoryId('CSS'),
+      );
+      await click(filterLink('CSS'));
+      expect(pinnedTitles()).toEqual([]);
+    });
+
+    it('applies the tag and search filters to the pinned rows too', async () => {
+      await repository.setPinned(id(1), 'all', true); // Bravo, without tag
+      await render('/resources?tag=outil');
+      expect(titles()).not.toContain('Bravo');
+      await click(one('filter-tag'));
+      expect(titles()[0]).toBe('Bravo');
+      await type(one<HTMLInputElement>('resources-search'), 'alpha');
+      expect(titles()).toEqual(['Alpha']);
+    });
+
+    it('does not search again for a pin', async () => {
+      await render('/resources?q=alpha');
+      const search = vi.spyOn(repository, 'searchPage');
+      const spy = vi.spyOn(TestBed.inject(ResourceStore), 'setPinned');
+      await click(pin('Alpha'));
+      expect(spy).toHaveBeenCalledWith(id(0), 'all', true);
+      expect(search).not.toHaveBeenCalled();
+      expect(all('resources-searching')).toHaveLength(0);
+    });
+
+    it('runs one command at a time per article', async () => {
+      await render();
+      let answer!: (article: ResourceArticleSummary) => void;
+      const spy = vi
+        .spyOn(repository, 'setPinned')
+        .mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      await click(pin('Alpha'));
+      expect(pin('Alpha').getAttribute('aria-disabled')).toBe('true');
+      expect(document.activeElement).toBe(pin('Alpha'));
+      await click(pin('Alpha'));
+      expect(spy).toHaveBeenCalledTimes(1);
+      answer((await repository.listArticles()).find((a) => a.id === id(0))!);
+      await flush();
+      expect(pin('Alpha').getAttribute('aria-disabled')).toBeNull();
+    });
+
+    it('leaves the focus alone when it moved elsewhere meanwhile', async () => {
+      await render();
+      await click(pin('Delta'));
+      const heading = el.querySelector('h1')!;
+      const real = repository.setPinned.bind(repository);
+      vi.spyOn(repository, 'setPinned').mockImplementationOnce(async (...args) => {
+        heading.focus();
+        return real(...args);
+      });
+      await click(pin('Alpha'));
+      expect(document.activeElement).toBe(heading);
+    });
+
+    it('refuses the 21st pin of a view with its number, until the next action', async () => {
+      for (let i = 0; i < 20; i++) {
+        const other = fakeResourceId(200 + i);
+        await repository.createArticle({ id: other, title: `Extra ${i}`, categoryId: null });
+        await repository.setPinned(other, 'all', true);
+      }
+      await render();
+      await click(pin('Alpha'));
+      expect(one('resources-pin-error').textContent).toContain('Limite de 20');
+      expect(pinnedTitles()).not.toContain('Alpha');
+      expect(document.activeElement).toBe(pin('Alpha'));
+      await click(pin('Extra 0'));
+      expect(all('resources-pin-error')).toHaveLength(0);
+    });
+
+    it.each([
+      ['unavailable', 'hors Homebase'],
+      ['storage', "L'épinglage a échoué"],
+    ] as const)('reports %s, cleared by a change of view', async (kind, text) => {
+      await render();
+      repository.failNext(new DataError(kind, 'boom'));
+      await click(pin('Alpha'));
+      expect(one('resources-pin-error').textContent).toContain(text);
+      expect(status()).toBe('');
+      await click(filterLink('Dev'));
+      expect(all('resources-pin-error')).toHaveLength(0);
+      await click(one('filter-all'));
+      expect(all('resources-pin-error')).toHaveLength(0);
+    });
+
+    it('reads the list again when the article is gone', async () => {
+      await render();
+      await repository.removeArticle(id(0));
+      await click(pin('Alpha'));
+      expect(titles()).not.toContain('Alpha');
+      expect(one('resources-pin-error').textContent).toContain("n'existe plus");
+      expect(document.activeElement).toBe(el.querySelector('h1'));
+    });
+
+    it('shows no error and moves no focus once the view has changed', async () => {
+      await render();
+      let fail!: (error: unknown) => void;
+      vi.spyOn(repository, 'setPinned').mockReturnValue(
+        new Promise((_, reject) => (fail = reject)),
+      );
+      await click(pin('Alpha'));
+      await click(filterLink('Dev'));
+      fail(new DataError('storage', 'disk'));
+      await flush();
+      expect(all('resources-pin-error')).toHaveLength(0);
+      expect(document.activeElement).toBe(filterLink('Dev'));
     });
   });
 

@@ -64,7 +64,12 @@ const summaryEntries = {
   updatedAt: instant(),
 };
 
-const summarySchema = v.strictObject(summaryEntries);
+const pinSchema = v.strictObject({
+  view: v.union([v.picklist(['all', 'none']), uuid()]),
+  pinnedAt: instant(),
+});
+
+const summarySchema = v.strictObject({ ...summaryEntries, pins: v.array(pinSchema) });
 
 const imageSchema = v.pipe(
   v.strictObject({

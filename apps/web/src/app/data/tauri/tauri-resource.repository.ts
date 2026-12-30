@@ -101,6 +101,12 @@ export class TauriResourceRepository implements ResourceRepository {
     return invokeCommand<boolean>('resource_article_delete', { id });
   }
 
+  async setPinned(id: string, view: string, pinned: boolean): Promise<ResourceArticleSummary> {
+    return parseResourceArticleSummary(
+      await invokeCommand<unknown>('resource_article_pin', { id, view, pinned }),
+    );
+  }
+
   async searchPage(after: string | null): Promise<ResourceSearchPage> {
     return parseResourceSearchPage(await invokeCommand<unknown>('resource_search_page', { after }));
   }

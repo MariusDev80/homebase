@@ -15,7 +15,7 @@ const ID = '00000000-0000-4000-8000-000000000001';
 const OTHER = '00000000-0000-4000-8000-000000000002';
 const AT = '2026-12-30T10:00:00.000Z';
 const CATEGORY = { id: ID, parentId: null, name: 'Doc', createdAt: AT, updatedAt: AT };
-const SUMMARY = {
+const HEAD = {
   id: ID,
   title: 'Title',
   categoryId: null,
@@ -24,7 +24,8 @@ const SUMMARY = {
   updatedAt: AT,
 };
 const IMAGE = { id: ID, path: `images/${ID}.webp`, width: 1, height: 1, byteSize: 1 };
-const ARTICLE = { ...SUMMARY, body: 'text', images: [IMAGE] };
+const SUMMARY = { ...HEAD, pins: [{ view: 'none', pinnedAt: AT }] };
+const ARTICLE = { ...HEAD, body: 'text', images: [IMAGE] };
 const DOC = { id: ID, title: 'Title', body: '', categoryId: null, tags: [] };
 const CHOICE = {
   id: ID,
@@ -108,6 +109,19 @@ describe('resource wire (CA-R4-1)', () => {
       expect(() => parse({ ...row, createdAt: at }), at).toThrow(corrupt);
       expect(() => parse({ ...row, updatedAt: at }), at).toThrow(corrupt);
     }
+  });
+
+  it('refuses a malformed pin', () => {
+    const pin = { view: ID, pinnedAt: AT };
+    expect(parseResourceArticleSummary({ ...SUMMARY, pins: [pin] }).pins).toEqual([pin]);
+    for (const bad of [
+      { ...pin, view: 'other' },
+      { ...pin, pinnedAt: '2026' },
+      { ...pin, extra: 1 },
+    ]) {
+      expect(() => parseResourceArticleSummary({ ...SUMMARY, pins: [bad] })).toThrow(corrupt);
+    }
+    expect(() => parseResourceArticleSummary(HEAD)).toThrow(corrupt);
   });
 
   it('refuses out of bounds values', () => {

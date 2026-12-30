@@ -44,7 +44,19 @@
       "searching": "Recherche dans les ressources…",
       "searchError": "La recherche a échoué : la liste n'est pas filtrée par ce texte.",
       "count": "{{count}} articles affichés",
-      "countOne": "1 article affiché"
+      "countOne": "1 article affiché",
+      "pin": "Épingler {{title}} dans {{view}}",
+      "unpin": "Désépingler {{title}} de {{view}}",
+      "pinned": "Épinglé",
+      "pinDone": "{{title}} épinglé dans {{view}}",
+      "unpinDone": "{{title}} désépinglé de {{view}}",
+      "pinErrors": {
+        "limit": "Limite de {{max}} ressources épinglées atteinte dans cette vue.",
+        "unavailable": "Épingle non modifiable (restauration en attente de redémarrage, ou application lancée hors Homebase).",
+        "gone": "Cet article n'existe plus : la liste a été rechargée.",
+        "pinFailed": "L'épinglage a échoué.",
+        "unpinFailed": "Le désépinglage a échoué."
+      }
     },
     "categories": {
       "manage": "Gérer",

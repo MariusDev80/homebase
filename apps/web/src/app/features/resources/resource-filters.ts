@@ -11,6 +11,31 @@ export interface ResourceFilters {
   readonly tag: string | null;
 }
 
+/** Pin view of the list without a category filter (spec resource-pins). */
+export const ALL_VIEW = 'all';
+
+/** Pin view shown for a category filter: UNCATEGORIZED is already the view name. */
+export const pinView = (category: string | null): string => category ?? ALL_VIEW;
+
+export const isPinned = (article: ResourceArticleSummary, view: string): boolean =>
+  article.pins.some((pin) => pin.view === view);
+
+/** The pins of this view first, most recently pinned first; the others keep their order. */
+export function pinnedFirst(
+  articles: readonly ResourceArticleSummary[],
+  view: string,
+): readonly ResourceArticleSummary[] {
+  const pinned: { article: ResourceArticleSummary; at: string }[] = [];
+  const others: ResourceArticleSummary[] = [];
+  for (const article of articles) {
+    const pin = article.pins.find((p) => p.view === view);
+    if (pin) pinned.push({ article, at: pin.pinnedAt });
+    else others.push(article);
+  }
+  pinned.sort((a, b) => (a.at === b.at ? 0 : a.at > b.at ? -1 : 1));
+  return [...pinned.map((entry) => entry.article), ...others];
+}
+
 /** Tags are compared without case, like `tag_key` in the database. */
 export const tagKey = (tag: string): string => tag.toLowerCase();
 

@@ -132,6 +132,37 @@ describe('ResourceStore (CA-R4-3)', () => {
     expect(published).toEqual([]);
   });
 
+  it('applies a pin without announcing any change of article', async () => {
+    const store = await create();
+    await store.createArticle({ id: ARTICLE, title: 'T', categoryId: null });
+    published.length = 0;
+    await store.setPinned(ARTICLE, 'all', true);
+    expect(store.articles()[0].pins).toEqual([{ view: 'all', pinnedAt: clock.nowIso() }]);
+    await store.setPinned(ARTICLE, 'all', false);
+    expect(store.articles()[0].pins).toEqual([]);
+    const articles = store.articles();
+    repo.failNext(new DataError('storage', 'disk'));
+    await expect(store.setPinned(ARTICLE, 'all', true)).rejects.toMatchObject({ kind: 'storage' });
+    expect(store.articles()).toBe(articles);
+    expect(published).toEqual([]);
+  });
+
+  it('reads again when a pin lands during a read', async () => {
+    await repo.createArticle({ id: ARTICLE, title: 'T', categoryId: null });
+    const store = await create();
+    const before = await repo.listArticles();
+    let answer!: () => void;
+    const late = new Promise<typeof before>((resolve) => (answer = () => resolve(before)));
+    const list = vi.spyOn(repo, 'listArticles').mockReturnValueOnce(late);
+    const reading = store.reload();
+    await store.setPinned(ARTICLE, 'all', true);
+    answer();
+    await reading;
+    await flush();
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(store.articles()[0].pins).toHaveLength(1);
+  });
+
   it('turns an unexpected failure into a DataError', async () => {
     const store = await create();
     repo.failNext(new Error('boom'));

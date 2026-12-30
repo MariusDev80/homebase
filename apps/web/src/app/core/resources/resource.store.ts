@@ -142,6 +142,14 @@ export class ResourceStore {
     return removed;
   }
 
+  /** A pin changes no article content: nothing is announced on ResourceChanges. */
+  async setPinned(id: string, view: string, pinned: boolean): Promise<ResourceArticleSummary> {
+    const article = await this.run(() => this.repository.setPinned(id, view, pinned));
+    this.upsertArticle(article);
+    this.rereadIfReading();
+    return article;
+  }
+
   private async run<T>(action: () => Promise<T>): Promise<T> {
     try {
       return await action();

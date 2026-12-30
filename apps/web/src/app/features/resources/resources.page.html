@@ -201,6 +201,35 @@
               }}
             }
           </p>
+          @let viewName =
+            view() === 'all'
+              ? ('resources.list.all' | transloco)
+              : view() === uncategorized
+                ? ('resources.list.uncategorized' | transloco)
+                : categoryName();
+          <p role="status" class="sr-only" data-testid="resources-pin-status">
+            @if (pinNotice(); as notice) {
+              {{
+                (notice.pinned ? 'resources.list.pinDone' : 'resources.list.unpinDone')
+                  | transloco
+                    : {
+                        title: notice.title,
+                        view:
+                          notice.view === 'all'
+                            ? ('resources.list.all' | transloco)
+                            : notice.view === uncategorized
+                              ? ('resources.list.uncategorized' | transloco)
+                              : notice.categoryName,
+                      }
+              }}
+            }
+          </p>
+          @if (pinFailure(); as failure) {
+            <p role="alert" class="flash flash-danger" data-testid="resources-pin-error">
+              <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
+              {{ 'resources.list.pinErrors.' + failure | transloco: { max: maxPins } }}
+            </p>
+          }
           @if (store.articles().length === 0) {
             <div class="empty-state" data-testid="resources-empty">
               <i class="pi pi-book" aria-hidden="true"></i>
@@ -224,29 +253,57 @@
             <div class="box">
               <ul class="box-body" [attr.aria-label]="'resources.list.listLabel' | transloco">
                 @for (row of rows(); track row.article.id) {
-                  <li class="box-row" data-testid="article-row">
-                    <a
-                      class="font-semibold text-accent break-words"
-                      data-testid="article-link"
-                      [routerLink]="['/resources', row.article.id]"
-                      ><bdi>{{ row.article.title }}</bdi></a
-                    >
-                    <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-muted">
-                      @if (row.path) {
-                        <bdi data-testid="article-path">{{ row.path }}</bdi>
-                      }
-                      @for (tag of row.article.tags; track tag) {
-                        <span
-                          class="rounded-pill border border-default px-2"
-                          data-testid="article-tag"
-                        >
-                          <bdi>{{ tag }}</bdi>
-                        </span>
-                      }
-                      <span data-testid="article-date">{{
-                        'resources.list.updatedOn' | transloco: { date: row.date }
-                      }}</span>
+                  <li class="box-row flex items-start gap-2" data-testid="article-row">
+                    <div class="min-w-0 flex-1">
+                      <a
+                        class="font-semibold text-accent break-words"
+                        data-testid="article-link"
+                        [routerLink]="['/resources', row.article.id]"
+                        ><bdi>{{ row.article.title }}</bdi></a
+                      >
+                      <div
+                        class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-muted"
+                      >
+                        @if (row.path) {
+                          <bdi data-testid="article-path">{{ row.path }}</bdi>
+                        }
+                        @for (tag of row.article.tags; track tag) {
+                          <span
+                            class="rounded-pill border border-default px-2"
+                            data-testid="article-tag"
+                          >
+                            <bdi>{{ tag }}</bdi>
+                          </span>
+                        }
+                        @if (row.pinned) {
+                          <span data-testid="article-pinned">{{
+                            'resources.list.pinned' | transloco
+                          }}</span>
+                        }
+                        <span data-testid="article-date">{{
+                          'resources.list.updatedOn' | transloco: { date: row.date }
+                        }}</span>
+                      </div>
                     </div>
+                    <button
+                      #pinButton
+                      type="button"
+                      class="btn btn-invisible btn-icon btn-compact flex-none"
+                      data-testid="article-pin"
+                      [attr.aria-label]="
+                        (row.pinned ? 'resources.list.unpin' : 'resources.list.pin')
+                          | transloco: { title: row.article.title, view: viewName }
+                      "
+                      [attr.aria-pressed]="row.pinned"
+                      [attr.aria-disabled]="pinning().has(row.article.id) ? 'true' : null"
+                      (click)="togglePin(row, pinButton)"
+                    >
+                      <i
+                        class="pi pi-thumbtack"
+                        aria-hidden="true"
+                        [class.text-accent]="row.pinned"
+                      ></i>
+                    </button>
                   </li>
                 }
               </ul>

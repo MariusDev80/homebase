@@ -24,6 +24,7 @@ export const RESOURCE_LIMITS = {
   maxGifSide: 4_096,
   maxLinkChoices: 2_000,
   maxLinkUrlBytes: 2_048,
+  maxPinsPerView: 20,
 } as const;
 
 export interface ResourceCategory {
@@ -40,6 +41,13 @@ export interface ResourceCategoryInput {
   readonly name: string;
 }
 
+/** A pin of an article in one view of the list (spec resource-pins). */
+export interface ResourcePin {
+  /** `all`, `none` (without category) or a category id. */
+  readonly view: string;
+  readonly pinnedAt: InstantIso;
+}
+
 export interface ResourceArticleSummary {
   readonly id: string;
   readonly title: string;
@@ -47,6 +55,8 @@ export interface ResourceArticleSummary {
   readonly tags: readonly string[];
   readonly createdAt: InstantIso;
   readonly updatedAt: InstantIso;
+  /** Most recently pinned first. */
+  readonly pins: readonly ResourcePin[];
 }
 
 export interface ResourceImage {
@@ -58,7 +68,8 @@ export interface ResourceImage {
   readonly byteSize: number;
 }
 
-export interface ResourceArticle extends ResourceArticleSummary {
+/** Read by the article pages: without the pins, which only the list shows. */
+export interface ResourceArticle extends Omit<ResourceArticleSummary, 'pins'> {
   readonly body: string;
   readonly images: readonly ResourceImage[];
 }
@@ -115,6 +126,8 @@ export interface ResourceRepository {
   }): Promise<ResourceArticleSummary>;
   updateArticle(id: string, input: ResourceArticleInput): Promise<ResourceArticleSummary>;
   removeArticle(id: string): Promise<boolean>;
+  /** Idempotent. `forbidden`: the view already holds `maxPinsPerView` pins. */
+  setPinned(id: string, view: string, pinned: boolean): Promise<ResourceArticleSummary>;
   searchPage(after: string | null): Promise<ResourceSearchPage>;
   addImage(articleId: string, bytes: Uint8Array): Promise<ResourceImage>;
   readImage(id: string): Promise<ArrayBuffer>;

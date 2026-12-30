@@ -20,9 +20,18 @@ import { CATEGORY_COLLATOR, buildCategoryTree } from '../../core/resources/categ
 import { ResourceSearch } from '../../core/resources/resource-search';
 import { ResourceStore } from '../../core/resources/resource.store';
 import { TimeDisplay } from '../../core/time/time-display';
-import type { ResourceArticleSummary } from '../../data/resources';
+import { DataError } from '../../data';
+import { RESOURCE_LIMITS, type ResourceArticleSummary } from '../../data/resources';
 import { CategoryManagerComponent } from './category-manager.component';
-import { UNCATEGORIZED, filterArticles, resolveFilters, tagKey } from './resource-filters';
+import {
+  UNCATEGORIZED,
+  filterArticles,
+  isPinned,
+  pinView,
+  pinnedFirst,
+  resolveFilters,
+  tagKey,
+} from './resource-filters';
 
 interface TagEntry {
   readonly key: string;
@@ -34,6 +43,45 @@ interface ArticleRow {
   readonly article: ResourceArticleSummary;
   readonly path: string;
   readonly date: string;
+  readonly pinned: boolean;
+}
+
+/** Result of the last pin action; the view is the one it was asked in. */
+interface PinNotice {
+  readonly title: string;
+  readonly pinned: boolean;
+  readonly view: string;
+  readonly categoryName: string;
+}
+
+type PinError = 'limit' | 'unavailable' | 'gone' | 'pinFailed' | 'unpinFailed';
+
+function pinError(error: unknown, pinned: boolean): PinError {
+  const kind = error instanceof DataError ? error.kind : 'unknown';
+  if (kind === 'forbidden') return 'limit';
+  if (kind === 'unavailable') return 'unavailable';
+  if (kind === 'not_found') return 'gone';
+  return pinned ? 'pinFailed' : 'unpinFailed';
+}
+
+/** What a text search depends on: a pin changes none of it. */
+function sameSearchedContent(
+  a: readonly ResourceArticleSummary[],
+  b: readonly ResourceArticleSummary[],
+): boolean {
+  return (
+    a.length === b.length &&
+    a.every((article, i) => {
+      const other = b[i];
+      return (
+        article.id === other.id &&
+        article.updatedAt === other.updatedAt &&
+        article.title === other.title &&
+        article.categoryId === other.categoryId &&
+        article.tags.join('\n') === other.tags.join('\n')
+      );
+    })
+  );
 }
 
 const QUERY_MAX_LENGTH = 200;
@@ -58,6 +106,7 @@ export class ResourcesPage {
   private readonly manageButton = viewChild<ElementRef<HTMLButtonElement>>('manageButton');
 
   protected readonly uncategorized = UNCATEGORIZED;
+  protected readonly maxPins = RESOURCE_LIMITS.maxPinsPerView;
   protected readonly maxLength = QUERY_MAX_LENGTH;
   protected readonly managing = signal(false);
 
@@ -87,6 +136,27 @@ export class ResourcesPage {
       this.store.articles(),
     ),
   );
+
+  /** View whose pins are shown (spec resource-pins P-D1). */
+  protected readonly view = computed(() => pinView(this.filters().category));
+  /** Name of the current view when it is a category, else ''. */
+  protected readonly categoryName = computed(
+    () => this.tree().categoryPath(this.view()).at(-1)?.name ?? '',
+  );
+  /** Articles whose pin command is under way. */
+  protected readonly pinning = signal<ReadonlySet<string>>(new Set<string>());
+  /** Both are cleared by the next pin action and by a change of view. */
+  protected readonly pinNotice = linkedSignal<string, PinNotice | null>({
+    source: this.view,
+    computation: () => null,
+  });
+  protected readonly pinFailure = linkedSignal<string, PinError | null>({
+    source: this.view,
+    computation: () => null,
+  });
+  private readonly searchedArticles = computed(() => this.store.articles(), {
+    equal: sameSearchedContent,
+  });
 
   /** Number of articles per category, those of its descendants included. */
   protected readonly counts = computed(() => {
@@ -126,8 +196,10 @@ export class ResourcesPage {
     if (this.term() !== '' && !this.searchFailed()) {
       articles = articles.filter((article) => matches?.has(article.id));
     }
-    return articles.map((article) => ({
+    const view = this.view();
+    return pinnedFirst(articles, view).map((article) => ({
       article,
+      pinned: isPinned(article, view),
       path: tree
         .categoryPath(article.categoryId ?? '')
         .map((category) => category.name)
@@ -147,7 +219,7 @@ export class ResourcesPage {
       const term = this.term();
       const ready = this.store.status() === 'ready';
       // A written or removed article changes the matches.
-      this.store.articles();
+      this.searchedArticles();
       untracked(() => void this.runSearch(ready ? term : ''));
     });
   }
@@ -196,6 +268,47 @@ export class ResourcesPage {
       this.searchFailed.set(true);
     }
     this.searching.set(false);
+  }
+
+  protected async togglePin(row: ArticleRow, button: HTMLButtonElement): Promise<void> {
+    const { id, title } = row.article;
+    if (this.pinning().has(id)) return;
+    const view = this.view();
+    const categoryName = this.categoryName();
+    const pinned = !row.pinned;
+    this.pinNotice.set(null);
+    this.pinFailure.set(null);
+    this.pinning.update((ids) => new Set(ids).add(id));
+    try {
+      await this.store.setPinned(id, view, pinned);
+      this.keepFocus(button, view);
+      this.pinNotice.set({ title, pinned, view, categoryName });
+    } catch (error) {
+      const failure = pinError(error, pinned);
+      const sameView = this.view() === view;
+      if (failure === 'gone') {
+        const focused = document.activeElement === button;
+        await this.store.reload();
+        // The row is gone with its button.
+        if (focused && this.view() === view) this.focusHeading();
+      }
+      if (sameView && this.view() === view) this.pinFailure.set(failure);
+    } finally {
+      this.pinning.update((ids) => new Set([...ids].filter((other) => other !== id)));
+    }
+  }
+
+  /** Moving the row can take the focus off its button: gives it back. */
+  private keepFocus(button: HTMLButtonElement, view: string): void {
+    // Read before the list is rendered again.
+    if (document.activeElement !== button) return;
+    afterNextRender(
+      () => {
+        const active = document.activeElement;
+        if (this.view() === view && (active === null || active === document.body)) button.focus();
+      },
+      { injector: this.injector },
+    );
   }
 
   protected toggleManager(): void {

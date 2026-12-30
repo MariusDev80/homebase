@@ -1,13 +1,15 @@
 import { DataError, type Clock, type DataErrorKind } from '../../data';
-import type {
-  ResourceArticle,
-  ResourceArticleInput,
-  ResourceArticleSummary,
-  ResourceCategory,
-  ResourceCategoryInput,
-  ResourceImage,
-  ResourceRepository,
-  ResourceSearchPage,
+import {
+  RESOURCE_LIMITS,
+  type ResourceArticle,
+  type ResourceArticleInput,
+  type ResourceArticleSummary,
+  type ResourceCategory,
+  type ResourceCategoryInput,
+  type ResourceImage,
+  type ResourcePin,
+  type ResourceRepository,
+  type ResourceSearchPage,
 } from '../../data/resources';
 import { ManualClock } from '../time/testing/manual-clock';
 
@@ -22,7 +24,7 @@ function failure(kind: DataErrorKind): DataError {
 
 /**
  * In-memory ResourceRepository with the main semantics of the Rust commands (spec resources 2.5).
- * Bounds and tag spelling are not reproduced.
+ * Bounds (the pin limit apart) and tag spelling are not reproduced.
  */
 export class FakeResourceRepository implements ResourceRepository {
   categories: ResourceCategory[] = [];
@@ -30,6 +32,8 @@ export class FakeResourceRepository implements ResourceRepository {
   readonly imageBytes = new Map<string, Uint8Array>();
   /** Number of calls per method. */
   readonly calls: Partial<Record<keyof ResourceRepository, number>> = {};
+  /** Pins by article id (spec resource-pins). */
+  private readonly pins = new Map<string, readonly ResourcePin[]>();
   private counter = 0;
   private nextFailure: unknown;
 
@@ -79,6 +83,12 @@ export class FakeResourceRepository implements ResourceRepository {
       a.categoryId === id ? { ...a, categoryId: existing.parentId } : a,
     );
     this.categories = this.categories.filter((c) => c.id !== id);
+    for (const [articleId, pins] of this.pins) {
+      this.pins.set(
+        articleId,
+        pins.filter((pin) => pin.view !== id),
+      );
+    }
     return true;
   }
 
@@ -86,7 +96,7 @@ export class FakeResourceRepository implements ResourceRepository {
     this.enter('listArticles');
     return [...this.articles]
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id))
-      .map(summary);
+      .map((article) => this.summary(article));
   }
 
   async getArticle(id: string): Promise<ResourceArticle | null> {
@@ -111,7 +121,7 @@ export class FakeResourceRepository implements ResourceRepository {
       updatedAt: now,
     };
     this.articles.push(article);
-    return summary(article);
+    return this.summary(article);
   }
 
   async updateArticle(id: string, input: ResourceArticleInput): Promise<ResourceArticleSummary> {
@@ -120,14 +130,52 @@ export class FakeResourceRepository implements ResourceRepository {
     if (!existing) throw failure('not_found');
     const next: ResourceArticle = { ...existing, ...input, updatedAt: this.clock.nowIso() };
     this.articles = this.articles.map((a) => (a.id === id ? next : a));
-    return summary(next);
+    if (next.categoryId !== existing.categoryId) {
+      const kept = (this.pins.get(id) ?? []).filter((pin) =>
+        this.contains(pin.view, next.categoryId),
+      );
+      this.pins.set(id, kept);
+    }
+    return this.summary(next);
   }
 
   async removeArticle(id: string): Promise<boolean> {
     this.enter('removeArticle');
     const before = this.articles.length;
     this.articles = this.articles.filter((a) => a.id !== id);
+    this.pins.delete(id);
     return this.articles.length < before;
+  }
+
+  async setPinned(id: string, view: string, pinned: boolean): Promise<ResourceArticleSummary> {
+    this.enter('setPinned');
+    const article = this.articles.find((a) => a.id === id);
+    if (!article) throw failure('not_found');
+    if (
+      view !== 'all' &&
+      view !== 'none' &&
+      !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(view)
+    ) {
+      throw failure('invalid_input');
+    }
+    const pins = this.pins.get(id) ?? [];
+    const present = pins.some((pin) => pin.view === view);
+    if (!pinned) {
+      this.pins.set(
+        id,
+        pins.filter((pin) => pin.view !== view),
+      );
+    } else {
+      if (!this.contains(view, article.categoryId)) throw failure('invalid_input');
+      if (!present) {
+        const used = [...this.pins.values()].filter((all) => all.some((pin) => pin.view === view));
+        if (used.length >= RESOURCE_LIMITS.maxPinsPerView) {
+          throw new DataError('forbidden', 'Command failed', { cause: { kind: 'limit_reached' } });
+        }
+        this.pins.set(id, [...pins, { view, pinnedAt: this.clock.nowIso() }]);
+      }
+    }
+    return this.summary(article);
   }
 
   /** A single page with every article. */
@@ -176,6 +224,27 @@ export class FakeResourceRepository implements ResourceRepository {
     if (taken) throw failure('conflict');
   }
 
+  /** Whether the view shows an article of this category. */
+  private contains(view: string, categoryId: string | null): boolean {
+    if (view === 'all') return true;
+    if (view === 'none') return categoryId === null;
+    const seen = new Set<string>();
+    for (let id = categoryId; id !== null && !seen.has(id);) {
+      if (id === view) return true;
+      seen.add(id);
+      id = this.categories.find((c) => c.id === id)?.parentId ?? null;
+    }
+    return false;
+  }
+
+  private summary(article: ResourceArticle): ResourceArticleSummary {
+    const { id, title, categoryId, tags, createdAt, updatedAt } = article;
+    const pins = [...(this.pins.get(id) ?? [])].sort(
+      (a, b) => b.pinnedAt.localeCompare(a.pinnedAt) || a.view.localeCompare(b.view),
+    );
+    return { id, title, categoryId, tags, createdAt, updatedAt, pins };
+  }
+
   private enter(method: keyof ResourceRepository): void {
     this.calls[method] = (this.calls[method] ?? 0) + 1;
     if (this.nextFailure !== undefined) {
@@ -184,9 +253,4 @@ export class FakeResourceRepository implements ResourceRepository {
       throw error;
     }
   }
-}
-
-function summary(article: ResourceArticle): ResourceArticleSummary {
-  const { id, title, categoryId, tags, createdAt, updatedAt } = article;
-  return { id, title, categoryId, tags, createdAt, updatedAt };
 }
