@@ -107,7 +107,7 @@ describe('ArticlePickerDialogComponent (CA-R12-1, CA-R12-3)', () => {
     await setup();
     const path = (button: HTMLButtonElement) =>
       button.querySelector('span')?.textContent?.replace(/\s+/g, ' ').trim();
-    expect(results().map(path)).toEqual(['Cuisine / Desserts', 'Sans catégorie']);
+    expect(results().map(path)).toEqual(['Cuisine › Desserts', 'Sans catégorie']);
   });
 
   it('caps the list at 50 results and asks to refine', async () => {

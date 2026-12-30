@@ -143,7 +143,7 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
 - [ ] (S) R3 : images et balayage (Rust)
 - [x] (S) R4 : données, magasin, dépendances (front)
 - [ ] (S) R5 : rendu Markdown assaini
-- [ ] (S) R6 : navigation, liste, catégories en arbre, filtres
+- [x] (S) R6 : navigation, liste, catégories en arbre, filtres
 - [ ] (S) R7 : lecture, création, éditeur avec aperçu
 - [ ] (S) R8 : images dans l'éditeur (collage, bouton, redimensionnement) et CSP
 - [ ] (S) R9 : recherche plein texte (MiniSearch) dans la barre globale

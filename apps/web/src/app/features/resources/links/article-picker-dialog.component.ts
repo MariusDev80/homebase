@@ -138,7 +138,7 @@ interface PickerResult extends ArticlePick {
                     <span class="max-w-full break-words text-xs text-fg-muted">
                       @for (name of result.path; track $index) {
                         @if (!$first) {
-                          <span aria-hidden="true"> / </span>
+                          <span aria-hidden="true"> › </span>
                         }
                         <bdi>{{ name }}</bdi>
                       } @empty {
