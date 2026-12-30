@@ -30,6 +30,7 @@ const FORBIDDEN = [
   'goal_add_progress',
   'goal_set_archived',
   'goal_delete',
+  'resource_link_set',
 ];
 // Must appear in no .js file of the dist at all (no relevance guard: absence is the goal).
 const FORBIDDEN_EVERYWHERE = ['plugin:sql'];

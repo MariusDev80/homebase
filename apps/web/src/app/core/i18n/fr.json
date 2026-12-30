@@ -59,6 +59,7 @@
       "unreadable": "Image illisible"
     },
     "links": {
+      "header": "Ouvrir un lien externe ?",
       "site": "Site",
       "address": "Adresse",
       "linkText": "Texte du lien",
@@ -73,7 +74,9 @@
       "changeMind": "Changer d'avis",
       "unreadable": "Vos choix mémorisés sont illisibles pour le moment",
       "openedNotRemembered": "Lien ouvert, mais votre choix n'a pas été gardé",
-      "notRemembered": "Votre choix n'a pas été gardé"
+      "notRemembered": "Votre choix n'a pas été gardé",
+      "openFailed": "Impossible d'ouvrir le lien",
+      "limitReached": "Vous avez atteint la limite de liens mémorisés. Vous pouvez en oublier dans Réglages, section « Liens des ressources »."
     },
     "picker": {
       "button": "Lien vers une ressource",
@@ -94,7 +97,12 @@
       "trusted": "De confiance",
       "blocked": "Bloqué",
       "forget": "Oublier",
-      "retry": "Réessayer"
+      "retry": "Réessayer",
+      "note": "L'avertissement ne concerne que les liens des articles de la page Ressources.",
+      "listLabel": "Choix mémorisés",
+      "empty": "Aucun choix mémorisé.",
+      "loadError": "Impossible de lire les liens mémorisés.",
+      "forgetError": "Impossible d'oublier ce lien."
     },
     "theme": {
       "label": "Thème"
