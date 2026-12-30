@@ -138,7 +138,7 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
 *Lots, vagues et critères : `docs/specs/resources.md` §9. Liens internes et avertissement avant un lien externe ajoutés à la demande de Marius le 2026-12-30.*
 - [x] (O) ADR-005 et spec `resources.md` : modèle, rendu, images, liens, recherche (acceptés le 2026-12-30)
 - [x] (S) R0 : V12, contrats, 15 commandes enregistrées, gardes ; revue de V12 (O) avant tout `npm run dev`
-- [ ] (S) R1 : catégories (Rust)
+- [x] (S) R1 : catégories (Rust)
 - [ ] (S) R2 : articles, tags, pages de recherche (Rust)
 - [ ] (S) R3 : images et balayage (Rust)
 - [x] (S) R4 : données, magasin, dépendances (front)
@@ -147,7 +147,7 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
 - [ ] (S) R7 : lecture, création, éditeur avec aperçu
 - [ ] (S) R8 : images dans l'éditeur (collage, bouton, redimensionnement) et CSP
 - [ ] (S) R9 : recherche plein texte (MiniSearch) dans la barre globale
-- [ ] (S) R10 : choix de liens mémorisés (Rust)
+- [x] (S) R10 : choix de liens mémorisés (Rust)
 - [ ] (S) R11 : avertissement avant un lien externe, section Réglages
 - [ ] (S) R12 : sélecteur d'article pour les liens internes
 - [ ] (O) Revue : XSS (Markdown, images, liens), poids de la sauvegarde
