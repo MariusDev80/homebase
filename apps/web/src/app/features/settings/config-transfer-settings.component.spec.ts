@@ -32,7 +32,13 @@ async function setup(available = true) {
     isAvailable: vi.fn().mockReturnValue(available),
     exportToFile: vi.fn().mockResolvedValue(true),
     pickAndAnalyze: vi.fn().mockResolvedValue(ok()),
-    apply: vi.fn().mockResolvedValue({ dashboards: 2, widgets: 5, settings: 1 }),
+    apply: vi.fn().mockResolvedValue({
+      dashboards: 2,
+      widgets: 5,
+      settings: 1,
+      trashGroupId: null,
+      trashed: 0,
+    }),
   };
   const reload = vi.fn();
   TestBed.configureTestingModule({
@@ -167,7 +173,7 @@ describe('ConfigTransferSettingsComponent', () => {
     });
     transfer.apply.mockImplementation(async () => {
       order.push('apply');
-      return { dashboards: 1, widgets: 1, settings: 0 };
+      return { dashboards: 1, widgets: 1, settings: 0, trashGroupId: null, trashed: 0 };
     });
     reload.mockImplementation(() => order.push('reload'));
     q('config-import')?.click();

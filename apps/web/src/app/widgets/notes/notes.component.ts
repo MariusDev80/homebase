@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, inject, signal } from '@angular/core';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { DataError } from '../../data';
+import type { Note } from '../../data';
 import { NOTE_REPOSITORY } from '../../data/content.tokens';
 import { PendingWrites, injectWidgetContext } from '../../core/widgets';
 import type { NotesConfig } from './notes.config';
@@ -50,18 +51,17 @@ export class NotesComponent {
   protected async load(): Promise<void> {
     this.status.set('loading');
     try {
-      const id = this.ctx.config().noteId;
-      if (id === null) {
-        await this.createAndAttach();
-        return;
-      }
-      const note = await this.notes.get(id);
+      // The note is looked up by its owner, not by the configured id: an import may bring back an
+      // id that now belongs to a widget in the trash (spec trash 5.2).
+      const note = await this.notes.getForInstance(this.ctx.instanceId);
       if (this.destroyed) return;
-      if (note === null) {
+      if (note !== null) {
+        await this.adopt(note);
+      } else if (this.ctx.config().noteId === null) {
+        await this.createAndAttach();
+      } else {
         this.status.set('missing');
-        return;
       }
-      this.show(note.id, note.title, note.body);
     } catch {
       if (!this.destroyed) this.status.set('error');
     }
@@ -96,14 +96,34 @@ export class NotesComponent {
     return this.save();
   }
 
+  /**
+   * Creates the note of this instance and stores its id. A note is never removed here: if the
+   * configuration write fails, the next load adopts it.
+   */
   private async createAndAttach(): Promise<void> {
-    const note = await this.notes.create({ widgetInstanceId: this.ctx.instanceId });
+    let note: Note;
     try {
-      await this.ctx.updateConfig({ ...this.ctx.config(), noteId: note.id });
+      note = await this.notes.create({ widgetInstanceId: this.ctx.instanceId });
     } catch (error) {
-      // Do not leave an orphan note behind when the reference could not be stored.
-      await this.notes.remove(note.id).catch(() => false);
-      throw error;
+      if (!(error instanceof DataError && error.kind === 'conflict')) throw error;
+      const existing = await this.notes.getForInstance(this.ctx.instanceId);
+      if (existing === null) throw error;
+      await this.adopt(existing);
+      return;
+    }
+    await this.ctx.updateConfig({ ...this.ctx.config(), noteId: note.id });
+    if (!this.destroyed) this.show(note.id, note.title, note.body);
+  }
+
+  /** Shows the note this instance already owns, repairing the configured id if it differs. */
+  private async adopt(note: Note): Promise<void> {
+    if (this.ctx.config().noteId !== note.id) {
+      // Non-fatal: the note stays usable and the next load retries.
+      try {
+        await this.ctx.updateConfig({ ...this.ctx.config(), noteId: note.id });
+      } catch {
+        // Ignored on purpose.
+      }
     }
     if (!this.destroyed) this.show(note.id, note.title, note.body);
   }

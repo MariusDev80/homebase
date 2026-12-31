@@ -125,7 +125,7 @@ fn main_window_permissions_are_exactly_the_expected_ones() {
             "allow-trash-dashboard",
             "allow-trash-list",
             "allow-trash-restore",
-            "allow-note-get",
+            "allow-note-for-widget",
             "allow-note-create",
             "allow-note-update",
             "allow-note-delete",

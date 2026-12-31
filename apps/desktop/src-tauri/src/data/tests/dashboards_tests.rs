@@ -791,8 +791,8 @@ fn dashboard_dto_is_camel_case_and_inputs_refuse_unknown_fields() {
     assert!(serde_json::from_value::<DashboardWithWidgetsDto>(extra).is_err());
 }
 
-/// P4 (CA-TC2-6): no production source outside `backup/dashboard_delete.rs` and
-/// `backup/config_transfer.rs` deletes from `dashboards` (any case, any spacing).
+/// P4 (CA-TC2-6): no production source outside `backup/dashboard_delete.rs` deletes from
+/// `dashboards` (any case, any spacing).
 #[test]
 fn only_the_backup_modules_delete_dashboards() {
     fn walk(dir: &std::path::Path, found: &mut Vec<String>) {
@@ -808,8 +808,7 @@ fn only_the_backup_modules_delete_dashboards() {
                 }
                 continue;
             }
-            let allowed = path.ends_with("backup/dashboard_delete.rs")
-                || path.ends_with("backup/config_transfer.rs");
+            let allowed = path.ends_with("backup/dashboard_delete.rs");
             if !name.ends_with(".rs") || name.ends_with("_tests.rs") || allowed {
                 continue;
             }
@@ -835,9 +834,10 @@ fn only_the_backup_modules_delete_dashboards() {
 
 /// Sister of P4: outside `data/{notes,shortcuts,todos}.rs` no production source reads or writes
 /// `notes`, `shortcuts`, `todo_lists` or `todos` (`from` / `into` / `update` followed by the whole
-/// word, any case, any spacing). `backup/` holds no such SQL in production code (only in
-/// `*_tests.rs`, skipped like the `tests` folders), so it needs no exclusion. `data/trash.rs`
-/// (spec trash 3.2) may only read them: it describes what is in the trash.
+/// word, any case, any spacing). The only such SQL of `backup/` is the two statements of the import
+/// that move notes and lists to the new id of their widget (spec trash 5.2): those exact literals
+/// are removed from `config_transfer.rs` before the rule applies, the file is not excluded.
+/// `data/trash.rs` (spec trash 3.2) may only read them: it describes what is in the trash.
 #[test]
 fn only_the_typed_modules_touch_notes_shortcuts_and_todos() {
     fn walk(dir: &std::path::Path, found: &mut Vec<String>) {
@@ -859,9 +859,18 @@ fn only_the_typed_modules_touch_notes_shortcuts_and_todos() {
             if !name.ends_with(".rs") || name.ends_with("_tests.rs") || allowed {
                 continue;
             }
-            let text = std::fs::read_to_string(&path)
+            let mut text = std::fs::read_to_string(&path)
                 .expect("source")
                 .to_lowercase();
+            if path.ends_with("backup/config_transfer.rs") {
+                for table in ["notes", "todo_lists"] {
+                    let literal = format!(
+                        "\"update {table} set widget_instance_id = ?2 where widget_instance_id = ?1\""
+                    );
+                    assert_eq!(text.matches(&literal).count(), 1, "{literal}");
+                    text = text.replace(&literal, "");
+                }
+            }
             let words: Vec<&str> = text.split_whitespace().collect();
             fn word(w: &str) -> &str {
                 w.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '_')

@@ -407,13 +407,9 @@ fn no_production_statement_bypasses_the_live_views() {
     }
 }
 
-/// The only sources allowed to delete a group, which erases its content by cascade
-/// (`backup/import_trash.rs` comes with the import into the trash).
-const GROUP_DELETERS: [&str; 3] = [
-    "data/trash.rs",
-    "backup/config_transfer.rs",
-    "backup/import_trash.rs",
-];
+/// The only sources allowed to delete a group, which erases its content by cascade: the trash
+/// itself, and the import, which removes the group it created when it put nothing in it.
+const GROUP_DELETERS: [&str; 2] = ["data/trash.rs", "backup/config_transfer.rs"];
 
 /// Number of statements of `source` that delete from `trash_groups`.
 fn group_deletions(source: &str) -> usize {

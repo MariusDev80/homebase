@@ -350,6 +350,7 @@ const ERROR_KINDS = [
   'restart_pending',
   'not_found',
   'last_dashboard',
+  'trash_full',
   'invalid_id',
   'no_database',
   'too_large',

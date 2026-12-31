@@ -241,7 +241,7 @@ fn shaped(id: &str, field: &str) -> Result<(), DataError> {
     }
 }
 
-fn after_retention(from: Timestamp) -> Result<String, DataError> {
+pub(crate) fn after_retention(from: Timestamp) -> Result<String, DataError> {
     from.checked_add(TRASH_RETENTION)
         .map(format_instant)
         .map_err(|_| DataError::Database)

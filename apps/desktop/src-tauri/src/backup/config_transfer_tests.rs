@@ -3,7 +3,7 @@ use super::error::{BackupError, ImportProblem};
 use super::paths::DataRoot;
 use super::sqlite::supported_schema_version;
 use super::test_support::{make_database, run};
-use crate::time::clock::FixedClock;
+use crate::time::clock::{Clock, FixedClock};
 use crate::time::formats::parse_instant;
 use serde_json::json;
 use sqlx::sqlite::SqliteConnectOptions;
@@ -88,6 +88,10 @@ fn seeded() -> (TempDir, DataRoot) {
 
 fn apply(root: &DataRoot, p: &ConfigImportPlan) -> Result<ImportOutcome, BackupError> {
     run(apply_config_import(root, &clock(), p))
+}
+
+fn written(out: &ImportOutcome) -> (u32, u32, u32) {
+    (out.dashboards, out.widgets, out.settings)
 }
 
 fn problem_of(r: Result<impl std::fmt::Debug, BackupError>) -> ImportProblem {
@@ -364,14 +368,9 @@ fn identical_reimport_keeps_notes_and_created_at() {
         "settings": [{"key": "theme", "value": "\"dark\""}]
     }));
     let out = apply(&root, &p).expect("apply");
-    assert_eq!(
-        out,
-        ImportOutcome {
-            dashboards: 2,
-            widgets: 2,
-            settings: 1
-        }
-    );
+    assert_eq!(written(&out), (2, 2, 1));
+    // Nothing is replaced: no group.
+    assert_eq!((out.trash_group_id, out.trashed), (None, 0));
     let mut c = db_conn(&root);
     assert_eq!(count(&mut c, "notes"), 1);
     assert_eq!(count(&mut c, "todo_lists"), 1);
@@ -397,7 +396,7 @@ fn identical_reimport_keeps_notes_and_created_at() {
 }
 
 #[test]
-fn absent_widget_is_deleted_with_its_note() {
+fn absent_widget_goes_to_the_trash_with_its_note() {
     let (_dir, root) = seeded();
     let p = plan(json!({
         "dashboards": [
@@ -406,39 +405,31 @@ fn absent_widget_is_deleted_with_its_note() {
         "settings": []
     }));
     let out = apply(&root, &p).expect("apply");
-    assert_eq!(
-        out,
-        ImportOutcome {
-            dashboards: 2,
-            widgets: 1,
-            settings: 0
-        }
-    );
+    assert_eq!(written(&out), (2, 1, 0));
     let mut c = db_conn(&root);
-    assert_eq!(count(&mut c, "widget_instances"), 1);
-    assert_eq!(count(&mut c, "notes"), 0);
-    assert_eq!(count(&mut c, "todo_lists"), 1);
+    assert_eq!(out.trashed, 1);
+    assert_eq!(count(&mut c, "live_widgets"), 1);
+    assert_eq!(count(&mut c, "live_notes"), 0);
+    assert_eq!(count(&mut c, "notes"), 1);
+    assert_eq!(count(&mut c, "live_todo_lists"), 1);
     run(c.close()).expect("close");
 }
 
 #[test]
-fn absent_dashboard_is_deleted_with_its_widgets_and_data() {
+fn absent_dashboard_goes_to_the_trash_with_its_widgets_and_data() {
     let (_dir, root) = seeded();
     let out = apply(&root, &base_plan()).expect("apply");
-    assert_eq!(
-        out,
-        ImportOutcome {
-            dashboards: 1,
-            widgets: 1,
-            settings: 0
-        }
-    );
+    assert_eq!(written(&out), (1, 1, 0));
     let mut c = db_conn(&root);
-    assert_eq!(count(&mut c, "dashboards"), 1);
-    assert_eq!(count(&mut c, "widget_instances"), 1);
-    assert_eq!(count(&mut c, "notes"), 1);
-    assert_eq!(count(&mut c, "todo_lists"), 0);
-    assert_eq!(count(&mut c, "todos"), 0);
+    // The widgets of the trashed dashboard are not marked and not counted.
+    assert_eq!(out.trashed, 1);
+    assert_eq!(count(&mut c, "live_dashboards"), 1);
+    assert_eq!(count(&mut c, "live_widgets"), 1);
+    assert_eq!(count(&mut c, "live_notes"), 1);
+    assert_eq!(count(&mut c, "live_todo_lists"), 0);
+    assert_eq!(count(&mut c, "live_todos"), 0);
+    assert_eq!(count(&mut c, "todo_lists"), 1);
+    assert_eq!(count(&mut c, "todos"), 1);
     run(c.close()).expect("close");
 }
 
@@ -453,8 +444,8 @@ fn instance_moved_out_of_a_deleted_dashboard_keeps_its_data() {
     }));
     apply(&root, &p).expect("apply");
     let mut c = db_conn(&root);
-    assert_eq!(count(&mut c, "dashboards"), 1);
-    assert_eq!(count(&mut c, "widget_instances"), 2);
+    assert_eq!(count(&mut c, "live_dashboards"), 1);
+    assert_eq!(count(&mut c, "live_widgets"), 2);
     assert_eq!(count(&mut c, "notes"), 1);
     assert_eq!(count(&mut c, "todo_lists"), 1);
     assert_eq!(count(&mut c, "todos"), 1);
@@ -469,7 +460,7 @@ fn instance_moved_out_of_a_deleted_dashboard_keeps_its_data() {
 }
 
 #[test]
-fn type_change_recreates_the_instance_and_drops_its_note() {
+fn type_change_recreates_the_instance_and_trashes_the_old_one() {
     let (_dir, root) = seeded();
     let p = plan(json!({
         "dashboards": [
@@ -479,7 +470,8 @@ fn type_change_recreates_the_instance_and_drops_its_note() {
     }));
     apply(&root, &p).expect("apply");
     let mut c = db_conn(&root);
-    assert_eq!(count(&mut c, "notes"), 0);
+    assert_eq!(count(&mut c, "live_notes"), 0);
+    assert_eq!(count(&mut c, "notes"), 1);
     assert_eq!(count(&mut c, "todo_lists"), 1);
     let row = run(sqlx::query(
         "SELECT widget_type, created_at FROM widget_instances WHERE id = ?1",
@@ -502,16 +494,9 @@ fn new_dashboard_and_widget_are_created() {
         "settings": []
     }));
     let out = apply(&root, &p).expect("apply");
-    assert_eq!(
-        out,
-        ImportOutcome {
-            dashboards: 2,
-            widgets: 2,
-            settings: 0
-        }
-    );
+    assert_eq!(written(&out), (2, 2, 0));
     let mut c = db_conn(&root);
-    assert_eq!(count(&mut c, "dashboards"), 2);
+    assert_eq!(count(&mut c, "live_dashboards"), 2);
     run(c.close()).expect("close");
 }
 
@@ -581,6 +566,7 @@ fn dump(root: &DataRoot) -> Vec<String> {
     let mut out = Vec::new();
     for (table, order) in [
         ("settings", "key"),
+        ("trash_groups", "id"),
         ("dashboards", "id"),
         ("widget_instances", "id"),
         ("notes", "id"),
@@ -623,7 +609,7 @@ fn failure_in_the_middle_changes_nothing() {
     let err = run(write_plan(
         &root.db(),
         &p,
-        "2026-10-22T09:30:00.500Z",
+        clock().now(),
         Duration::from_secs(1),
     ))
     .expect_err("must fail");
@@ -953,13 +939,24 @@ fn write_config_to_goes_through_a_temporary_file() {
 
 #[test]
 fn import_outcome_serializes_in_camel_case() {
-    let json = serde_json::to_string(&ImportOutcome {
-        dashboards: 1,
-        widgets: 2,
-        settings: 3,
-    })
-    .expect("json");
-    assert_eq!(json, r#"{"dashboards":1,"widgets":2,"settings":3}"#);
+    let json = |trash_group_id: Option<&str>| {
+        serde_json::to_string(&ImportOutcome {
+            dashboards: 1,
+            widgets: 2,
+            settings: 3,
+            trash_group_id: trash_group_id.map(str::to_owned),
+            trashed: 4,
+        })
+        .expect("json")
+    };
+    assert_eq!(
+        json(None),
+        r#"{"dashboards":1,"widgets":2,"settings":3,"trashGroupId":null,"trashed":4}"#
+    );
+    assert_eq!(
+        json(Some("g")),
+        r#"{"dashboards":1,"widgets":2,"settings":3,"trashGroupId":"g","trashed":4}"#
+    );
 }
 
 #[test]
@@ -1019,7 +1016,7 @@ fn renamed_dashboard_keeps_its_widget_and_note() {
         .fetch_one(&mut c))
     .expect("row");
     assert_eq!(row.get::<String, _>(0), "Accueil");
-    assert_eq!(count(&mut c, "widget_instances"), 1);
+    assert_eq!(count(&mut c, "live_widgets"), 1);
     assert_eq!(count(&mut c, "notes"), 1);
     run(c.close()).expect("close");
 }

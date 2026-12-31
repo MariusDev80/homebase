@@ -135,11 +135,12 @@ export interface WidgetInstanceRepository {
  * UUID is required), on a title or body over the limits, and on a bad search query or limit.
  */
 export interface NoteRepository {
-  /** null when absent, including for a malformed id. */
-  get(id: string): Promise<Note | null>;
+  /** The note owned by a widget instance (at most one); null when it has none, including for an
+   * unknown or malformed id. */
+  getForInstance(widgetInstanceId: string): Promise<Note | null>;
   /** title <= 200 and body <= 100000 characters (invalid_input otherwise); both default to ''.
    * widgetInstanceId: the owning widget instance (cascade delete); a missing instance
-   * is DataError('constraint'). */
+   * is DataError('constraint'), a second note for the same instance DataError('conflict'). */
   create(input?: NewNote): Promise<Note>;
   /** Replaces title and body (same limits as create). not_found when absent. */
   update(id: string, title: string, body: string): Promise<Note>;

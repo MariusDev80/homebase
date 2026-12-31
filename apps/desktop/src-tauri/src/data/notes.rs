@@ -13,6 +13,9 @@ use tauri::State;
 const SELECT_ONE_SQL: &str =
     "SELECT id, widget_instance_id, title, body, created_at, updated_at FROM live_notes
        WHERE id = ?1";
+const SELECT_FOR_WIDGET_SQL: &str =
+    "SELECT id, widget_instance_id, title, body, created_at, updated_at FROM live_notes
+       WHERE widget_instance_id = ?1";
 const INSERT_SQL: &str =
     "INSERT INTO notes (id, widget_instance_id, title, body, created_at, updated_at)
        VALUES (?1, ?2, ?3, ?4, ?5, ?5)";
@@ -77,7 +80,23 @@ async fn fetch(conn: &mut SqliteConnection, id: &str) -> Result<Option<NoteDto>,
     Ok(row.map(to_dto))
 }
 
-/// An id that is not well formed designates no row: `None`.
+/// The note of a widget instance (it owns at most one). An id that is not well formed or unknown,
+/// and a widget in the trash, have none.
+pub(crate) async fn get_note_for_widget(
+    ctx: &DataCtx,
+    widget_instance_id: &str,
+) -> Result<Option<NoteDto>, DataError> {
+    with_conn!(ctx, conn => {
+        let row = sqlx::query_as::<_, Row>(SELECT_FOR_WIDGET_SQL)
+            .bind(widget_instance_id)
+            .fetch_optional(&mut conn)
+            .await?;
+        Ok(row.map(to_dto))
+    })
+}
+
+/// Reads a note by its id (tests only: no command does).
+#[cfg(test)]
 pub(crate) async fn get_note(ctx: &DataCtx, id: &str) -> Result<Option<NoteDto>, DataError> {
     with_conn!(ctx, conn => fetch(&mut conn, id).await)
 }
@@ -169,11 +188,11 @@ pub(crate) async fn search_notes(
 }
 
 #[tauri::command]
-pub async fn note_get(
+pub async fn note_for_widget(
     backup: State<'_, BackupState>,
-    id: String,
+    widget_instance_id: String,
 ) -> Result<Option<NoteDto>, DataError> {
-    get_note(&DataCtx::from_backup(&backup), &id).await
+    get_note_for_widget(&DataCtx::from_backup(&backup), &widget_instance_id).await
 }
 
 #[tauri::command]

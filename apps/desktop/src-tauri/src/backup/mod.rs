@@ -18,6 +18,8 @@ pub mod dialogs;
 pub mod error;
 pub mod external;
 pub mod fsutil;
+#[cfg(test)]
+mod import_trash_tests;
 pub mod list;
 pub mod lock;
 pub mod manifest;

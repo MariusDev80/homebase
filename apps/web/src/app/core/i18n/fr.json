@@ -1744,6 +1744,7 @@
       "restart_pending": "Homebase redémarre pour terminer une restauration.",
       "not_found": "Cette sauvegarde n'existe plus.",
       "last_dashboard": "Le dernier tableau de bord ne peut pas être supprimé.",
+      "trash_full": "La corbeille est pleine : videz-la avant d'importer.",
       "invalid_id": "Sauvegarde inconnue.",
       "no_database": "Aucune base à sauvegarder.",
       "too_large": "Fichier trop volumineux.",

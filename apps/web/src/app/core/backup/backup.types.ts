@@ -130,6 +130,7 @@ export type BackupErrorDto =
   | { readonly kind: 'restart_pending' }
   | { readonly kind: 'not_found' }
   | { readonly kind: 'last_dashboard' }
+  | { readonly kind: 'trash_full' }
   | { readonly kind: 'invalid_id' }
   | { readonly kind: 'no_database' }
   | { readonly kind: 'too_large' }
@@ -180,11 +181,15 @@ export interface ConfigImportPlanSetting {
   readonly value: string;
 }
 
-/** Rows written by `config_import_apply`. */
+/** Rows written by `config_import_apply`, then what it sent to the trash. */
 export interface ImportOutcome {
   readonly dashboards: number;
   readonly widgets: number;
   readonly settings: number;
+  /** `null` when the import replaced nothing. */
+  readonly trashGroupId: string | null;
+  /** Dashboards and widgets in that group (not the widgets inside a trashed dashboard). */
+  readonly trashed: number;
 }
 
 export interface ImportPreview {

@@ -44,7 +44,15 @@ describe('ConfigTransferService', () => {
       isAvailable: vi.fn(() => true),
       saveConfigFile: vi.fn(() => Promise.resolve(true)),
       pickConfigFile: vi.fn(() => Promise.resolve(null)),
-      applyConfigImport: vi.fn(() => Promise.resolve({ dashboards: 1, widgets: 1, settings: 0 })),
+      applyConfigImport: vi.fn(() =>
+        Promise.resolve({
+          dashboards: 1,
+          widgets: 1,
+          settings: 0,
+          trashGroupId: null,
+          trashed: 0,
+        }),
+      ),
     };
     dashboards = new FakeDashboardRepository();
     widgets = new FakeWidgetInstanceRepository();
@@ -350,6 +358,8 @@ describe('ConfigTransferService', () => {
         dashboards: 1,
         widgets: 1,
         settings: 0,
+        trashGroupId: null,
+        trashed: 0,
       });
       expect(backup.applyConfigImport).toHaveBeenCalledWith(analysis.plan);
     });

@@ -100,7 +100,7 @@ fn main() {
                 "trash_dashboard",
                 "trash_list",
                 "trash_restore",
-                "note_get",
+                "note_for_widget",
                 "note_create",
                 "note_update",
                 "note_delete",

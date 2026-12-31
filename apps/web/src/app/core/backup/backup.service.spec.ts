@@ -199,8 +199,20 @@ describe('BackupService', () => {
       run: (s) => s.applyConfigImport(plan),
       command: 'config_import_apply',
       args: { plan },
-      answer: { dashboards: 1, widgets: 1, settings: 1 },
-      result: { dashboards: 1, widgets: 1, settings: 1 },
+      answer: {
+        dashboards: 1,
+        widgets: 1,
+        settings: 1,
+        trashGroupId: '3f0c2a5e-8f0b-4c55-9a43-0d2a1d6c9b11',
+        trashed: 2,
+      },
+      result: {
+        dashboards: 1,
+        widgets: 1,
+        settings: 1,
+        trashGroupId: '3f0c2a5e-8f0b-4c55-9a43-0d2a1d6c9b11',
+        trashed: 2,
+      },
     },
   ];
 

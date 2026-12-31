@@ -121,7 +121,7 @@ Un élément en corbeille disparaît de chaque ligne ci-dessous. « Filtré par 
 | Ctrl+K : trouver un widget Recherche | `widget_find_first_of_type` | `live_widgets`, `live_dashboards` |
 | Calendrier : tâches datées, en retard, répétées | `todo_due`, `todo_overdue`, `todo_repeating_due` | `live_todos` |
 | Widget Tâches et sa fiche | `todo_list_for_widget`, `todo_list_items`, `todo_list_create`, écritures `todo_*` | `live_todo_lists`, `live_todos` |
-| Widget Notes | `note_get`, `note_create`, `note_update`, `note_delete` | `live_notes` |
+| Widget Notes | `note_for_widget`, `note_create`, `note_update`, `note_delete` | `live_notes` |
 | Export de configuration | `dashboard_list`, `widget_list` | `live_dashboards`, `live_widgets` |
 | Aperçu d'un import (nombre d'éléments remplacés) | `dashboard_list`, `widget_list` | `live_dashboards`, `live_widgets` |
 
@@ -209,7 +209,7 @@ Dans la transaction existante (`BEGIN IMMEDIATE`), les `DELETE` deviennent une m
 - Le focus va au bouton d'ajout de widget, ou au tableau voisin.
 
 ### 6.2 Bandeau d'annulation
-- Un seul composant, dans le cadre général de l'application : il survit au changement de page.
+- Un seul composant, dans le cadre général de l'application : il survit au changement de page. Il flotte en bas de la colonne de contenu ; le haut est réservé à la barre du son du lot 2.
 - « Notes supprimée » et « Annuler », pendant 10 secondes. Le compte s'arrête tant que le bandeau a le focus **ou** la souris.
 - Il ne prend jamais le focus. Il est annoncé par `role="status"`, avec la mention de Ctrl+Z.
 - Ctrl+Z est ignoré dans un champ de texte (l'annulation du texte garde la priorité), dans une fenêtre modale et quand l'application est figée.

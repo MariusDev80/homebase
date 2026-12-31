@@ -211,6 +211,7 @@ fn readout(f: &Fixture) -> Vec<String> {
     for w in [W_NOTE, W_TODO, W_TRASHED, G_NOTE, G_TODO, G_BARE] {
         out.push(format!("{:?}", run(get_widget(ctx, &uid(w)))));
         out.push(format!("{:?}", run(get_list_for_widget(ctx, &uid(w)))));
+        out.push(format!("{:?}", run(get_note_for_widget(ctx, &uid(w)))));
     }
     for kind in ["notes", "todo", "search", "pomodoro"] {
         out.push(format!("{:?}", run(find_first_widget_of_type(ctx, kind))));
@@ -254,6 +255,7 @@ fn nothing_in_the_trash_is_read() {
     for w in TRASHED_WIDGETS {
         assert_eq!(run(get_widget(ctx, &uid(w))), Ok(None), "{w}");
         assert_eq!(run(get_list_for_widget(ctx, &uid(w))), Ok(None), "{w}");
+        assert_eq!(run(get_note_for_widget(ctx, &uid(w))), Ok(None), "{w}");
     }
     let first = |kind: &str| {
         run(find_first_widget_of_type(ctx, kind))
@@ -669,7 +671,7 @@ const COVERED_COMMANDS: &[&str] = &[
     "dashboard_update_theme",
     "note_create",
     "note_delete",
-    "note_get",
+    "note_for_widget",
     "note_search",
     "note_update",
     "todo_clear_completed",
