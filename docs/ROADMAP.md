@@ -191,11 +191,11 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
   - [ ] (S, revue O) C4 : menu « ⋯ », bandeau « Annuler », Ctrl+Z
   - [ ] (S, revue O) C5 : Réglages › Corbeille, restauration, choix du tableau
   - [ ] (Marius) Vérifications manuelles M-C-1 à M-C-5
-- [ ] **Lot 2 : rappels fiables** (O pour la spec, S) : bandeau si Windows bloque les notifications, « Sonner aussi », « Manqués » séparé de « Sonnés », avertissement à la fermeture
-- [ ] **Lot 3 : cartes** (S, revue O) : amender d'abord `DESIGN.md` (déplacement permanent, « + » vert, taille des décomptes), puis apparences, en-tête réduit, nom personnalisé, compteur, widget Heure
+- [ ] **Lot 2 : rappels fiables** (O pour la spec, S ; `docs/specs/reliable-reminders.md`) : sonnerie jouée par l'application pour tous les rappels et le Pomodoro, sourdine générale avec icône sur toutes les pages, arrêt depuis n'importe quelle page, « Manqués » séparé de « Sonnés », avertissement à la fermeture
+- [ ] **Lot 3 : cartes** (S, revue O ; `docs/specs/widget-cards.md`, validée le 2026-12-31) : amender d'abord `DESIGN.md` (déplacement permanent, « + » vert, taille des décomptes), puis apparences, en-tête réduit, nom personnalisé, compteur, widget Heure
 - [ ] **Lot 4 : barre de tableau et mode « Modifier la disposition »** (S, revue O) ; dépend du lot 3
 - [ ] **Lot 5 : widget Tâches** (S) : actions au survol, ordre au clavier, « Annuler » pour une tâche et pour les terminées (sur le mécanisme du lot 1)
-- [ ] **Lot 6 : couleurs et teintes** (S) : fond et en-tête restent deux choix ; étendre `check-contrast.mjs` au texte des 12 teintes d'en-tête (4,5:1, deux modes, cas mixtes) ; éclaircir le rouge en sombre sur les en-têtes Lagon (4,36:1) et Ciel (4,47:1) ; fond de page sombre `#010409`
+- [ ] **Lot 6 : couleurs et teintes** (S ; `docs/specs/tint-contrast.md`, validée le 2026-12-31 ; avancé, sur sa propre branche, avant les lots 2 et 3) : fond et en-tête restent deux choix ; étendre `check-contrast.mjs` au texte des 12 teintes d'en-tête (4,5:1, deux modes, cas mixtes) ; éclaircir le rouge en sombre sur les en-têtes Lagon (4,36:1) et Ciel (4,47:1) ; fond de page sombre `#010409`
 - [ ] **Lot 7 : page d'accueil** (O pour la spec, S) ; dépend des lots 2 et 4
 - [ ] **Lot 8 : recherche Ctrl+K partout** (S)
 - [ ] **Lot 9 : Minuteurs et Pomodoro** (S)

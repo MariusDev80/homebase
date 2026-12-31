@@ -6,7 +6,7 @@
 
 **Aucune donnée à reprendre.** Marius commencera à utiliser Homebase après la phase 6. D’ici là, la base, les sauvegardes et les configurations exportées peuvent être remises à zéro à chaque version. La refonte ne prévoit donc ni reprise d’anciennes données ni compatibilité avec d’anciens fichiers. Les protections elles-mêmes (corbeille, sauvegardes, import) restent complètes : elles serviront dès le premier jour.
 
-La refonte garde le socle de Homebase (données locales, grille de 12 × 8, style sobre) et change quatre choses : rien ne se perd, aucun rappel ne rate en silence, l’application s’ouvre sur un accueil calme, et chaque widget montre seulement l’habillage dont il a besoin.
+La refonte garde le socle de Homebase (données locales, grille de 12 × 8, style sobre) et change quatre choses : rien ne se perd, aucun rappel ne se perd, l’application s’ouvre sur un accueil calme, et chaque widget montre seulement l’habillage dont il a besoin.
 
 ## Décisions prises
 
@@ -19,6 +19,7 @@ Les critiques de ChatGPT et de Claude sont fusionnées. Leurs points communs son
 | Import de configuration | L’aperçu sert de confirmation. Une sauvegarde de sécurité est faite juste avant, et les widgets et tableaux remplacés partent à la corbeille |
 | Sauvegardes de sécurité | Elles ne suppriment et ne retardent jamais une sauvegarde quotidienne |
 | Rappels et corbeille | Les rappels sonnent toujours, même si le widget Rappels est supprimé |
+| Sonneries | Homebase joue lui-même le son des rappels et du Pomodoro. Une sourdine générale les coupe |
 | Habillage des widgets | Trois apparences au choix : complet, sans titre, sans cadre |
 | Déplacement | Uniquement dans le mode « Modifier la disposition » |
 | Tâches | Actions secondaires en icônes au survol, clic sur le texte pour ouvrir la fiche |
@@ -37,11 +38,11 @@ L’accueil, les apparences et le mode de modification sont dessinés dans la [m
 Les lots se font dans cet ordre : d’abord ce qui protège les données, ensuite ce qui change l’usage quotidien, enfin le confort. Chaque lot se termine par les vérifications communes.
 
 1. **Corbeille et annulation.** Une suppression confirmée est aujourd’hui définitive. C’est le lot le plus délicat.
-2. **Rappels fiables.** Les rappels manqués sont déjà retrouvés au retour. Il reste surtout le bandeau d’alerte.
+2. **Rappels fiables.** Les rappels manqués sont déjà retrouvés au retour. Il reste à faire sonner les rappels par l’application, avec une sourdine.
 3. **Cartes.** Apparences, en-tête réduit et nom personnalisé. DESIGN.md est à modifier avant.
 4. **Barre de tableau et mode « Modifier la disposition ».** Dépend du lot 3, qui libère la hauteur nécessaire.
 5. **Widget Tâches.**
-6. **Couleurs et teintes.** Les cartes sont déjà corrigées. Il reste les en-têtes et le fond sombre.
+6. **Couleurs et teintes.** Les cartes sont déjà corrigées. Il reste les en-têtes et le fond sombre. Avancé au 2026-12-31, sur sa propre branche : il passe avant les lots 2 et 3.
 7. **Page d’accueil.** Réutilise les rappels manqués du lot 2 et le plan des tableaux du lot 4.
 8. **Recherche Ctrl+K partout.**
 9. **Minuteurs et Pomodoro.**
@@ -87,22 +88,28 @@ Aujourd’hui, une confirmation précède la suppression, mais les données sont
 
 ## Lot 2 : rappels fiables
 
-Un rappel qui ne peut pas s’afficher doit se voir, et un rappel tombé pendant une absence doit être retrouvé au retour.
+Homebase fait sonner lui-même ses rappels, sans dépendre des notifications de Windows, et un rappel tombé pendant une absence doit être retrouvé au retour.
 
-**Comportement**
+**Comportement** *(décisions de Marius du 2026-12-31, qui remplacent le bandeau de blocage et l’option « Sonner aussi »)*
 
-- Au démarrage et à chaque rappel créé, lire l’état des notifications de l’application côté Rust (`ToastNotifier.Setting`).
-- Si Windows les bloque, afficher un bandeau ocre dans Rappels et Pomodoro, avec un bouton vers les réglages Windows. Sur une petite carte, le bandeau devient une icône ocre avec un texte lisible par un lecteur d’écran.
-- Ajouter l’option « Sonner aussi » à chaque rappel : le son des minuteurs prend le relais, sans dépendre de Windows.
-- Au retour, les rappels échus pendant l’absence sont déjà retrouvés, mais mélangés aux autres dans « Sonnés ». Les ranger à part dans « Manqués », avec leur heure prévue. « Manqués » passe en premier.
-- La notification au retour, pour les rappels de moins de 7 jours, ne change pas. Les rappels d’habitudes restent en dehors de ces groupes, comme aujourd’hui.
-- « Quitter » prévient seulement si un rappel tombe dans les 24 heures, et propose « Réduire » à la place.
+- Rappels et Pomodoro utilisent le même système de son que les minuteurs. Tous les rappels sonnent, sans option.
+- La notification Windows reste un simple affichage, sans son. Homebase ne cherche pas à savoir si Windows la bloque.
+- La sonnerie d’un rappel s’arrête seule après une minute.
+- Une sonnerie peut être arrêtée depuis n’importe quelle page, même sans le widget concerné sur le tableau.
+- Un mode sourdine, dans les Réglages, coupe toutes les sonneries : rappels, Pomodoro, minuteurs et alarmes. Les notifications d’habitudes deviennent aussi silencieuses.
+- Quand la sourdine est active, une icône le montre sur toutes les pages.
+- « Sonnés » contient les rappels dont le son a été joué. « Manqués » contient ceux qui sont tombés application fermée ou en sourdine, avec leur heure prévue. « Manqués » passe en premier.
+- Au retour, un rappel manqué de plus de 5 minutes ne sonne pas.
+- La notification au retour, pour les rappels de moins de 7 jours, reste affichée. Les rappels d’habitudes restent en dehors de ces groupes et ne sonnent pas.
+- « Quitter » prévient seulement si un rappel tombe dans les 24 heures, et propose « Réduire » à la place. Les habitudes ne comptent pas.
 
 **C’est fini quand**
 
-- Notifications coupées dans Windows, le bandeau apparaît sans redémarrer Homebase.
-- Application quittée à 9 h, rappel à 10 h, relance à 11 h : le rappel est dans « Manqués », pas dans « Sonnés ».
-- L’aide indique que le mode « Ne pas déranger » peut masquer une notification sans que l’application le détecte.
+- Notifications coupées dans Windows, un rappel sonne quand même.
+- Fenêtre réduite près de l’horloge, le son part à l’heure.
+- Application quittée à 9 h, rappel à 10 h, relance à 11 h : le rappel est dans « Manqués », pas dans « Sonnés », et ne sonne pas.
+- En sourdine, rien ne sonne, l’icône est visible sur chaque page et le rappel est dans « Manqués ».
+- Une sonnerie s’arrête depuis Ressources ou Réglages.
 
 ## Lot 3 : apparences, en-tête et nom des cartes
 
@@ -118,13 +125,13 @@ Avant de commencer, modifier DESIGN.md. Il impose aujourd’hui l’inverse sur 
 
 **Comportement**
 
-- Un champ par widget : `complet`, `sans_titre` ou `sans_cadre`. Il figure dans l’export de configuration.
-- Sans en-tête, le menu du widget s’ouvre par clic droit ou Maj+F10.
+- Un champ par widget : complet, sans titre ou sans cadre (`full`, `no_title`, `no_frame` dans les données). Il figure dans l’export de configuration.
+- Sans en-tête, le menu du widget s’ouvre par clic droit ou Maj+F10, sur toute la surface de la carte. Aucun bouton n’apparaît au survol.
 - Le nom du widget reste lu par un lecteur d’écran, même quand il est masqué.
 - L’en-tête passe de 48 à 36 px, et la marge du corps de 16 à 12 px.
 - Le titre se modifie par double-clic ou par le menu, avec 40 caractères au plus. Vide, il reprend le nom du type.
-- Un compteur discret suit le titre : « 2 restantes », « 1 en retard ». Sous 200 px de large, il se réduit au nombre.
-- Les titres répétés dans Rappels et Habitudes disparaissent. Habitudes reçoit une autre icône que Tâches.
+- Un compteur discret suit le titre : « 2 restantes », « 1 en retard ». Sous 200 px de large, il se réduit au nombre. Il existe pour Tâches, Rappels, Habitudes et Objectifs.
+- Les titres répétés dans Rappels et Habitudes disparaissent. Habitudes reçoit une courbe, Pomodoro un sablier et Heure l’horloge. Deux widgets n’ont jamais la même icône.
 - Toutes les cartes gardent le même poids visuel : c’est l’accueil qui dit quoi faire en premier.
 - Un nouveau widget « Heure » affiche l’heure en grand et la date.
 - « Bonjour » sort du catalogue. S’il sert d’exemple dans le code, il reste disponible en développement seulement.
@@ -199,11 +206,11 @@ Les valeurs corrigées sont déjà dans le code. Exemple sur la teinte Menthe en
 | Danger (rouge) | `#d1242f` | 4,62:1 | `#a40e26` | 6,94:1 | 6,13:1 |
 
 - Garder ces variantes foncées et leur test automatique.
-- En sombre, le rouge passe sous le seuil sur les en-têtes Lagon (4,36:1) et Ciel (4,47:1). L’éclaircir sur ces en-têtes, car le compteur « 1 en retard » du lot 3 s’y affiche.
+- En sombre, le rouge passe sous le seuil sur les en-têtes Lagon (4,36:1) et Ciel (4,47:1). L’éclaircir sur toutes les surfaces teintées, corps et en-têtes : le compteur « 1 en retard » du lot 3 s’y affiche.
 - Un widget sans cadre n’a pas de carte : il ne prend pas la teinte et garde les couleurs de texte de la page.
 - En sombre, le fond de page passe à `#010409`. Les cartes restent à `#0d1117` et leur bordure continue de les délimiter.
 - Le sens des couleurs ne change pas : bleu pour la sélection, vert pour valider, ocre pour prévenir, rouge pour le danger.
-- Un seul bouton vert par vue. Dans les cartes, « + », « Nouveau rappel » et « Démarrer » deviennent des boutons ordinaires.
+- Un seul bouton vert par vue. Dans les cartes, « + », « Nouveau rappel » et « Démarrer » deviennent des boutons ordinaires. « Enregistrer » reste vert dans un formulaire ouvert, et « Terminé » reste vert tant que le minuteur sonne.
 
 **C’est fini quand**
 
