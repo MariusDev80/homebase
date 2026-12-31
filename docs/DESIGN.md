@@ -7,7 +7,7 @@ Ce document fait foi pour toute UI (shell, pages, widgets). Une exception se jus
 ## 1. Principes
 1. **La structure vient des bordures, pas des ombres.** Des cadres de 1 px, des fonds légèrement teintés pour les en-têtes et des séparateurs entre les lignes. Les ombres sont réservées aux éléments flottants (menus, dialogues, toasts).
 2. **Dense mais lisible.** Texte de base en 14 px, interligne 1,5, espacements serrés et réguliers. Un tableau de bord montre beaucoup sans paraître chargé.
-3. **Neutre d'abord, couleur pour le sens.** Le fond et le texte sont en gris neutres. La couleur porte une information (accent = interactif ou sélectionné, succès, danger, attention), jamais de la décoration. *Exception (spec dashboard-theme, décision de Marius)* : chaque tableau peut teinter ses cartes (fond et en-tête) avec une palette pastel fermée, au choix de l'utilisateur. Par défaut aucune teinte : le rendu reste neutre. Les teintes ne portent aucun sens ; dans un corps teinté, les couleurs de sens passent à leurs variantes `--hb-on-tint-*`.
+3. **Neutre d'abord, couleur pour le sens.** Le fond et le texte sont en gris neutres. La couleur porte une information (accent = interactif ou sélectionné, succès, danger, attention), jamais de la décoration. *Exception (spec dashboard-theme, décision de Marius)* : chaque tableau peut teinter ses cartes (fond et en-tête) avec une palette pastel fermée, au choix de l'utilisateur. Par défaut aucune teinte : le rendu reste neutre. Les teintes ne portent aucun sens ; dans un corps ou un en-tête teinté, les couleurs de sens passent à leurs variantes `--hb-on-tint-*`.
 4. **Hiérarchie par la typographie et l'espacement.** Poids 600 pour les titres, gris « muted » pour le secondaire. Pas de couleurs vives pour hiérarchiser.
 5. **Clair et sombre à parité.** Chaque token a ses deux valeurs, et tout écran est vérifié dans les deux thèmes.
 6. **Accessible par défaut.** Contraste WCAG AA, focus toujours visible, `prefers-reduced-motion` respecté, cibles cliquables d'au moins 24 px.
@@ -18,7 +18,7 @@ Ce sont des variables CSS sémantiques, définies une seule fois dans `apps/web/
 ### 2.1 Couleurs
 | Token | Clair | Sombre | Usage |
 |---|---|---|---|
-| `--hb-bg` | `#ffffff` | `#0d1117` | fond de page, corps des cartes |
+| `--hb-bg` | `#ffffff` | `#0d1117` | corps des cartes, dialogues, menus |
 | `--hb-bg-subtle` | `#f6f8fa` | `#151b23` | en-têtes de carte, barre du haut, zones secondaires |
 | `--hb-bg-inset` | `#f6f8fa` | `#010409` | champs, zones en retrait |
 | `--hb-bg-emphasis` | `#25292e` | `#3d444d` | infobulles, badges forts |
@@ -35,9 +35,11 @@ Ce sont des variables CSS sémantiques, définies une seule fois dans `apps/web/
 | `--hb-danger` | `#d1242f` | `#f85149` | erreurs, suppression, service hors ligne |
 | `--hb-attention` | `#9a6700` | `#d29922` | avertissements, échéance proche |
 | `--hb-focus` | `#0969da` | `#1f6feb` | anneau de focus |
+| `--hb-page-bg` | `#f6f8fa` | `#010409` | fond de page ; les cartes sans cadre y posent leur texte |
+| `--hb-danger-emphasis` | `#d1242f` | `#da3633` | fond plein de danger au survol, avec `--hb-fg-on-emphasis` |
 
 ### 2.1 bis Teintes de cartes (thème d'un tableau)
-Douze teintes, chacune avec quatre rôles en clair et en sombre : `--hb-tint-<id>-body` (corps), `-header` (en-tête, un peu plus soutenu), `-muted` (texte secondaire et icônes sur les deux), `-border` (cadre et séparateur de l'en-tête). Ids et valeurs : `docs/specs/dashboard-theme.md` §4.1 (rose, peach, vanilla, anis, mint, lagoon, sky, periwinkle, lavender, orchid, slate, sand ; noms affichés : Rose, Pêche, Vanille, Anis, Menthe, Lagon, Ciel, Pervenche, Lavande, Orchidée, Ardoise, Sable). Clair : pastels (nuances 100 et 200) ; sombre : la teinte assourdie dans le fond, volontairement discrète. Dans un corps teinté, les couleurs de sens deviennent `--hb-on-tint-accent` / `-danger` / `-success` / `-attention` (plus profondes en clair, identiques en sombre). `--hb-fg` reste partagé. L'en-tête « par défaut » suit le fond ; cadre et séparateur prennent la bordure de la teinte présente. Contrastes vérifiés par `check-contrast` : texte et secondaire 4,5:1, icônes et focus 3:1, bordures 1,3:1 (comme le rendu par défaut), cas mixtes compris. Les valeurs s'ajustent dans `tokens.css` sans migration.
+Douze teintes, chacune avec quatre rôles en clair et en sombre : `--hb-tint-<id>-body` (corps), `-header` (en-tête, un peu plus soutenu), `-muted` (texte secondaire et icônes sur les deux), `-border` (cadre et séparateur de l'en-tête). Ids et valeurs : `docs/specs/dashboard-theme.md` §4.1 (rose, peach, vanilla, anis, mint, lagoon, sky, periwinkle, lavender, orchid, slate, sand ; noms affichés : Rose, Pêche, Vanille, Anis, Menthe, Lagon, Ciel, Pervenche, Lavande, Orchidée, Ardoise, Sable). Clair : pastels (nuances 100 et 200) ; sombre : la teinte assourdie dans le fond, volontairement discrète. Dans un corps ou un en-tête teinté, les couleurs de sens deviennent `--hb-on-tint-accent` / `-danger` / `-success` / `-attention` : plus profondes en clair ; en sombre, seul le rouge change, un peu plus clair. Chaque surface suit sa propre teinte : un en-tête teinté sur un corps neutre est corrigé aussi. `--hb-fg` reste partagé. L'en-tête « par défaut » suit le fond ; cadre et séparateur prennent la bordure de la teinte présente. Contrastes vérifiés par `check-contrast` : texte, secondaire et couleurs de sens 4,5:1, sur le corps et l'en-tête, icônes et focus 3:1, bordures 1,3:1 (comme le rendu par défaut), cas mixtes compris. Les valeurs s'ajustent dans `tokens.css` sans migration.
 
 ### 2.2 Typographie
 - Police système : `-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif` (Segoe UI sous Windows). Chasse fixe : `ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace`. Aucune police web à charger.
@@ -64,8 +66,8 @@ Douze teintes, chacune avec quatre rôles en clair et en sombre : `--hb-tint-<id
   - pied facultatif : lien « Tout voir », métadonnées en `--hb-fg-muted` 12 px.
 - **Boutons** : hauteur 32 px (28 px en compact), rayon 6 px, libellé 600.
   - *Défaut* : fond `--hb-bg-subtle`, bordure.
-  - *Primaire* : fond `--hb-success-emphasis`, texte `--hb-fg-on-emphasis`. Une action principale au plus par vue.
-  - *Danger* : texte `--hb-danger`, qui passe en fond plein au survol.
+  - *Primaire* : fond `--hb-success-emphasis`, texte `--hb-fg-on-emphasis`. Réservé à la validation d'un formulaire ou d'un dialogue ouvert, un seul par formulaire, et à « Terminé » d'un minuteur qui sonne. Dans une carte au repos, aucun bouton n'est vert : ajouter, créer ou démarrer est un bouton ordinaire. *Exceptions en attente de leur lot* : `+` de la barre latérale (lot 4), « Nouvel article » et « Créer une sauvegarde » (lot 11).
+  - *Danger* : texte `--hb-danger`, qui passe sur fond plein `--hb-danger-emphasis` au survol.
   - *Invisible* : sans fond ni bordure, fond au survol. Pour les actions secondaires et les icônes seules (avec `aria-label`).
 - **Champs** : fond `--hb-bg-inset` (ou `--hb-bg`), bordure, rayon 6 px, hauteur 32 px. Le focus donne une bordure `--hb-accent` et un anneau de 2 px. L'erreur s'affiche sous le champ, en `--hb-danger` 12 px.
 - **Badges et compteurs** : forme pilule, 12 px, bordure ou fond subtil. Statuts de services *(amendement, spec service-status-widget)* : icône PrimeIcons de forme distincte par état (`pi-check-circle` en ligne, `pi-exclamation-triangle` dégradé, `pi-times-circle` hors ligne, `pi-question-circle` inconnu), colorée par `text-success` / `text-attention` / `text-danger` / `text-fg-muted`, toujours doublée d'un texte (visible ou `sr-only`) : la couleur seule ne porte jamais l'état.
@@ -83,12 +85,12 @@ Douze teintes, chacune avec quatre rôles en clair et en sombre : `--hb-tint-<id
 - **Formulaire d'habitude** *(amendement, spec habits, 2026-11-17)* : « Enregistrer » explicite (H10).
 - **Formulaire de rappel** *(amendement, spec timers-reminders, 2026-11-16)* : exception au « au fil de l'eau » du panneau dans une carte : « Enregistrer » / « Annuler » explicites (M12).
 - **Ligne de tâche** : une seule ligne : case, marqueur « Important » (`pi pi-star-fill` en `--hb-attention`, doublé du texte `sr-only` « Important »), titre tronqué, indicateurs, étiquette d'échéance (12 px, en texte ; le retard porte toujours l'icône `pi-exclamation-circle`), actions. Indicateurs de métadonnées en 12 px `--hb-fg-muted` (`pi pi-align-left` description, `pi pi-sync` répétition), `aria-hidden`, doublés d'un texte `sr-only` (exception écrite à la taille de 16 px des icônes). Bouton de détail : `pi pi-info-circle`, invisible, compact, nom accessible « Détails de <titre> ». La densité suit la largeur de la liste (requêtes de conteneur) : étiquette courte sous 28rem ; flèches, poubelle et indicateur de description masqués sous 20rem ; étiquette sous le titre sous 11rem.
-- **Agenda (calendrier)** *(amendement, spec calendar, 2026-11-21)* : une section par jour, en-tête collant `box-subheader` (fond, texte secondaire et bordure de l'en-tête de carte, donc suit la teinte ; `bg-canvas-subtle` / `border-default` sans teinte), pastille « Aujourd'hui » `border-accent text-fg` et en-tête du jour en `text-fg` (l'accent n'atteint pas 4,5:1 sur les en-têtes teintés en clair ; amendement spec calendar-occurrences, 2026-11-21) ; événements séparés par `border-muted`.
+- **Agenda (calendrier)** *(amendement, spec calendar, 2026-11-21)* : une section par jour, en-tête collant `box-subheader` (fond, texte secondaire et bordure de l'en-tête de carte, donc suit la teinte ; `bg-canvas-subtle` / `border-default` sans teinte), pastille « Aujourd'hui » `border-accent text-fg` et en-tête du jour en `text-fg` (choix de la spec calendar-occurrences ; depuis le lot 6 de la refonte, l'accent y atteint 4,5:1) ; événements séparés par `border-muted`.
 - **Panneau Jour** *(amendement, spec calendar, 2026-11-21)* : « +N » du Mois ouvre la liste du jour dans la carte (panneau), jamais un popover.
 - **Focus** : `outline: 2px solid var(--hb-focus); outline-offset: -2px` (ou `2px` hors des cartes), uniquement sur `:focus-visible`.
 
 ## 4. Tableau de bord et widgets
-- Fond de page `--hb-bg-subtle` en clair (les cartes blanches ressortent par leur bordure) et `--hb-bg` en sombre.
+- Fond de page `--hb-page-bg` : gris très clair en clair, presque noir en sombre. Dans les deux modes, les cartes ressortent par leur bordure.
 - Gouttière de grille de 16 px, et 16 à 24 px de marge de page.
 - L'hôte de widget (`core/widgets/widget-host`) dessine **seul** le cadre Box et l'en-tête (icône ou poignée, titre, Supprimer). Le composant du widget ne rend que le corps : un widget ne dessine ni son propre cadre ni sa propre ombre.
 - Les placeholders (type inconnu, config invalide, version future, erreur de chargement) utilisent le même cadre, avec un état vide ou un bandeau d'erreur.
@@ -113,7 +115,7 @@ Tailwind : la palette brute est désactivée (`--color-*: initial`), seules ces 
 | `canvas-subtle` | `--hb-bg-subtle` | `bg-canvas-subtle` |
 | `canvas-inset` | `--hb-bg-inset` | `bg-canvas-inset` |
 | `emphasis` | `--hb-bg-emphasis` | `bg-emphasis` |
-| `page` | `--hb-page-bg` (subtle en clair, `--hb-bg` en sombre) | `bg-page` |
+| `page` | `--hb-page-bg` (`#f6f8fa` en clair, `#010409` en sombre) | `bg-page` |
 | `hover` | `--hb-hover` (voile de survol) | `hover:bg-hover` |
 | `default` | `--hb-border` | `border-default` |
 | `muted` | `--hb-border-muted` | `border-muted`, `divide-muted` |
@@ -126,14 +128,14 @@ Tailwind : la palette brute est désactivée (`--color-*: initial`), seules ces 
 
 Attention : `default` et `muted` sont les noms Tailwind des bordures ; `text-muted` n'est donc pas le gris secondaire (utiliser `text-fg-muted`).
 
-Autres tokens exposés : `font-sans` / `font-mono` ; tailles `text-xs` (12 px), `text-sm` (14 px, base), `text-base` (16 px, titre de carte), `text-lg` (20 px, titre de page), `text-xl` / `text-2xl` (24 / 32 px) ; poids `font-normal` (400) et `font-semibold` (600) uniquement ; rayons `rounded-box` (6 px), `rounded-dialog` (12 px), `rounded-pill` ; ombre `shadow-floating` (flottants uniquement) ; chiffres tabulaires `tabular-nums`. Les teintes `*-subtle`, `page` et `hover` sont dérivées dans `tokens.css` (`color-mix`) et ne figurent pas dans le tableau de §2.1.
+Autres tokens exposés : `font-sans` / `font-mono` ; tailles `text-xs` (12 px), `text-sm` (14 px, base), `text-base` (16 px, titre de carte), `text-lg` (20 px, titre de page), `text-xl` / `text-2xl` (24 / 32 px) ; poids `font-normal` (400) et `font-semibold` (600) uniquement ; rayons `rounded-box` (6 px), `rounded-dialog` (12 px), `rounded-pill` ; ombre `shadow-floating` (flottants uniquement) ; chiffres tabulaires `tabular-nums`. Les teintes `*-subtle` et `hover` sont dérivées dans `tokens.css` (`color-mix`) et ne figurent pas dans le tableau de §2.1.
 
 Classes de composants (`core/theme/components.css`, `@layer components`) : `btn` (+ `btn-primary`, `btn-danger`, `btn-invisible`, `btn-icon`, `btn-compact`), `field` / `field-error`, `switch`, `box` / `box-header` / `box-body` / `box-row`, `sidebar`, `sidebar-group`, `sidebar-group-scroll`, `sidebar-spacer`, `sidebar-bubble` (+ `sidebar-bubble-add`, `sidebar-bubble-done`), `sidebar-label`, `icon-choice`, `card-theme`, `tint-choice`, `dialog-mask-clear`, `page-header` / `page-title`, `menu` / `menu-item`, `flash` (+ `flash-danger`, `flash-attention`), `empty-state`.
 
-Contrôles automatiques : `apps/web/scripts/check-design-tokens.mjs` (dans `npm run lint`) refuse toute couleur brute (palette Tailwind, hexadécimal, `rgb()`/`oklch()`…) hors `tokens.css` et `homebase-preset.ts` ; `apps/web/scripts/check-contrast.mjs` (dans `npm run test`) vérifie le contraste AA des paires de §6 ; il vérifie aussi chaque teinte de cartes dans les deux thèmes (texte 4,5:1, focus 3:1, bordures 1,3:1, cas mixtes) et sa présence dans `CARD_TINTS` ; `test-check-contrast.mjs` le vérifie sur des fixtures.
+Contrôles automatiques : `apps/web/scripts/check-design-tokens.mjs` (dans `npm run lint`) refuse toute couleur brute (palette Tailwind, hexadécimal, `rgb()`/`oklch()`…) hors `tokens.css` et `homebase-preset.ts` ; `apps/web/scripts/check-contrast.mjs` (dans `npm run test`) vérifie le contraste AA des paires de §6 ; il vérifie aussi chaque teinte de cartes dans les deux thèmes (texte 4,5:1, focus 3:1, bordures 1,3:1, cas mixtes) et sa présence dans `CARD_TINTS` ; `test-check-contrast.mjs` le vérifie sur des fixtures. `check-contrast` couvre aussi le texte et les couleurs de sens sur les 12 en-têtes, sur l'en-tête sans teinte et sur la page ; `test-primary-buttons.mjs` limite `btn-primary` dans les widgets aux formulaires listés et à « Terminé » d'un minuteur qui sonne.
 
 ## 6. Vérification
 - Chaque écran est vérifié en clair et en sombre (capture de l'exe release via le port de débogage WebView2, comme en fin de phase 0).
 - Contraste AA vérifié sur les paires de tokens texte/fond (test Vitest sur les valeurs de `tokens.css`, ou vérification documentée).
-- La revue UI vérifie : bordures plutôt qu'ombres, une seule action primaire par vue, classes sémantiques uniquement, focus visible et états vides/erreur conformes au §3.
+- La revue UI vérifie : bordures plutôt qu'ombres, aucun bouton vert dans une carte au repos et un seul par formulaire ou dialogue ouvert (§3, Boutons), classes sémantiques uniquement, focus visible et états vides/erreur conformes au §3.
 - Chaque teinte de cartes est vérifiée en clair et en sombre sur un tableau réel (spec dashboard-theme, MT1).

@@ -11,7 +11,7 @@
     "check:bundle:update": "node scripts/check-initial-size.mjs --update",
     "test:ci": "ng test --no-watch",
     "test:boundaries": "node scripts/test-boundaries.mjs && node scripts/test-no-raw-html.mjs && node scripts/test-initial-size.mjs",
-    "test:design": "node scripts/test-dashboard-grid-css.mjs && node scripts/test-primeng-presets.mjs && node scripts/check-contrast.mjs && node scripts/test-check-contrast.mjs && node scripts/test-design-tokens.mjs && node scripts/test-theme-init.mjs",
+    "test:design": "node scripts/test-dashboard-grid-css.mjs && node scripts/test-primeng-presets.mjs && node scripts/check-contrast.mjs && node scripts/test-check-contrast.mjs && node scripts/test-design-tokens.mjs && node scripts/test-primary-buttons.mjs && node scripts/test-theme-init.mjs",
     "test:data": "tsc -p tsconfig.data-test.json --noEmit && vitest run --config vitest.data.config.ts"
   },
   "private": true,

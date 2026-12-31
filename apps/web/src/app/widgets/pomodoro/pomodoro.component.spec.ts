@@ -150,7 +150,7 @@ describe('PomodoroComponent', () => {
   it('proposes work first, with the two other phases as secondary buttons', async () => {
     const t = await render();
     expect(t.text('pomodoro-start')).toBe('Démarrer : Travail');
-    expect(t.q('pomodoro-start')?.className).toContain('btn-primary');
+    expect(t.q('pomodoro-start')?.className).not.toContain('btn-primary');
     expect(t.all('pomodoro-other').map((b) => b.textContent?.trim())).toEqual([
       'Pause courte',
       'Pause longue',

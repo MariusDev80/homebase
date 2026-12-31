@@ -55,7 +55,7 @@ if (!sidebar) {
 } else if (/(^|[;\s])(background|border)[\w-]*\s*:/.test(sidebar[2])) {
   errors.push('.sidebar must have no background nor border of its own');
 }
-// Card theme (spec dashboard-theme 4.5): ten slots with the current Box rendering as default, the
+// Card theme (spec dashboard-theme 4.5): fourteen slots with the current Box rendering as default, the
 // mapping inside .box and .box-header, and the resize corner reading the body slot.
 const SLOTS = [
   ['body-bg', '--hb-bg'],
@@ -68,6 +68,10 @@ const SLOTS = [
   ['header-bg', '--hb-bg-subtle'],
   ['header-muted', '--hb-fg-muted'],
   ['header-border', '--hb-border'],
+  ['header-accent', '--hb-accent'],
+  ['header-danger', '--hb-danger'],
+  ['header-success', '--hb-success'],
+  ['header-attention', '--hb-attention'],
 ];
 const scope = /(^|[\s,}])\.card-theme\s*\{([^}]*)\}/.exec(themeCss);
 const onBox = /\.card-theme \.box\s*\{([^}]*)\}/.exec(themeCss);
@@ -80,9 +84,9 @@ if (!scope || !onBox || !onHeader) {
   );
 } else {
   for (const [slot, token] of SLOTS) {
-    const decl = new RegExp('--hb-card-' + slot + ':\\s*var\\(--hb-[a-z-]+\\)\\s*;');
+    const decl = new RegExp('--hb-card-' + slot + ':\\s*var\\(' + token + '\\)\\s*;');
     if (!decl.test(scope[2]))
-      errors.push('.card-theme must declare --hb-card-' + slot + ' as var()');
+      errors.push('.card-theme must declare --hb-card-' + slot + ' as var(' + token + ')');
     const target = slot.startsWith('body') ? onBox[1] : onHeader[1];
     const map = new RegExp(token + ':\\s*var\\(--hb-card-' + slot + '\\)\\s*;');
     if (!map.test(target)) errors.push(token + ' must read --hb-card-' + slot);
@@ -115,6 +119,40 @@ if (
   !/(^|[;\s])background:\s*transparent\s*;/.test(maskRule[1])
 ) {
   errors.push('.dialog-mask-clear must set --p-mask-background and background to transparent');
+}
+// Page and solid danger backgrounds (spec tint-contrast 5.4): check-contrast only sees the tokens,
+// not which rule reads them.
+for (const selector of ['.btn-danger', '.btn-invisible.btn-danger']) {
+  const escaped = selector.replaceAll('.', '\\.');
+  const rule = new RegExp(
+    '(^|[,}/])\\s*' + escaped + ':hover:not\\(:disabled\\)\\s*\\{([^}]*)\\}',
+  ).exec(themeCss);
+  if (!rule || !/(^|[;\s])background:\s*var\(--hb-danger-emphasis\)\s*;/.test(rule[2])) {
+    errors.push(selector + ':hover must have var(--hb-danger-emphasis) as background');
+  }
+}
+const stylesCss = readFileSync(path.join(dir, '..', 'src', 'styles.css'), 'utf8');
+const body = /(^|[\s,}])body\s*\{([^}]*)\}/.exec(stylesCss);
+if (!body || !/(^|[;\s])background:\s*var\(--hb-page-bg\)\s*;/.test(body[2])) {
+  errors.push('styles.css: body must have var(--hb-page-bg) as background');
+}
+// A dark page lighter than its cards would go unnoticed: the pairs of check-contrast still pass.
+const tokensCss = readFileSync(
+  path.join(dir, '..', 'src', 'app', 'core', 'theme', 'tokens.css'),
+  'utf8',
+);
+const darkPages = [...tokensCss.matchAll(/\.app-dark\s*\{([^}]*)\}/g)].flatMap(([, rule]) =>
+  [...rule.matchAll(/--hb-page-bg:\s*([^;]+);/g)].map((m) => m[1].trim()),
+);
+if (darkPages.length !== 1 || darkPages[0] !== '#010409') {
+  errors.push('tokens.css: .app-dark must declare --hb-page-bg once, as #010409');
+}
+const layout = readFileSync(
+  path.join(dir, '..', 'src', 'app', 'core', 'layout', 'layout.component.html'),
+  'utf8',
+);
+if (!/class="[^"]*(?<![\w-])bg-page(?![\w-])/.test(layout)) {
+  errors.push('layout.component.html must carry bg-page');
 }
 if (errors.length > 0) {
   for (const error of errors) console.error(error);

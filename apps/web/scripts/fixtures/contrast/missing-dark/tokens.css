@@ -19,6 +19,7 @@
   --hb-success: #1a7f37;
   --hb-success-emphasis: #1f883d;
   --hb-danger: #d1242f;
+  --hb-danger-emphasis: #d1242f;
   --hb-attention: #9a6700;
   --hb-focus: #0969da;
 
@@ -53,10 +54,11 @@
   --hb-success: #3fb950;
   --hb-success-emphasis: #238636;
   --hb-danger: #f85149;
+  --hb-danger-emphasis: #da3633;
   --hb-attention: #d29922;
   --hb-focus: #1f6feb;
 
-  --hb-page-bg: var(--hb-bg);
+  --hb-page-bg: #010409;
   --hb-shadow-floating: 0 8px 24px #010409;
 }
 
@@ -98,7 +100,8 @@
 /* Card tints of a dashboard theme (spec dashboard-theme 4.1). Per tint: body (card body), header
    (card header, a bit stronger), muted (secondary text and icons on both), border (card frame and
    header separator). Light: steps 100/200/800/300-500 of a pastel scale (Tailwind CSS v3, MIT);
-   dark: step 950 mixed into the page. Meaning colors on a tinted body: --hb-on-tint-*. Checked by
+   dark: step 950 mixed into the default card colors. Meaning colors on a tinted body or header:
+   --hb-on-tint-*. Checked by
    scripts/check-contrast.mjs; adjustable here without any migration. */
 :root {
   --hb-tint-rose-body: #ffe4e6;
@@ -127,9 +130,9 @@
   --hb-tint-sky-header: #0c293e;
   --hb-tint-sky-muted: #38bdf8;
 
-  /* Same as the default meaning colors: dark tints are dark enough. */
+  /* Default meaning colors, except danger: a bit lighter to reach 4.5:1 on every tint. */
   --hb-on-tint-accent: #4493f8;
-  --hb-on-tint-danger: #f85149;
+  --hb-on-tint-danger: #fa5e55;
   --hb-on-tint-success: #3fb950;
   --hb-on-tint-attention: #d29922;
 }
