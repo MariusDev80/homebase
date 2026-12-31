@@ -170,6 +170,40 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
 - [x] (O) Revue des lots P1 et P2
 - [x] (Marius) Vérifications manuelles M-P1 à M-P3 (2026-12-30) : aucun défaut
 
+## Refonte (avant la phase 5)
+*Décidée par Marius le 2026-12-30, après les critiques de Claude et de ChatGPT. Spec : `docs/specs/redesign.md`, qui l'emporte sur la maquette. Ordre à respecter. Chaque lot se termine par les vérifications communes de la spec et une revue (O).*
+
+**Aucune donnée à reprendre avant la fin de la phase 6** (Marius, 2026-12-31) : il n'utilise pas encore l'application. Base, sauvegardes et exports peuvent être remis à zéro ; ni reprise d'anciennes données, ni compatibilité avec d'anciens fichiers. Les protections des données (corbeille, sauvegardes, import) restent testées complètement.
+
+**Règle pour chaque lot (1 à 11), avant d'écrire la moindre ligne de code** (décision de Marius du 2026-12-31) :
+1. écrire la spec technique du lot dans `docs/specs/`, à partir de `redesign.md` ;
+2. la faire relire par `architect` (O), qui la compare au code réel, même si c'est lui qui l'a écrite (dans ce cas, une nouvelle instance) ;
+3. intégrer ses corrections, et soumettre à Marius celles qui changent une de ses décisions ;
+4. obtenir la validation de Marius.
+
+- [ ] **Lot 1 : corbeille et annulation** (`docs/specs/trash.md`, acceptée le 2026-12-31)
+  - [x] (Marius) Valider la spec (T-Q1 à T-Q4, précisions T-P1 à T-P4)
+  - [x] (O, `architect`) Relire la spec avant C1 (2026-12-31 : OK avec corrections, intégrées)
+  - [ ] (Marius) Feu vert sur la version corrigée
+  - [ ] (S, revue O) C1 : migration V15, vues `live_*`, lectures et écritures de `src/data/`, gardes
+  - [ ] (S, revue O) C2 : commandes `trash_*`, effacement après 30 jours, archive avant effacement
+  - [ ] (S, revue O) C3 : import de configuration vers la corbeille
+  - [ ] (S, revue O) C4 : menu « ⋯ », bandeau « Annuler », Ctrl+Z
+  - [ ] (S, revue O) C5 : Réglages › Corbeille, restauration, choix du tableau
+  - [ ] (Marius) Vérifications manuelles M-C-1 à M-C-5
+- [ ] **Lot 2 : rappels fiables** (O pour la spec, S) : bandeau si Windows bloque les notifications, « Sonner aussi », « Manqués » séparé de « Sonnés », avertissement à la fermeture
+- [ ] **Lot 3 : cartes** (S, revue O) : amender d'abord `DESIGN.md` (déplacement permanent, « + » vert, taille des décomptes), puis apparences, en-tête réduit, nom personnalisé, compteur, widget Heure
+- [ ] **Lot 4 : barre de tableau et mode « Modifier la disposition »** (S, revue O) ; dépend du lot 3
+- [ ] **Lot 5 : widget Tâches** (S) : actions au survol, ordre au clavier, « Annuler » pour une tâche et pour les terminées (sur le mécanisme du lot 1)
+- [ ] **Lot 6 : couleurs et teintes** (S) : fond et en-tête restent deux choix ; étendre `check-contrast.mjs` au texte des 12 teintes d'en-tête (4,5:1, deux modes, cas mixtes) ; éclaircir le rouge en sombre sur les en-têtes Lagon (4,36:1) et Ciel (4,47:1) ; fond de page sombre `#010409`
+- [ ] **Lot 7 : page d'accueil** (O pour la spec, S) ; dépend des lots 2 et 4
+- [ ] **Lot 8 : recherche Ctrl+K partout** (S)
+- [ ] **Lot 9 : Minuteurs et Pomodoro** (S)
+- [ ] **Lot 10 : Lanceur** (O pour la spec, S) : remplace Raccourcis et Applications, sans reprise des anciens widgets ni conversion à l'import
+- [ ] **Lot 11 : Ressources et Réglages** (S)
+
+**Sortie** : rien ne se perd, aucun rappel ne rate en silence, l'application s'ouvre sur l'accueil.
+
 ## Phase 5 : Documentation utilisateur
 *Ajoutée le 2026-12-29 à la demande de Marius.*
 - [ ] (O) Plan de la documentation : public (Marius), forme (pages dans l'application, éventuellement dans les Ressources de la phase 4, ou fichiers Markdown), structure, captures
@@ -184,6 +218,9 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
 - [ ] (O) Audit sécurité global (capacités Tauri, CSP, dépendances Rust et npm ; pistes de `SECURITY-NOTES.md` et risque R-S1 de `service-status-widget.md`)
 - [ ] (S) Sauvegardes automatiques (base + images, copie vers le NAS ; rétention configurable, emplacement secondaire, écran d'erreur natif complet)
 - [ ] (S, revue O) Passe dépendances : versions majeures une par une (TypeScript 7, vitest 5, jsdom 31, @types/node 26, jiff 1.x avec feed-rs 3.1, sha2 0.11, rfd 0.17), tri des PR Dependabot en attente
+
+### Avant la première utilisation réelle
+- [ ] (Marius) Repartir de zéro : base, images, sauvegardes et réglages neufs (décidé le 2026-12-31). Aucune donnée à migrer ; les fichiers `V<n>` créent simplement la base neuve. À partir de là, migrations immuables et compatibilité des sauvegardes et des exports redeviennent obligatoires.
 
 ## En attente : Budget et comptes
 *Mis de côté le 2026-12-29 par Marius, le temps de juger de son utilité réelle dans le projet. À reprendre seulement sur sa demande.*

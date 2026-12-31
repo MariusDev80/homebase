@@ -52,6 +52,7 @@ Toutes depuis la racine (npm workspaces ; front = workspace `web` dans `apps/web
   - Implémentation à partir d'une spec validée → `implementer` (Sonnet)
   - Architecture, récurrence/fuseaux, planificateur de rappels (Rust), capacités Tauri, finance, sécurité → `architect` (Opus)
   - Revue de fin de tâche ou de phase → `reviewer` (Opus)
+- Refonte (`docs/specs/redesign.md`) : aucun code d'un lot avant que sa spec technique ait été relue par `architect` contre le code réel, corrigée, puis validée par Marius (règle détaillée dans `docs/ROADMAP.md`, « Refonte »)
 - Toujours passer au sous-agent une spec autonome (il ne voit pas la conversation) : fichiers concernés, critères d'acceptation, commandes de test.
 - Escalade : Haiku échoue 1× → Sonnet ; Sonnet échoue 2× → Opus. Un sous-agent bloqué doit s'arrêter et rapporter, pas improviser.
 
