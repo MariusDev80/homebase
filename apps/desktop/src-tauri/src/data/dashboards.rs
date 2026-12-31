@@ -18,7 +18,7 @@ const SELECT_ALL_SQL: &str =
     "SELECT id, name, sort_order, icon, theme, theme_version, created_at, updated_at
        FROM live_dashboards ORDER BY sort_order, created_at, id";
 const COUNT_SQL: &str = "SELECT COUNT(*) FROM live_dashboards";
-const INSERT_SQL: &str =
+pub(super) const INSERT_SQL: &str =
     "INSERT INTO dashboards (id, name, sort_order, icon, theme, theme_version, created_at, updated_at)
        SELECT ?1, ?2, COALESCE(MAX(sort_order) + 1, 0), ?3, ?4, ?5, ?6, ?6 FROM live_dashboards";
 const INSERT_IF_NONE_SQL: &str =
@@ -106,12 +106,15 @@ async fn fetch(conn: &mut SqliteConnection, id: &str) -> Result<Option<Dashboard
     Ok(row.map(to_dto))
 }
 
-async fn must_fetch(conn: &mut SqliteConnection, id: &str) -> Result<DashboardDto, DataError> {
+pub(super) async fn must_fetch(
+    conn: &mut SqliteConnection,
+    id: &str,
+) -> Result<DashboardDto, DataError> {
     fetch(conn, id).await?.ok_or(DataError::NotFound)
 }
 
 /// A creation, once checked: id, name (trimmed), icon, theme text and version, in that order.
-struct Checked<'a> {
+pub(super) struct Checked<'a> {
     id: &'a str,
     name: &'a str,
     icon: &'a str,
@@ -119,7 +122,7 @@ struct Checked<'a> {
     theme_version: i64,
 }
 
-fn check_new(input: &DashboardNewDto) -> Result<Checked<'_>, DataError> {
+pub(super) fn check_new(input: &DashboardNewDto) -> Result<Checked<'_>, DataError> {
     validate::new_id(&input.id)?;
     let name = validate::dashboard_name(&input.name)?;
     let icon = input.icon.as_deref().unwrap_or(validate::DEFAULT_ICON);
@@ -134,7 +137,7 @@ fn check_new(input: &DashboardNewDto) -> Result<Checked<'_>, DataError> {
     })
 }
 
-fn bind_insert<'q>(
+pub(super) fn bind_insert<'q>(
     sql: &'static str,
     c: &'q Checked<'q>,
     now: &'q str,

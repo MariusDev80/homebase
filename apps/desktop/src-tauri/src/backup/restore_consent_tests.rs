@@ -246,7 +246,7 @@ fn every_kind_has_its_label() {
             "Avant mise à jour",
             "Avant restauration",
             "Avant import",
-            "Avant suppression d'un tableau"
+            "Avant une suppression définitive"
         ]
     );
 }

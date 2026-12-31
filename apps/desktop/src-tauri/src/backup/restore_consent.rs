@@ -53,7 +53,7 @@ pub fn kind_label(kind: BackupKind) -> &'static str {
         BackupKind::PreMigration => "Avant mise à jour",
         BackupKind::PreRestore => "Avant restauration",
         BackupKind::PreImport => "Avant import",
-        BackupKind::PreDelete => "Avant suppression d'un tableau",
+        BackupKind::PreDelete => "Avant une suppression définitive",
     }
 }
 

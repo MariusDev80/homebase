@@ -836,7 +836,8 @@ fn only_the_backup_modules_delete_dashboards() {
 /// Sister of P4: outside `data/{notes,shortcuts,todos}.rs` no production source reads or writes
 /// `notes`, `shortcuts`, `todo_lists` or `todos` (`from` / `into` / `update` followed by the whole
 /// word, any case, any spacing). `backup/` holds no such SQL in production code (only in
-/// `*_tests.rs`, skipped like the `tests` folders), so it needs no exclusion.
+/// `*_tests.rs`, skipped like the `tests` folders), so it needs no exclusion. `data/trash.rs`
+/// (spec trash 3.2) may only read them: it describes what is in the trash.
 #[test]
 fn only_the_typed_modules_touch_notes_shortcuts_and_todos() {
     fn walk(dir: &std::path::Path, found: &mut Vec<String>) {
@@ -865,9 +866,14 @@ fn only_the_typed_modules_touch_notes_shortcuts_and_todos() {
             fn word(w: &str) -> &str {
                 w.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '_')
             }
-            if words.windows(2).any(|w| {
-                matches!(word(w[0]), "from" | "into" | "update")
-                    && matches!(word(w[1]), "notes" | "shortcuts" | "todo_lists" | "todos")
+            let read_only = path.ends_with("data/trash.rs");
+            if words.iter().enumerate().any(|(i, w)| {
+                let verb = word(w);
+                let deletes = i > 0 && word(words[i - 1]) == "delete";
+                (matches!(verb, "into" | "update") || (verb == "from" && (!read_only || deletes)))
+                    && words.get(i + 1).is_some_and(|next| {
+                        matches!(word(next), "notes" | "shortcuts" | "todo_lists" | "todos")
+                    })
             }) {
                 found.push(path.display().to_string());
             }

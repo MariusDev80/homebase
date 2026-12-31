@@ -38,6 +38,9 @@ pub mod startup;
 pub mod status;
 #[cfg(test)]
 pub mod test_support;
+pub mod trash_purge;
+#[cfg(test)]
+mod trash_purge_tests;
 pub mod validate;
 #[cfg(test)]
 mod validate_tests;

@@ -407,6 +407,86 @@ fn no_production_statement_bypasses_the_live_views() {
     }
 }
 
+/// The only sources allowed to delete a group, which erases its content by cascade
+/// (`backup/import_trash.rs` comes with the import into the trash).
+const GROUP_DELETERS: [&str; 3] = [
+    "data/trash.rs",
+    "backup/config_transfer.rs",
+    "backup/import_trash.rs",
+];
+
+/// Number of statements of `source` that delete from `trash_groups`.
+fn group_deletions(source: &str) -> usize {
+    production_literals(source)
+        .iter()
+        .flat_map(|literal| statements(literal))
+        .filter(|w| {
+            w.iter().enumerate().any(|(i, word)| {
+                // Past an optional schema prefix.
+                let name = if w.get(i + 2).is_some_and(|x| x == ".") {
+                    i + 3
+                } else {
+                    i + 1
+                };
+                word == "from"
+                    && i > 0
+                    && w[i - 1] == "delete"
+                    && w.get(name).is_some_and(|x| x == "trash_groups")
+            })
+        })
+        .count()
+}
+
+fn deleting_files(root: &Path, dir: &Path, found: &mut Vec<(String, usize)>) {
+    for entry in std::fs::read_dir(dir).expect("dir") {
+        let path = entry.expect("entry").path();
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .expect("utf-8 name")
+            .to_owned();
+        if path.is_dir() {
+            if name != "tests" {
+                deleting_files(root, &path, found);
+            }
+        } else if name.ends_with(".rs") && !is_test_file(&name) {
+            let count = group_deletions(&std::fs::read_to_string(&path).expect("read"));
+            if count > 0 {
+                let relative = path.strip_prefix(root).expect("under src");
+                found.push((relative.to_string_lossy().replace('\\', "/"), count));
+            }
+        }
+    }
+}
+
+#[test]
+fn only_the_named_modules_delete_trash_groups() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut found = Vec::new();
+    deleting_files(&root, &root, &mut found);
+    for (file, _) in &found {
+        assert!(GROUP_DELETERS.contains(&file.as_str()), "{file}");
+    }
+    // It cannot pass by having read nothing.
+    assert!(
+        found.iter().any(|(f, n)| f == "data/trash.rs" && *n >= 2),
+        "{found:?}"
+    );
+    for sql in [
+        "DELETE FROM trash_groups WHERE id = ?1",
+        "delete\n from main.trash_groups",
+        "DELETE FROM \"trash_groups\"",
+    ] {
+        assert_eq!(group_deletions(&constant(sql)), 1, "{sql}");
+    }
+    for sql in [
+        "SELECT COUNT(*) FROM trash_groups",
+        "DELETE FROM todos WHERE list_id IN (SELECT id FROM live_todo_lists)",
+    ] {
+        assert_eq!(group_deletions(&constant(sql)), 0, "{sql}");
+    }
+}
+
 /// `source` is a Rust file made of one constant holding `sql` as a raw string.
 fn constant(sql: &str) -> String {
     format!("const A: &str = r#\"{sql}\"#;")

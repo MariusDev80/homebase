@@ -363,12 +363,15 @@ pub const MAX_GOAL_VALUE: i64 = 1_000_000_000_000;
 /// U+202A..U+202E, U+2060..U+2064, U+2066..U+2069, U+FEFF. Paths have their own policy
 /// (`apps::path_policy`) and external text is sanitised, not refused (`feed`).
 pub fn has_hidden_char(s: &str) -> bool {
-    s.chars().any(|c| {
-        c.is_control()
-            || matches!(c, '\u{061C}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{2028}' | '\u{2029}'
-                | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{2069}'
-                | '\u{FEFF}')
-    })
+    s.chars().any(is_hidden_char)
+}
+
+/// One character of [`has_hidden_char`].
+pub fn is_hidden_char(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{061C}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{2028}' | '\u{2029}'
+            | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{2069}'
+            | '\u{FEFF}')
 }
 
 /// Label or title of 1..=`max` UTF-16 units after [`hb_trim`], with no [`has_hidden_char`]

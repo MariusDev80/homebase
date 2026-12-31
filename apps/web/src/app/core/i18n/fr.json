@@ -1717,7 +1717,7 @@
       "pre-migration": "Avant mise à jour",
       "pre-restore": "Avant restauration",
       "pre-import": "Avant import",
-      "pre-delete": "Avant suppression d'un tableau"
+      "pre-delete": "Avant une suppression définitive"
     },
     "label": {
       "dbOnly": "Base seulement",

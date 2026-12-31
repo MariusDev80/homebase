@@ -36,6 +36,7 @@ pub mod search;
 pub mod settings;
 pub mod shortcuts;
 pub mod todos;
+pub mod trash;
 pub mod validate;
 pub mod widgets;
 
@@ -139,6 +140,7 @@ pub(crate) mod tests {
     pub(crate) mod support;
     mod todos_tests;
     mod trash_schema_tests;
+    mod trash_tests;
     mod trash_visibility_tests;
     mod validate_tests;
     mod widgets_tests;

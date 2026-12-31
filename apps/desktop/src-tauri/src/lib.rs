@@ -54,6 +54,7 @@ fn invoke_handler<R: tauri::Runtime>(
         backup::commands::config_import_pick,
         backup::commands::config_import_apply,
         backup::commands::dashboard_delete,
+        backup::commands::trash_purge,
         time::commands::time_validate,
         time::commands::time_expand,
         schedule::commands::reminder_list,
@@ -97,6 +98,10 @@ fn invoke_handler<R: tauri::Runtime>(
         data::widgets::widget_update_layout,
         data::widgets::widget_find_first_of_type,
         data::widgets::widget_delete,
+        data::trash::trash_widget,
+        data::trash::trash_dashboard,
+        data::trash::trash_list,
+        data::trash::trash_restore,
         data::notes::note_get,
         data::notes::note_create,
         data::notes::note_update,
@@ -183,6 +188,7 @@ fn invoke_handler<R: tauri::Runtime>(
         backup::commands::config_import_pick,
         backup::commands::config_import_apply,
         backup::commands::dashboard_delete,
+        backup::commands::trash_purge,
         time::commands::time_validate,
         time::commands::time_expand,
         schedule::commands::reminder_list,
@@ -226,6 +232,10 @@ fn invoke_handler<R: tauri::Runtime>(
         data::widgets::widget_update_layout,
         data::widgets::widget_find_first_of_type,
         data::widgets::widget_delete,
+        data::trash::trash_widget,
+        data::trash::trash_dashboard,
+        data::trash::trash_list,
+        data::trash::trash_restore,
         data::notes::note_get,
         data::notes::note_create,
         data::notes::note_update,
@@ -328,6 +338,8 @@ pub fn run() {
             let restore_attempted = backup::startup::on_app_ready(app.handle())?;
             // Right after: WAL is applied by Rust before any data command can run (never fails).
             data::bootstrap::at_startup(app.handle());
+            // Then the trash past its 30 days, before the scheduler (never fails).
+            data::trash::at_startup(app.handle());
             tray::setup(app.handle())?;
             schedule::start(app.handle())?;
             refresh_autostart(app.handle());
@@ -483,6 +495,7 @@ mod tests {
             "backup::commands::config_import_pick",
             "backup::commands::config_import_apply",
             "backup::commands::dashboard_delete",
+            "backup::commands::trash_purge",
             "weather::weather_forecast",
             "weather::weather_geocode",
             "net::targets::commands::net_target_list",
@@ -545,6 +558,10 @@ mod tests {
             "data::widgets::widget_update_layout",
             "data::widgets::widget_find_first_of_type",
             "data::widgets::widget_delete",
+            "data::trash::trash_widget",
+            "data::trash::trash_dashboard",
+            "data::trash::trash_list",
+            "data::trash::trash_restore",
             "data::notes::note_get",
             "data::notes::note_create",
             "data::notes::note_update",
@@ -635,6 +652,7 @@ mod tests {
             "config_import_pick",
             "config_import_apply",
             "dashboard_delete",
+            "trash_purge",
             "time_validate",
             "time_expand",
             "reminder_list",
@@ -678,6 +696,10 @@ mod tests {
             "widget_update_layout",
             "widget_find_first_of_type",
             "widget_delete",
+            "trash_widget",
+            "trash_dashboard",
+            "trash_list",
+            "trash_restore",
             "note_get",
             "note_create",
             "note_update",
@@ -808,9 +830,14 @@ mod tests {
         let wal = production
             .find("data::bootstrap::at_startup(")
             .expect("at_startup");
+        let erase = production
+            .find("data::trash::at_startup(")
+            .expect("trash erasure");
         let tray = production.find("tray::setup(").expect("tray");
         let start = production.find("schedule::start(").expect("schedule start");
         assert!(ready < wal, "at_startup must come after on_app_ready");
+        assert!(wal < erase, "the trash is erased after the WAL mode");
+        assert!(erase < start, "the trash is erased before the scheduler");
         assert!(wal < tray, "at_startup must come before tray::setup");
         assert!(tray < start, "schedule::start must come after tray::setup");
     }

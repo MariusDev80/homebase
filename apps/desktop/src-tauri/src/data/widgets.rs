@@ -121,7 +121,10 @@ fn to_dto(row: Row) -> WidgetDto {
     }
 }
 
-async fn fetch(conn: &mut SqliteConnection, id: &str) -> Result<Option<WidgetDto>, DataError> {
+pub(super) async fn fetch(
+    conn: &mut SqliteConnection,
+    id: &str,
+) -> Result<Option<WidgetDto>, DataError> {
     let row = sqlx::query_as::<_, Row>(SELECT_ONE_SQL)
         .bind(id)
         .fetch_optional(conn)

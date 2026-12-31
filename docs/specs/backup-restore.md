@@ -741,7 +741,7 @@ backup.kind.daily               Quotidienne
 backup.kind.pre-migration       Avant mise à jour
 backup.kind.pre-restore         Avant restauration
 backup.kind.pre-import          Avant import
-backup.kind.pre-delete          Avant suppression d'un tableau
+backup.kind.pre-delete          Avant une suppression définitive
 backup.label.dbOnly             Base seulement
 backup.label.damaged            Endommagée
 backup.label.tooNew             Version plus récente

@@ -147,6 +147,7 @@ Un élément en corbeille disparaît de chaque ligne ci-dessous. « Filtré par 
 | `trash_purge { groupIds }` | effacement définitif des groupes nommés, après l'archive (T-Q2) |
 
 - `groupId` vient du front, comme les autres identifiants créés.
+- Un widget `trash_detached` sans `placement` est refusé (`conflict`) : son tableau est arbitraire. `trash_purge` ignore les groupes inconnus si l'un des autres existe. Aucun tableau visible pour un widget à rattacher : rien n'est effacé.
 - `trash_widget` écrit `trash_detached = 0` explicitement (revue de C1).
 - Un test compare les commandes `dashboard_*`, `widget_*`, `note_*`, `todo_*` et `trash_*` de `lib.rs` à la liste couverte par `trash_visibility_tests.rs`, pour qu'aucune ne soit oubliée (C2, revue de C1).
 - `trash_widget` et `trash_dashboard` remplacent `widget_delete` et `dashboard_delete`, qui sont **retirées** avec leurs permissions. `BackupKind::PreDelete` reste, pour l'archive de `trash_purge` et les archives existantes.
@@ -172,7 +173,7 @@ Dans la transaction existante (`BEGIN IMMEDIATE`), les `DELETE` deviennent une m
 7. Supprimer le groupe s'il est vide.
 8. Contrôle final : tous les tableaux et widgets du fichier sont visibles, sinon tout est annulé.
 
-**Comment changer un identifiant** : dans la transaction, `PRAGMA defer_foreign_keys = ON`, puis `UPDATE` de l'identifiant et de la référence dans chaque table enfant. Pas de copie de ligne : elle oublierait les colonnes ajoutées plus tard (titre et apparence au lot 3). Vérifié sur SQLite : la validation refuse un enfant oublié, et le réglage retombe de lui-même. À confirmer avec sqlx par un test en C3.
+**Comment changer un identifiant** : dans la transaction, `PRAGMA defer_foreign_keys = ON`, puis `UPDATE` de l'identifiant et de la référence dans chaque table enfant. Pas de copie de ligne : elle oublierait les colonnes ajoutées plus tard (titre et apparence au lot 3). Le réglage retombe de lui-même. La validation refuse un enfant oublié **seulement si l'ancien identifiant n'est pas repris** ; or l'import le reprend, et l'enfant se rattacherait sans erreur au nouvel élément (constaté en C3). La protection est donc la garde de T-P4 ci-dessous.
 
 **Ce qui suit un changement d'identifiant (T-P4)**
 - Notes et listes sont rattachées au nouvel identifiant du widget, et les widgets à celui du tableau. Les tâches suivent leur liste, dont l'identifiant ne change pas. Le `noteId` de la configuration du widget reste donc valable.
@@ -187,6 +188,8 @@ Dans la transaction existante (`BEGIN IMMEDIATE`), les `DELETE` deviennent une m
 ### 5.3 Effacement après 30 jours
 - Au démarrage, après `on_app_ready` et l'activation de WAL, avant le planificateur. Une erreur est journalisée et ne bloque jamais le lancement.
 - **Après une restauration de sauvegarde**, le délai repart. Sans cela, restaurer une vieille sauvegarde pour retrouver une note supprimée l'effacerait aussitôt.
+  - Restauration appliquée à ce démarrage : le délai part de l'échange, connu en mémoire, sans dépendre du marqueur, qui peut être périmé si son écriture a échoué (revue de C2).
+  - Fermer le bandeau de restauration refait d'abord le report ; s'il échoue, le marqueur reste (revue de C2).
   - Marqueur `last-restore.json` avec le résultat « appliquée » : `purge_after` devient au moins la date de cette restauration + 30 jours. Le calcul part d'une date fixe : le refaire à chaque démarrage ne repousse rien de plus, même si le bandeau de restauration n'est jamais fermé.
   - Restauration tentée à ce démarrage mais marqueur illisible : maintenant + 30 jours.
   - Si ce report échoue, aucun effacement n'a lieu.

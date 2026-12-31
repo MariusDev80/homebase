@@ -186,7 +186,7 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
   - [x] (O, `architect`) Relire la spec avant C1 (2026-12-31 : OK avec corrections, intégrées)
   - [x] (Marius) Feu vert sur la version corrigée (2026-12-31)
   - [x] (S, revue O) C1 : migration V15, vues `live_*`, lectures et écritures de `src/data/`, gardes (revu ; texte de V15 figé le 2026-12-31)
-  - [ ] (S, revue O) C2 : commandes `trash_*`, effacement après 30 jours, archive avant effacement
+  - [x] (S, revue O) C2 : commandes `trash_*`, effacement après 30 jours, archive avant effacement (revu)
   - [ ] (S, revue O) C3 : import de configuration vers la corbeille
   - [ ] (S, revue O) C4 : menu « ⋯ », bandeau « Annuler », Ctrl+Z
   - [ ] (S, revue O) C5 : Réglages › Corbeille, restauration, choix du tableau

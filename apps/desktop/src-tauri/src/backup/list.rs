@@ -103,8 +103,9 @@ pub fn list_backups(root: &DataRoot) -> Vec<BackupInfo> {
     found.into_iter().map(|(_, info)| info).collect()
 }
 
-/// Most recent complete archive: ignores damaged archives, `pre-migration`, `pre-import`, `pre-delete`
-/// and those dated more than one hour in the future.
+/// Most recent complete archive for the daily backup: ignores damaged archives, the migration and
+/// safety pools (a safety copy never delays the daily one, spec trash 5.4) and those dated more
+/// than one hour in the future.
 pub fn newest_full_backup(backups: &[BackupInfo], now: Timestamp) -> Option<&BackupInfo> {
     let limit = now.checked_add(SignedDuration::from_hours(1)).ok()?;
     backups
@@ -112,9 +113,7 @@ pub fn newest_full_backup(backups: &[BackupInfo], now: Timestamp) -> Option<&Bac
         .filter(|b| {
             !b.damaged
                 && b.includes_images == Some(true)
-                && b.kind.pool() != Pool::Migration
-                && b.kind != BackupKind::PreImport
-                && b.kind != BackupKind::PreDelete
+                && !matches!(b.kind.pool(), Pool::Migration | Pool::Safety)
         })
         .filter(|b| BackupName::parse(&b.id).is_some_and(|n| n.created_at <= limit))
         .max_by(|a, b| a.created_at.cmp(&b.created_at))
@@ -204,11 +203,13 @@ mod tests {
             Some(&valid_old.id)
         );
 
+        // A safety copy, even complete and recent, does not count.
         let restore = create(&root, "2026-10-21T11:00:00.000Z", BackupKind::PreRestore);
+        assert_eq!(restore.includes_images, Some(true));
         let list = list_backups(&root);
         assert_eq!(
             newest_full_backup(&list, now).map(|b| &b.id),
-            Some(&restore.id)
+            Some(&valid_old.id)
         );
 
         // Within the one hour tolerance.

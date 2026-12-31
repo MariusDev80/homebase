@@ -14,7 +14,10 @@ use super::names::{BackupKind, BackupName};
 use super::restore_consent::{restore_with_consent, RestoreEnv, RestoreSource};
 use super::sqlite::supported_schema_version;
 use super::status::{acknowledge, read_status};
+use super::trash_purge::purge_trash;
 use super::BackupState;
+use crate::data::trash::{postpone_before_acknowledge, EraseError};
+use crate::data::DataCtx;
 use crate::net::targets::consent::{ConsentGate, MainWindow, NativePrompt};
 use std::fs;
 use std::sync::Arc;
@@ -126,6 +129,22 @@ pub async fn backup_pick_external<R: tauri::Runtime>(
 /// Removes `last-restore`, `db-missing` and `pre-migration-failed`.
 #[tauri::command]
 pub async fn backup_acknowledge(state: tauri::State<'_, BackupState>) -> Result<(), BackupError> {
+    acknowledge_markers(&state).await
+}
+
+/// After an applied restoration, the trash is postponed again first (spec trash 5.3): a failure
+/// keeps the markers. No backup lock: one idempotent statement, like any data write.
+pub(crate) async fn acknowledge_markers(state: &BackupState) -> Result<(), BackupError> {
+    let ctx = DataCtx::from_backup(state);
+    postpone_before_acknowledge(&ctx, &state.root, state.swap_info.as_ref())
+        .await
+        .map_err(|e| {
+            if state.is_restart_pending() {
+                BackupError::RestartPending
+            } else {
+                EraseError::Data(e).into()
+            }
+        })?;
     let root = state.root.clone();
     blocking(move || acknowledge(&root)).await??;
     Ok(())
@@ -192,4 +211,13 @@ pub async fn dashboard_delete(
     id: String,
 ) -> Result<(), BackupError> {
     delete_dashboard(&state, &id).await
+}
+
+/// Erases the named trash groups for good, after a `pre-delete` backup.
+#[tauri::command]
+pub async fn trash_purge(
+    state: tauri::State<'_, BackupState>,
+    group_ids: Vec<String>,
+) -> Result<u32, BackupError> {
+    purge_trash(&state, &group_ids).await
 }

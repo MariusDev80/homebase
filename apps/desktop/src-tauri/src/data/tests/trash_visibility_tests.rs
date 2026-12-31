@@ -13,6 +13,7 @@ use crate::data::dashboards::*;
 use crate::data::error::DataError;
 use crate::data::notes::*;
 use crate::data::todos::*;
+use crate::data::trash::{trash_one_dashboard, trash_one_widget};
 use crate::data::widgets::*;
 use crate::data::{MAX_DASHBOARDS, MAX_WIDGETS, MAX_WIDGETS_PER_DASHBOARD};
 
@@ -498,6 +499,18 @@ fn writes_on_the_trash_are_refused_and_change_nothing() {
         assert_eq!(run(reorder_todos(ctx, &list, &reversed)), Ok(()));
         assert_eq!(run(clear_completed(ctx, &list)), Ok(0));
     }
+    // What is hidden cannot be trashed again.
+    for w in TRASHED_WIDGETS {
+        assert_eq!(
+            run(trash_one_widget(ctx, &uid(NEW), &uid(w))).err(),
+            GONE_ROW,
+            "{w}"
+        );
+    }
+    assert_eq!(
+        run(trash_one_dashboard(ctx, &uid(NEW), &gone)).err(),
+        GONE_ROW
+    );
     assert_eq!(snapshot(&f), before);
 }
 
@@ -641,4 +654,75 @@ fn dashboard_delete_counts_visible_dashboards_only() {
     );
     assert_eq!(list_backups(&state.root).len(), 0);
     assert_eq!(snapshot(&f), before);
+}
+
+/// Every command able to see or change the filtered data. A new one must be added here, with its
+/// behaviour towards the trash covered in this file or in `trash_tests.rs`.
+const COVERED_COMMANDS: &[&str] = &[
+    "dashboard_create",
+    "dashboard_create_with_widgets",
+    "dashboard_delete",
+    "dashboard_ensure_default",
+    "dashboard_get",
+    "dashboard_list",
+    "dashboard_update",
+    "dashboard_update_theme",
+    "note_create",
+    "note_delete",
+    "note_get",
+    "note_search",
+    "note_update",
+    "todo_clear_completed",
+    "todo_create",
+    "todo_delete",
+    "todo_due",
+    "todo_list_create",
+    "todo_list_for_widget",
+    "todo_list_items",
+    "todo_overdue",
+    "todo_reorder",
+    "todo_repeating_due",
+    "todo_search",
+    "todo_set_completed",
+    "todo_shift_repeat_due",
+    "todo_update",
+    "trash_dashboard",
+    "trash_list",
+    "trash_purge",
+    "trash_restore",
+    "trash_widget",
+    "widget_create",
+    "widget_delete",
+    "widget_find_first_of_type",
+    "widget_get",
+    "widget_list",
+    "widget_update_config",
+    "widget_update_layout",
+];
+
+#[test]
+fn every_registered_command_of_the_filtered_data_is_declared_here() {
+    let source = include_str!("../../lib.rs");
+    let lists: Vec<Vec<&str>> = source
+        .split("tauri::generate_handler![")
+        .skip(1)
+        .map(|rest| {
+            let block = rest.split(']').next().expect("end of the list");
+            let mut names: Vec<&str> = block
+                .split(',')
+                .filter_map(|path| path.trim().rsplit("::").next())
+                .filter(|name| {
+                    ["dashboard_", "widget_", "note_", "todo_", "trash_"]
+                        .iter()
+                        .any(|prefix| name.starts_with(prefix))
+                })
+                .collect();
+            names.sort_unstable();
+            names
+        })
+        .collect();
+    assert_eq!(lists.len(), 2, "debug and release");
+    for list in lists {
+        assert_eq!(list, COVERED_COMMANDS);
+    }
 }
