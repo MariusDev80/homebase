@@ -1,6 +1,6 @@
 # Spec : rappels fiables (refonte, lot 2)
 
-- **Statut** : relue par un second architecte le 2026-12-31, corrections intégrées ; reste à trancher par Marius : R-Q1 (§2.2). Aucun code avant la validation de Marius.
+- **Statut** : relue par un second architecte le 2026-12-31, corrections intégrées ; toutes les décisions sont prises par Marius (§2.1 et §2.2). Le code attend la fusion de la corbeille et du lot 6.
 - **Source** : `docs/specs/redesign.md`, « Lot 2 ». Contexte : `timers-reminders.md`, `timers-ringing.md`, ADR-003 §3.10.
 - **Amende** : `timers-reminders.md`, `timers-ringing.md`, `typed-data-commands.md` et `DESIGN.md`, plus une précision dans `trash.md` (liste exacte au §13).
 - **Dépend de** : V15 (corbeille, figée) ; corbeille et lot 6 (`tint-contrast.md`) fusionnés avant tout code de ce lot.
@@ -40,12 +40,9 @@ Exclu : savoir si Windows bloque les notifications ; une option de son par rappe
 - **R-8** Un rappel manqué de plus de 5 minutes ne sonne pas au retour.
 - **R-9** L'avertissement de « Quitter » et la section « Manqués » restent.
 
-### 2.2 À prendre par Marius
+### 2.2 Durée de la sonnerie du Pomodoro
 
-- **R-Q1. Combien de temps sonne la fin d'une phase de Pomodoro si personne ne réagit ?**
-  a) (recommandé) Une minute, comme un rappel : rien n'est à valider, et la notification et le widget restent visibles.
-  b) 10 minutes, comme un minuteur.
-  La spec est écrite avec a. Passer à b ne change que la constante `RING_POMODORO` et ses tests.
+- **R-10 (R-Q1, Marius, 2026-12-31)** La fin d'une phase de Pomodoro sonne une minute si personne ne réagit, comme un rappel. C'est la constante `RING_POMODORO`.
 
 ### 2.3 Techniques
 
@@ -130,7 +127,7 @@ L'état devient une table `RingItem` → (nom, échéance), vide quand rien ne s
 |---|---|---|
 | `RING_MAX` | 10 minutes | minuteurs **et alarmes** de Minuteurs (`reminders.alarm`), comme aujourd'hui |
 | `RING_REMINDER` | 1 minute | rappels |
-| `RING_POMODORO` | `RING_REMINDER` | fins de phase (R-Q1) |
+| `RING_POMODORO` | `RING_REMINDER` | fins de phase (R-10) |
 
 - Un nouvel élément ne prolonge ni ne raccourcit plus les autres (amende T-D8).
 - Assertion à la compilation : `MAX_SLEEP` (30 s) est inférieur à `RING_REMINDER`. Une sonnerie démarrée par une commande qui ne réveille pas le thread est ainsi vue avant sa fin.

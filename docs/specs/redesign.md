@@ -94,7 +94,7 @@ Homebase fait sonner lui-même ses rappels, sans dépendre des notifications de 
 
 - Rappels et Pomodoro utilisent le même système de son que les minuteurs. Tous les rappels sonnent, sans option.
 - La notification Windows reste un simple affichage, sans son. Homebase ne cherche pas à savoir si Windows la bloque.
-- La sonnerie d’un rappel s’arrête seule après une minute.
+- La sonnerie d’un rappel ou d’une fin de phase du Pomodoro s’arrête seule après une minute.
 - Une sonnerie peut être arrêtée depuis n’importe quelle page, même sans le widget concerné sur le tableau.
 - Un mode sourdine, dans les Réglages, coupe toutes les sonneries : rappels, Pomodoro, minuteurs et alarmes. Les notifications d’habitudes deviennent aussi silencieuses.
 - Quand la sourdine est active, une icône le montre sur toutes les pages.
