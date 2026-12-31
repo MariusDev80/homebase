@@ -185,7 +185,7 @@ On reprend exactement les formes de l'ADR-003 §8.9 : `src/time/{clock,formats,e
 |---|---|
 | `pre-migration` (base seule) | Base présente, avec une version ≥ 1 et inférieure à celle du binaire. **Base absente : rien, pas de marqueur.** En cas d'échec, le démarrage continue et le marqueur `pre-migration-failed` est posé |
 | `pre-restore` (complète), `pre-import` (base seule) | Avant les deux opérations destructrices |
-| `pre-delete` (base seule) | Juste avant la suppression d'un tableau de bord (commande `dashboard_delete`), après contrôle que le tableau existe et n'est pas le dernier ; son échec annule la suppression |
+| `pre-delete` (base seule) | Juste avant un effacement définitif de la corbeille (commande `trash_purge`, spec trash) ; son échec annule l'effacement. La mise en corbeille et l'effacement automatique après 30 jours n'en prennent pas |
 | `daily` (complète, décision de Marius) | Fil Rust : 2 min après le démarrage, puis toutes les heures. Une sauvegarde est faite si aucune archive complète **non endommagée** n'a moins de 24 h. Un échec est enregistré dans `lastAutoError` |
 
 ### D8. R6 : base absente alors que des sauvegardes existent
@@ -658,7 +658,7 @@ pub enum ImportProblem { NotConfig, NotUtf8, NoDashboard, TooManyDashboards, Too
     InvalidConfigVersion, InvalidIcon, InvalidTheme, InvalidSettingKey, SecretSetting, InvalidSettingValue, Constraint }
 ```
 
-- `BackupError::LastDashboard` (`last_dashboard`), renvoyé par `dashboard_delete`.
+- ~~`BackupError::LastDashboard`~~ : retiré avec `dashboard_delete` (spec trash, C4).
 - `ImportProblem::InvalidTheme` (`invalid_theme`), renvoyé par `validate_plan` pour un thème de tableau qui n'est pas un objet, trop long ou de version hors 1 à 10 000 (spec dashboard-theme).
 - `StorageFull` → `DiskFull` (S6) ; `sqlx::Error` → `Database`.
 - Messages bruts : seulement dans `eprintln!`.

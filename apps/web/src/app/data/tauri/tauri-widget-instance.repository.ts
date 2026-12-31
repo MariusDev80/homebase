@@ -61,8 +61,4 @@ export class TauriWidgetInstanceRepository implements WidgetInstanceRepository {
     });
     return row === null || row === undefined ? null : toWidgetInstance(row);
   }
-
-  remove(id: string): Promise<boolean> {
-    return invokeCommand<boolean>('widget_delete', { id });
-  }
 }

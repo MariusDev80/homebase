@@ -19,7 +19,6 @@ import { dashboardIconClass } from '../dashboard/dashboard-icons';
 import { DashboardListStore } from '../dashboard/dashboard-list.store';
 import { DashboardStore } from '../dashboard/dashboard.store';
 import { DashboardFormDialogComponent } from './dashboard-form-dialog.component';
-import { DashboardDeleteDialogComponent } from './dashboard-delete-dialog.component';
 import { WidgetPickerDialogComponent } from './widget-picker-dialog.component';
 import { DashboardThemeFlow } from '../dashboard/dashboard-theme-flow';
 import { DashboardThemeDialogComponent } from './dashboard-theme-dialog.component';
@@ -49,7 +48,6 @@ const MENU_MIN_ROOM = 96;
     RouterLinkActive,
     TranslocoPipe,
     DashboardFormDialogComponent,
-    DashboardDeleteDialogComponent,
     WidgetPickerDialogComponent,
     DashboardThemeDialogComponent,
   ],
@@ -71,7 +69,6 @@ export class SidebarComponent {
   protected readonly menu = signal<BubbleMenu | null>(null);
   /** Dialog state: `dashboard` null creates, otherwise edits. */
   protected readonly form = signal<{ readonly dashboard: Dashboard | null } | null>(null);
-  protected readonly removal = signal<{ readonly dashboard: Dashboard } | null>(null);
   protected readonly announcement = signal('');
   protected readonly flow = inject(WidgetAddFlow);
   protected readonly themeFlow = inject(DashboardThemeFlow);
@@ -308,30 +305,33 @@ export class SidebarComponent {
     this.form.set({ dashboard: null });
   }
 
-  protected openRemove(): void {
+  /** Moves the dashboard of the menu to the trash, without confirmation. */
+  protected async removeDashboard(): Promise<void> {
     const target = this.menu()?.dashboard;
     if (!target || !this.list.canRemove()) return;
     // `trigger` is still the bubble of the menu.
-    this.menu.set(null);
-    this.hideLabel();
-    this.removal.set({ dashboard: target });
-  }
-
-  /** `deleted`: the dashboard is gone; the focus goes to the active bubble, else the `+`. */
-  protected onRemovalClosed(deleted: boolean): void {
     const trigger = this.trigger;
     this.trigger = null;
-    this.removal.set(null);
+    this.menu.set(null);
+    this.hideLabel();
+    let deleted = false;
+    try {
+      const { TrashService } = await import('../trash/trash.service');
+      deleted = await this.injector.get(TrashService).trashDashboard(target);
+    } catch (error: unknown) {
+      console.error('Could not delete the dashboard', error);
+    }
+    // Deleted: the active bubble, else the `+`. Else back to where the menu was opened.
     afterNextRender(
       () => {
         const root = this.host.nativeElement;
-        const target = deleted
-          ? (root.querySelector<HTMLElement>('[data-dashboard-id][aria-current="page"]') ??
-            root.querySelector<HTMLElement>('[data-testid="sidebar-add-dashboard"]'))
+        const active = root.querySelector<HTMLElement>('[data-dashboard-id][aria-current="page"]');
+        const fallback = deleted
+          ? root.querySelector<HTMLElement>('[data-testid="sidebar-add-dashboard"]')
           : trigger?.isConnected
             ? trigger
             : null;
-        target?.focus();
+        (deleted ? (active ?? fallback) : (fallback ?? active))?.focus();
       },
       { injector: this.injector },
     );

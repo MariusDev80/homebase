@@ -297,7 +297,7 @@ describe('DashboardThemeDialogComponent', () => {
 
     it('keeps a panel reopened on another dashboard open when an older write returns (C11)', async () => {
       await repository.create({ name: 'Pro' });
-      await list.afterRemoval();
+      await list.reload();
       const first = repository.items[0]?.id as string;
       const second = repository.items[1]?.id as string;
       const { spy, release } = gateWrite();

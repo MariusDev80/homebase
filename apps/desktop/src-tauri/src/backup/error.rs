@@ -12,8 +12,6 @@ pub enum BackupError {
     Busy,
     RestartPending,
     NotFound,
-    /// `dashboard_delete` refused: it is the only dashboard left.
-    LastDashboard,
     /// The trash holds as many groups as it may: a configuration import is refused.
     TrashFull,
     InvalidId,

@@ -225,17 +225,27 @@ export class DashboardStore implements WidgetConfigWriter {
     return record;
   }
 
-  async remove(id: string): Promise<void> {
-    // The displayed layout is read before the removal: the others must not move (D3).
-    const displayed = new Map(this.layout().placed);
-    await this.instanceRepository.remove(id);
+  /** Drops the widget just moved to the trash; the others stay where they are displayed (D3). */
+  dropTrashed(id: string): void {
     // L20: a removed TODO widget takes its tasks with it (any type: the calendar reloads anyway).
     this.calendarChanges.notify('dashboard');
-    this.persistedGrids.delete(id);
-    this.layoutPending.delete(id);
+    if (!this.instancesState().some((i) => i.id === id)) return;
+    const displayed = new Map(this.layout().placed);
     displayed.delete(id);
-    this.instancesState.update((list) => list.filter((i) => i.id !== id));
+    this.dropMoved([id]);
     this.applyDisplayed(displayed);
+  }
+
+  /** Shows again the restored widgets that belong to the open dashboard. */
+  restoreWidgets(records: readonly WidgetInstanceRecord[]): void {
+    const dashboardId = this.dashboardState()?.id;
+    const back = records.filter((r) => r.dashboardId === dashboardId);
+    if (back.length === 0) return;
+    for (const r of back) this.persistedGrids.set(r.id, { ...r.grid });
+    const ids = new Set(back.map((r) => r.id));
+    this.instancesState.update((list) =>
+      [...list.filter((i) => !ids.has(i.id)), ...back].sort(compareInstances),
+    );
   }
 
   async resetConfig(id: string): Promise<void> {

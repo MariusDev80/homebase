@@ -1,5 +1,5 @@
-//! Dashboard commands (spec typed-data-commands 4.5.2). `dashboard_delete` stays in `backup/`
-//! (the only user-requested deletion, with its `pre-delete` archive): there is no `DELETE` here.
+//! Dashboard commands (spec typed-data-commands 4.5.2). There is no `DELETE` here: a dashboard is
+//! deleted by `trash_dashboard` (`data/trash.rs`).
 //! The overflow of a dashboard goes through [`create_with_widgets`], one transaction.
 
 use super::error::DataError;

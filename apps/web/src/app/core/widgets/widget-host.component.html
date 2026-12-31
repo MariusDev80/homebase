@@ -3,6 +3,7 @@
   class="box h-full"
   tabindex="-1"
   data-testid="widget-card"
+  [attr.inert]="deleting() ? '' : null"
   [class.is-highlighted]="highlighted() || isNew()"
 >
   <header class="box-header">
@@ -25,25 +26,27 @@
         <i class="pi pi-arrows-alt" aria-hidden="true"></i>
       </button>
     </span>
-    <h2 class="flex-1 truncate">{{ def ? (def.titleKey | transloco) : instance().widgetType }}</h2>
+    <h2 class="flex-1 truncate">{{ name() }}</h2>
     <button
       type="button"
-      #removeButton
+      #menuButton
       class="btn btn-invisible btn-icon btn-compact"
-      data-testid="widget-remove"
-      [attr.aria-label]="'widgetHost.remove' | transloco"
-      [attr.title]="'widgetHost.remove' | transloco"
-      (click)="remove()"
+      data-testid="widget-menu"
+      aria-haspopup="menu"
+      [attr.aria-expanded]="menuAnchor() !== null"
+      [attr.aria-label]="menuLabel()"
+      [attr.title]="menuLabel()"
+      (click)="toggleMenu()"
     >
-      <i class="pi pi-trash" aria-hidden="true"></i>
+      <i class="pi pi-ellipsis-h" aria-hidden="true"></i>
     </button>
   </header>
 
   <div class="box-body">
-    @if (actionFailed()) {
+    @if (actionError(); as key) {
       <p role="alert" data-testid="widget-action-error" class="flash flash-danger mb-3">
         <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
-        {{ 'widgetHost.actionError' | transloco }}
+        {{ key | transloco }}
       </p>
     }
     @let s = state();
@@ -90,4 +93,11 @@
   }}</span>
 </section>
 
-<p-confirmdialog />
+<app-widget-menu
+  [items]="menuItems()"
+  [anchor]="menuAnchor()"
+  [opener]="menuButton"
+  [label]="menuLabel()"
+  (chosen)="onMenuChoice($event)"
+  (closed)="menuAnchor.set(null)"
+/>

@@ -1,8 +1,13 @@
 import { ApplicationInitStatus } from '@angular/core';
 import { ComponentFixture, DeferBlockBehavior, TestBed } from '@angular/core/testing';
-import { By } from '@angular/platform-browser';
 import { Router, provideRouter } from '@angular/router';
-import { DASHBOARD_REPOSITORY, SETTINGS_REPOSITORY, WIDGET_INSTANCE_REPOSITORY } from '../../data';
+import {
+  DASHBOARD_REPOSITORY,
+  DataError,
+  SETTINGS_REPOSITORY,
+  WIDGET_INSTANCE_REPOSITORY,
+} from '../../data';
+import { TRASH_REPOSITORY } from '../../data/trash.tokens';
 import { DashboardListStore, MAX_DASHBOARDS } from '../dashboard/dashboard-list.store';
 import { DashboardStore } from '../dashboard/dashboard.store';
 import { DashboardThemeFlow } from '../dashboard/dashboard-theme-flow';
@@ -14,8 +19,10 @@ import { provideWidget } from '../widgets/widget-registry';
 import { provideAppI18n } from '../i18n';
 import { FakeDashboardRepository } from '../testing/fake-dashboard.repository';
 import { FakeSettingsRepository } from '../testing/fake-settings.repository';
+import { FakeTrashRepository } from '../testing/fake-trash.repository';
 import { FakeWidgetInstanceRepository } from '../testing/fake-widget-instance.repository';
-import { DashboardDeleteDialogComponent } from './dashboard-delete-dialog.component';
+import { UndoNotice } from '../trash/undo-notice';
+import { PendingWrites } from '../widgets/pending-writes';
 import { SidebarComponent } from './sidebar.component';
 
 function rect(top: number, height = 40, left = 8): DOMRect {
@@ -37,6 +44,7 @@ describe('SidebarComponent', () => {
   let el: HTMLElement;
   let repository: FakeDashboardRepository;
   let list: DashboardListStore;
+  let trash: FakeTrashRepository;
 
   async function setup(
     seed: readonly { name: string; icon?: string }[] = [{ name: 'Accueil' }],
@@ -44,6 +52,8 @@ describe('SidebarComponent', () => {
   ) {
     repository = new FakeDashboardRepository();
     for (const item of seed) await repository.create(item);
+    const instances = new FakeWidgetInstanceRepository();
+    trash = new FakeTrashRepository(repository, instances);
     TestBed.configureTestingModule({
       imports: [SidebarComponent],
       deferBlockBehavior: DeferBlockBehavior.Playthrough,
@@ -53,7 +63,8 @@ describe('SidebarComponent', () => {
         provideRouter([{ path: '**', children: [] }]),
         { provide: DASHBOARD_REPOSITORY, useValue: repository },
         { provide: SETTINGS_REPOSITORY, useValue: new FakeSettingsRepository() },
-        { provide: WIDGET_INSTANCE_REPOSITORY, useValue: new FakeWidgetInstanceRepository() },
+        { provide: WIDGET_INSTANCE_REPOSITORY, useValue: instances },
+        { provide: TRASH_REPOSITORY, useValue: trash },
       ],
     });
     await TestBed.compileComponents();
@@ -118,7 +129,7 @@ describe('SidebarComponent', () => {
       if (!first || !second) throw new Error('seed');
       repository.items[0] = { ...first, sortOrder: 5 };
       repository.items[1] = { ...second, sortOrder: 1 };
-      await list.afterRemoval();
+      await list.reload();
       await flush();
       expect(bubbles().map((b) => b.getAttribute('aria-label'))).toEqual(['Pro', 'Accueil']);
     });
@@ -127,7 +138,7 @@ describe('SidebarComponent', () => {
       const first = repository.items[0];
       if (!first) throw new Error('seed');
       repository.items[0] = { ...first, icon: 'unknown-icon' };
-      await list.afterRemoval();
+      await list.reload();
       await flush();
       expect(bubbles()[0]?.querySelector('i')?.className).toBe('pi pi-th-large');
       expect(repository.items[0]?.icon).toBe('unknown-icon');
@@ -343,7 +354,7 @@ describe('SidebarComponent', () => {
       // Two dashboards: the removal is enabled and focusable.
       const [edit, remove] = menuItems();
       expect(remove?.disabled).toBe(false);
-      expect(remove?.textContent).toContain('Supprimer…');
+      expect(remove?.textContent).toContain('Supprimer');
       const press = (key: string): void => {
         (document.activeElement as HTMLElement).dispatchEvent(
           new KeyboardEvent('keydown', { key, bubbles: true }),
@@ -359,44 +370,61 @@ describe('SidebarComponent', () => {
       expect(document.activeElement).toBe(edit);
     });
 
-    it('opens the deletion dialog from "Supprimer…" and gives the focus back on cancel', async () => {
-      const bubble = bubbles()[1] as HTMLElement;
-      await rightClick(bubble);
+    const choose = async (index: number): Promise<void> => {
+      await rightClick(bubbles()[index] as HTMLElement);
       menuItems()[1]?.click();
       await flush();
-      await vi.waitFor(() => {
-        fixture.detectChanges();
-        expect(document.querySelector('[data-testid="dashboard-delete-dialog"]')).not.toBeNull();
-      });
-      expect(menu()).toBeNull();
-      (
-        document.querySelector('[data-testid="dashboard-delete-cancel"]') as HTMLButtonElement
-      ).click();
-      await flush();
-      await vi.waitFor(() => expect(document.activeElement).toBe(bubble));
-      expect(document.querySelector('[data-testid="dashboard-delete-dialog"]')).toBeNull();
+    };
+    const notice = () => TestBed.inject(UndoNotice).current();
+
+    it('moves a dashboard to the trash at once, then focuses the + bubble', async () => {
+      const id = repository.items[1]?.id as string;
+      await choose(1);
+      await vi.waitFor(() => expect(document.activeElement).toBe(addButton()));
+      expect(document.querySelector('.p-dialog')).toBeNull();
+      expect(trash.size).toBe(1);
+      expect(bubbles().map((b) => b.getAttribute('aria-label'))).toEqual(['Accueil']);
+      expect(notice()).toMatchObject({ kind: 'dashboard', name: 'Pro', dashboardId: id });
+      expect(TestBed.inject(AppLock).isLocked()).toBe(false);
     });
 
-    it('focuses the + bubble after a deletion when no bubble is active', async () => {
-      await rightClick(bubbles()[1] as HTMLElement);
-      menuItems()[1]?.click();
-      await flush();
-      await vi.waitFor(() => {
-        fixture.detectChanges();
-        expect(
-          fixture.debugElement.query(By.directive(DashboardDeleteDialogComponent)),
-        ).toBeTruthy();
+    it('leaves the open dashboard, locks, saves the inputs, then trashes and rereads', async () => {
+      const [first, second] = repository.items;
+      const router = TestBed.inject(Router);
+      await router.navigateByUrl(`/dashboards/${first?.id}`);
+      const calls: string[] = [];
+      const lock = TestBed.inject(AppLock);
+      TestBed.inject(PendingWrites).register(async () => {
+        calls.push(`flush ${lock.locked()} ${router.url.endsWith(second?.id as string)}`);
       });
-      fixture.debugElement
-        .query(By.directive(DashboardDeleteDialogComponent))
-        .componentInstance.closed.emit(true);
-      await flush();
-      await vi.waitFor(() => expect(document.activeElement).toBe(addButton()));
+      const original = trash.trashDashboard.bind(trash);
+      vi.spyOn(trash, 'trashDashboard').mockImplementation((group, id) => {
+        calls.push('trash');
+        return original(group, id);
+      });
+      await choose(0);
+      await vi.waitFor(() => expect(notice()).not.toBeNull());
+      expect(calls).toEqual(['flush delete true', 'trash']);
+      expect(lock.isLocked()).toBe(false);
+    });
+
+    it.each([
+      [new DataError('trash_full', 'full'), 'dashboards.remove.trashFull'],
+      [new DataError('unknown', 'x'), 'dashboards.remove.error'],
+    ])('keeps the dashboard and reports the failure %s', async (error, messageKey) => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      trash.failNext(error);
+      await choose(1);
+      await vi.waitFor(() => expect(TestBed.inject(UndoNotice).failure()).toBe(messageKey));
+      expect(notice()).toBeNull();
+      expect(bubbles()).toHaveLength(2);
+      expect(TestBed.inject(AppLock).isLocked()).toBe(false);
+      await vi.waitFor(() => expect(document.activeElement).toBe(bubbles()[1]));
     });
 
     it('labels the removal as impossible for the last dashboard', async () => {
       repository.items.splice(1, 1);
-      await list.afterRemoval();
+      await list.reload();
       await flush();
       await rightClick(bubbles()[0] as HTMLElement);
       expect(menuItems()[1]?.textContent).toContain('dernier tableau');

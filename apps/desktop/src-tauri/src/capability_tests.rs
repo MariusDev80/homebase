@@ -76,7 +76,6 @@ fn main_window_permissions_are_exactly_the_expected_ones() {
             "allow-config-export-save",
             "allow-config-import-pick",
             "allow-config-import-apply",
-            "allow-dashboard-delete",
             "allow-trash-purge",
             "allow-time-validate",
             "allow-time-expand",
@@ -120,7 +119,6 @@ fn main_window_permissions_are_exactly_the_expected_ones() {
             "allow-widget-update-config",
             "allow-widget-update-layout",
             "allow-widget-find-first-of-type",
-            "allow-widget-delete",
             "allow-trash-widget",
             "allow-trash-dashboard",
             "allow-trash-list",
@@ -400,21 +398,20 @@ fn schedule_commands_add_no_plugin_permission() {
 }
 
 /// Typed data commands (spec typed-data-commands, lot TC2: settings, dashboards, widget
-/// instances): 18 permissions, no more (`allow-dashboard-delete` is the older backup command).
+/// instances): 17 permissions, no more (`widget_delete` was removed, spec trash 5.1).
 #[test]
-fn data_commands_of_lot_tc2_add_exactly_eighteen_permissions() {
+fn data_commands_of_lot_tc2_keep_exactly_seventeen_permissions() {
     let data = permissions()
         .iter()
         .filter(|p| {
             p.as_str().is_some_and(|s| {
-                s != "allow-dashboard-delete"
-                    && (s.starts_with("allow-setting-")
-                        || s.starts_with("allow-dashboard-")
-                        || s.starts_with("allow-widget-"))
+                s.starts_with("allow-setting-")
+                    || s.starts_with("allow-dashboard-")
+                    || s.starts_with("allow-widget-")
             })
         })
         .count();
-    assert_eq!(data, 18);
+    assert_eq!(data, 17);
 }
 
 /// Typed data commands, lot TC3 (notes, shortcuts, todos, search included): 25 permissions.

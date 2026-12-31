@@ -166,6 +166,8 @@ La liste défile (jusqu'à 100 tableaux) ; une bulle CSS interne serait coupée.
 Clic droit, `Maj+F10` ou touche Menu sur la bulle : menu « Modifier… » (nom + icône, même formulaire que la création) et « Supprimer… ». `aria-describedby` annonce ces raccourcis. Dernier tableau : « Supprimer (impossible : dernier tableau) », désactivé. *Rejeté* : bouton ⋯ par bulle.
 
 ### D10. Suppression d'un tableau : confirmation forte, **sauvegarde `pre-delete`**, application figée (sauvegarde décidée par Marius)
+> **Remplacé par la spec trash (C4, 2026-12-31)** : le tableau part à la corbeille sans confirmation ni archive, avec « Annuler ». Restent vrais : jamais le dernier tableau, et l'application figée par `AppLock` (`delete`).
+
 Dialogue : nombre de widgets, notes et tâches supprimées, raccourcis conservés, case « Je comprends que cette suppression est définitive » qui seule active le bouton danger, focus initial sur Annuler. Tableau vide : pas de case. Dernier tableau jamais supprimable.
 
 Juste avant la suppression : **sauvegarde de sécurité de la base seule**, type `pre-delete`, dans la réserve de sécurité (5, partagée avec `pre-restore` et `pre-import`). **Son échec annule la suppression.** Sauvegarde et suppression sont faites par **une commande Rust unique** `dashboard_delete(id)`, sous le verrou de sauvegarde, comme `config_import_apply` : aucune fenêtre entre les deux, et le front ne peut pas supprimer sans sauvegarde. La commande vérifie **avant** la sauvegarde que le tableau existe et qu'il n'est pas le dernier : une suppression vouée à l'échec n'évince pas une sauvegarde de la réserve.
@@ -626,6 +628,8 @@ Dans `core/layout/`, tous en `p-dialog` `[modal]="true"`, `[closable]="false"`, 
 Radio d'icône : `<label class="icon-choice" [attr.title]="nom"><input class="sr-only" type="radio" name="dashboard-icon" ...><i aria-hidden="true"></i><span class="sr-only">nom</span></label>`. `.icon-choice` : 40 × 40 px, `:has(input:checked)` en accent, `:has(:focus-visible)` avec l'anneau de focus. Une icône inconnue (D11) ne coche rien et reste conservée.
 
 Après création : `router.navigate(['/dashboards', id])`, fermeture, focus sur `[data-dashboard-id]`. Après modification : focus rendu à la bulle.
+
+> **Remplacé par la spec trash (C4, 2026-12-31, §6.1)** : la suppression ci-dessous et la commande `dashboard_delete` n'existent plus.
 
 **Suppression** (seul `dashboard-delete-dialog`, chargé à la demande, importe `core/backup`) :
 1. si c'est le tableau courant : `await router.navigate` vers le voisin suivant, sinon le précédent ; échec → message, arrêt ;

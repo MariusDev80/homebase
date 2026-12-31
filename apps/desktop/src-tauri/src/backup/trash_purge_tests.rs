@@ -8,6 +8,7 @@ use super::list::list_backups;
 use super::names::{BackupKind, BackupName};
 use super::paths::DataRoot;
 use super::restore::{confirm_restore, stage_restore};
+use super::sqlite::supported_schema_version;
 use super::startup::startup_sequence;
 use super::status::{read_last_restore, write_last_restore, RestoreOutcome, RestoreReport};
 use super::test_support::run;
@@ -67,6 +68,9 @@ fn erases_after_a_database_only_archive() {
     assert_eq!(list.len(), 1);
     assert_eq!(list[0].kind, BackupKind::PreDelete);
     assert_eq!(list[0].includes_images, Some(false));
+    assert_eq!(list[0].image_count, Some(0));
+    assert_eq!(list[0].schema_version, Some(supported_schema_version()));
+    assert!(!list[0].damaged);
     assert_eq!(groups(&f), 1);
     assert_eq!(f.scalar("SELECT COUNT(*) FROM dashboards"), 1);
     assert_eq!(
@@ -301,6 +305,31 @@ fn a_complete_archive_holds_the_same_trash() {
         Ok(0)
     );
     assert_eq!(rows(&f), before);
+}
+
+/// The `pre-delete` archive shares the safety pool with the other safety copies.
+#[test]
+fn a_sixth_safety_backup_evicts_the_oldest_of_any_safety_type() {
+    let (f, state) = setup();
+    let ids: Vec<String> = (0..5)
+        .map(|i| {
+            f.clock.advance(SignedDuration::from_secs(60));
+            let kind = if i % 2 == 0 {
+                BackupKind::PreRestore
+            } else {
+                BackupKind::PreImport
+            };
+            run(create_backup(&state.root, f.clock.as_ref(), kind, &[]))
+                .expect("create")
+                .id
+        })
+        .collect();
+    f.clock.advance(SignedDuration::from_secs(60));
+    assert_eq!(run(purge_trash(&state, &[uid(G1)])), Ok(1));
+    let list = list_backups(&state.root);
+    assert_eq!(list.len(), 5);
+    assert!(list.iter().all(|b| b.id != ids[0]));
+    assert!(list.iter().any(|b| b.kind == BackupKind::PreDelete));
 }
 
 // ---- acknowledging the report of a restoration ----------------------------------------------

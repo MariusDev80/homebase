@@ -2,7 +2,6 @@ import { definePreset } from '@primeuix/themes';
 import base from '@primeuix/themes/aura/base';
 import badge from '@primeuix/themes/aura/badge';
 import button from '@primeuix/themes/aura/button';
-import confirmdialog from '@primeuix/themes/aura/confirmdialog';
 import dialog from '@primeuix/themes/aura/dialog';
 import ripple from '@primeuix/themes/aura/ripple';
 
@@ -13,7 +12,7 @@ import ripple from '@primeuix/themes/aura/ripple';
  *
  * Only the Aura component presets actually used are imported (the full Aura preset weighs ~100 kB).
  * When a new PrimeNG component is used, add its Aura preset to `components` below, including the
- * presets of the components it renders (ConfirmDialog -> Dialog, Button, Badge, Ripple).
+ * presets of the components it renders (Dialog -> Button, Ripple; Button -> Badge).
  * `scripts/check-primeng-presets.mjs` (run by `npm run lint`) fails when one is missing.
  */
 const radius = 'var(--hb-radius)';
@@ -135,7 +134,7 @@ const colors = {
   },
 };
 
-const components = { badge, button, confirmdialog, dialog, ripple };
+const components = { badge, button, dialog, ripple };
 
 export const HomebasePreset = definePreset(
   { ...base, components },

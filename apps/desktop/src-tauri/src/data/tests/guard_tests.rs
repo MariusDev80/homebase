@@ -397,7 +397,6 @@ fn no_production_statement_bypasses_the_live_views() {
         ("data/widgets.rs", 5),
         ("data/notes.rs", 3),
         ("data/todos.rs", 10),
-        ("backup/dashboard_delete.rs", 2),
     ] {
         let matched = found
             .iter()

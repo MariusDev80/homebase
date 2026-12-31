@@ -13,7 +13,7 @@ import { invokeCommand } from './invoke-command';
 import { toDashboard, wireGrid, type DashboardWire, type DashboardWithWidgetsWire } from './wire';
 
 /** Exact wire shape of DashboardNewDto. The theme is validated here, like updateTheme. */
-function wireNew(input: NewDashboard, newId: IdGenerator): Record<string, unknown> {
+export function wireNewDashboard(input: NewDashboard, newId: IdGenerator): Record<string, unknown> {
   const themeVersion = input.themeVersion ?? DEFAULT_DASHBOARD_THEME_VERSION;
   return {
     id: input.id ?? newId(),
@@ -41,14 +41,14 @@ export class TauriDashboardRepository implements DashboardRepository {
   async create(input: NewDashboard): Promise<Dashboard> {
     return toDashboard(
       await invokeCommand<DashboardWire>('dashboard_create', {
-        input: wireNew(input, this.newId),
+        input: wireNewDashboard(input, this.newId),
       }),
     );
   }
 
   createIfNone(input: NewDashboard): Promise<boolean> {
     return invokeCommand<boolean>('dashboard_ensure_default', {
-      input: wireNew(input, this.newId),
+      input: wireNewDashboard(input, this.newId),
     });
   }
 
@@ -79,7 +79,7 @@ export class TauriDashboardRepository implements DashboardRepository {
   ): Promise<{ readonly dashboard: Dashboard; readonly moved: number }> {
     const result = await invokeCommand<DashboardWithWidgetsWire>('dashboard_create_with_widgets', {
       input: {
-        dashboard: wireNew(input, this.newId),
+        dashboard: wireNewDashboard(input, this.newId),
         sourceDashboardId,
         items: items.map((i) => ({ id: i.id, grid: wireGrid(i.grid) })),
       },

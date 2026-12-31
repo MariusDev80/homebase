@@ -129,7 +129,6 @@ export type BackupErrorDto =
   | { readonly kind: 'busy' }
   | { readonly kind: 'restart_pending' }
   | { readonly kind: 'not_found' }
-  | { readonly kind: 'last_dashboard' }
   | { readonly kind: 'trash_full' }
   | { readonly kind: 'invalid_id' }
   | { readonly kind: 'no_database' }

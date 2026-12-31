@@ -92,7 +92,7 @@ Une définition par type de widget, déclarée dans `widgets/<type>/<type>.defin
 - `config` : `version` (entier ≥ 1), `schema` (Standard Schema v1, synchrone), `defaults()` (fabrique, pas d'objet partagé), `migrations` (`migrations[n]` transforme une config de version `n` en version `n+1` ; clés exactement `1..version-1`).
 - `permissions` : sous-ensemble de `'network' | 'notifications' | 'launch-apps' | 'open-url'`, sans doublon.
 - `maxInstances?` : entier ≥ 1, **par dashboard** (ex. barre de recherche unique) ; absent = illimité.
-- `removeConfirmKey?` : clé i18n non vide (refusée vide par le registre) du message de confirmation de suppression, à la place du message générique de l'hôte. À renseigner quand la suppression du widget supprime aussi des données (ex. `notes` : la note est liée à l'instance en `ON DELETE CASCADE`). *Amendement phase 1.*
+- `removeConfirmKey?` : clé i18n non vide (refusée vide par le registre) du message de confirmation de suppression, à la place du message générique de l'hôte. À renseigner quand la suppression du widget supprime aussi des données (ex. `notes` : la note est liée à l'instance en `ON DELETE CASCADE`). *Amendement phase 1.* *Amendement (spec trash, C4, 2026-12-31)* : champ retiré ; un widget part à la corbeille sans confirmation, avec « Annuler ».
 - `loadCalendarSource?` : chargement lazy d'un service `@Injectable({ providedIn: 'root' })` implémentant `CalendarSource`. La source est **par type** et non par instance : les rappels existent même si aucun widget « rappels » n'est placé. L'interface `CalendarSource` est **provisoire** ; l'ADR-003 (modèle de temps) et l'ADR-004 (calendrier) la figent avant tout usage (phase 2). *Amendement (spec timers-reminders, 2026-11-16)* : la source des rappels sera ajoutée par la tâche « Calendrier agrégé », sur `ReminderRepository` + `RECURRENCE_ENGINE.expand`. *Amendement (spec calendar, 2026-11-21)* : premières implémentations de `loadCalendarSource` : `reminders` et `todo`. *Amendement (spec goals-widget, 2026-12-29)* : source `goals` (`widgets/goals/goals.calendar-source.ts`, déclarée dans `goals.definition.ts`) ; la source `habits` existe aussi.
 
 ### 3.3 Registre
@@ -181,6 +181,8 @@ Cet ADR **ne définit aucun type de `data/`**. `core/` et `widgets/` utilisent, 
 - tokens `WIDGET_INSTANCE_REPOSITORY`, `DASHBOARD_REPOSITORY` et `provideDataLayer()` (`data/data.providers.ts`).
 
 *Amendement (spec typed-data-commands, 2026-11-25)* : `DashboardRepository { list, get, create, createIfNone, update, updateTheme, createWithWidgets }` ; `WidgetInstanceRepository { listByDashboard, get, create, updateConfig, updateLayout, findFirstOfType, remove }` ; tous implémentés par des commandes Rust typées (`data/tauri/`). `createWithWidgets(input, sourceDashboardId, items)` crée le tableau « (suite) » et y déplace les widgets en une transaction Rust ; elle remplace `moveToDashboard` et `DashboardRepository.remove`. La suppression d'un dashboard passe uniquement par `dashboard_delete`.
+
+*Amendement (spec trash, C4, 2026-12-31)* : `WidgetInstanceRepository.remove`, `widget_delete` et `dashboard_delete` sont retirés. Les suppressions passent par `TrashRepository` (`trash_widget`, `trash_dashboard`), et la restauration par `trash_restore`.
 
 Usage par le contrat :
 - les mises à jour de config (`updateConfig`) et de layout (`updateLayout`) touchent des colonnes distinctes : une sauvegarde de layout n'écrase pas une config écrite juste avant (et inversement) ;

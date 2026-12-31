@@ -188,7 +188,7 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
   - [x] (S, revue O) C1 : migration V15, vues `live_*`, lectures et écritures de `src/data/`, gardes (revu ; texte de V15 figé le 2026-12-31)
   - [x] (S, revue O) C2 : commandes `trash_*`, effacement après 30 jours, archive avant effacement (revu)
   - [x] (S, revue O) C3 : import de configuration vers la corbeille (revu) ; le widget Notes retrouve sa note par son propriétaire (`note_for_widget` remplace `note_get`)
-  - [ ] (S, revue O) C4 : menu « ⋯ », bandeau « Annuler », Ctrl+Z
+  - [x] (S, revue O) C4 : menu « ⋯ », bandeau « Annuler », Ctrl+Z (revu)
   - [ ] (S, revue O) C5 : Réglages › Corbeille, restauration, choix du tableau
   - [ ] (Marius) Vérifications manuelles M-C-1 à M-C-5
 - [ ] **Lot 2 : rappels fiables** (O pour la spec, S ; `docs/specs/reliable-reminders.md`) : sonnerie jouée par l'application pour tous les rappels et le Pomodoro, sourdine générale avec icône sur toutes les pages, arrêt depuis n'importe quelle page, « Manqués » séparé de « Sonnés », avertissement à la fermeture

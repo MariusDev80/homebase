@@ -85,7 +85,7 @@ Les colonnes sont listées une par une, sans `trash_group_id` ni `trash_detached
 - **Modification ou suppression** : la table, avec `AND EXISTS (SELECT 1 FROM live_… WHERE id = ?1)` pour une ligne, ou `id IN (SELECT id FROM live_…)` pour un lot. Un élément en corbeille répond `not_found`.
 - **Création dans un parent** : le parent doit être visible. La clé étrangère ne suffit pas : elle accepte un parent en corbeille. Concerne `widget_create`, `note_create`, `todo_list_create`, `todo_create` et le tableau source de `dashboard_create_with_widgets`. Sinon : `constraint`, comme un parent absent. Le contrôle est une lecture de la vue dans la même transaction `BEGIN IMMEDIATE`, pas un `WHERE` dans l'insertion : celle de `todo_create` calcule un `MAX`, qui rend toujours une ligne, donc elle insérerait quand même (vérifié).
 - **Seules exceptions** : `data/trash.rs` et l'écriture de l'import, qui manipulent la corbeille.
-- `backup/dashboard_delete.rs`, qui vit jusqu'à C4, passe sur `live_dashboards` dès C1. Sinon il compterait les tableaux en corbeille et accepterait de supprimer le dernier visible.
+- `backup/dashboard_delete.rs` est passé sur `live_dashboards` en C1, puis a été retiré en C4 avec `widget_delete`.
 
 **Garde** : un test Rust balaie tout `src/` hors tests, avec les exceptions nommées. Il échoue si, pour l'une des cinq tables :
 - un `FROM` ou un `JOIN` vise la table, sauf `DELETE FROM` ;
@@ -114,7 +114,6 @@ Un élément en corbeille disparaît de chaque ligne ci-dessous. « Filtré par 
 | Nouveau tableau, widgets sans place | `dashboard_create`, `dashboard_create_with_widgets` | `live_dashboards`, `live_widgets` (limites, source) |
 | Renommer, changer l'icône ou le thème d'un tableau | `dashboard_update`, `dashboard_update_theme` | `live_dashboards` |
 | Ajout, configuration et disposition d'un widget | `widget_create`, `widget_update_config`, `widget_update_layout` | `live_dashboards`, `live_widgets` |
-| Anciennes suppressions, jusqu'à C4 | `widget_delete`, `dashboard_delete` | `live_widgets`, `live_dashboards` |
 | Recherche : notes | `note_search` | `live_notes` |
 | Recherche : tâches | `todo_search` | `live_todos`, `live_todo_lists` |
 | Recherche : aller à un résultat | `widget_get` | `live_widgets` |
@@ -210,15 +209,16 @@ Dans la transaction existante (`BEGIN IMMEDIATE`), les `DELETE` deviennent une m
 
 ### 6.2 Bandeau d'annulation
 - Un seul composant, dans le cadre général de l'application : il survit au changement de page. Il flotte en bas de la colonne de contenu ; le haut est réservé à la barre du son du lot 2.
-- « Notes supprimée » et « Annuler », pendant 10 secondes. Le compte s'arrête tant que le bandeau a le focus **ou** la souris.
+- « Widget « Notes » supprimé » ou « Tableau « Pro » supprimé » (pas d'accord à gérer), « Annuler » et un bouton « Fermer », pendant 10 secondes. Le compte s'arrête tant que le bandeau a le focus **ou** la souris.
 - Il ne prend jamais le focus. Il est annoncé par `role="status"`, avec la mention de Ctrl+Z.
 - Ctrl+Z est ignoré dans un champ de texte (l'annulation du texte garde la priorité), dans une fenêtre modale et quand l'application est figée.
 - « Annuler » remet l'élément et y place le focus. Pour un tableau, il le rouvre.
 - Après un import, la page se recharge : l'identifiant du groupe passe par `sessionStorage`, lu une fois puis effacé.
-- Échec : le bandeau reste, avec un message et un lien vers la corbeille.
+- Échec de l'annulation : le bandeau reste jusqu'à « Fermer », avec un message. Le lien vers la corbeille arrive avec C5.
+- Échec de la suppression d'un tableau : affiché dans le même bandeau jusqu'à « Fermer », sans effacer une annulation encore proposée (T-D5). Pour un widget, le message est dans sa carte.
 
 ### 6.3 Restaurer
-1. L'ancienne place est libre : le widget y revient.
+1. L'ancienne place est libre : le widget y revient. Un widget « sans place » affiché là sans y être enregistré ne la prend pas : il redevient « sans place ».
 2. Sinon, première zone libre du même tableau (`nextFreePosition`, qui peut réduire le widget jusqu'à sa taille minimale).
 3. Sinon, une fenêtre demande le tableau : ceux qui ont la place, et « Nouveau tableau ». Même fenêtre si le tableau d'origine est en corbeille ou n'existe plus, ou si `maxInstances` est atteint (Recherche et Pomodoro). Elle ne propose que les tableaux qui ont la place et respectent `maxInstances`.
 

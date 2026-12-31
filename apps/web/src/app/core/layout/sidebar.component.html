@@ -181,8 +181,7 @@
         class="menu-item"
         data-testid="sidebar-menu-remove"
         [disabled]="!list.canRemove()"
-        aria-haspopup="dialog"
-        (click)="openRemove()"
+        (click)="removeDashboard()"
       >
         <i class="pi pi-trash" aria-hidden="true"></i>
         {{
@@ -210,11 +209,5 @@
 @if (themeFlow.phase() === 'editing') {
   @defer (on immediate) {
     <app-dashboard-theme-dialog />
-  }
-}
-
-@if (removal(); as r) {
-  @defer (on immediate) {
-    <app-dashboard-delete-dialog [dashboard]="r.dashboard" (closed)="onRemovalClosed($event)" />
   }
 }

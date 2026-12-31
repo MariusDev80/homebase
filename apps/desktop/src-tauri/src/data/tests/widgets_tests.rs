@@ -6,10 +6,10 @@ use super::support::{uid, Fixture, T0};
 use crate::backup::test_support::run;
 use crate::data::dashboards::{create_dashboard, DashboardNewDto};
 use crate::data::error::DataError;
+use crate::data::trash::{erase_groups, trash_one_widget, Selection};
 use crate::data::widgets::{
-    create_widget, delete_widget, find_first_widget_of_type, get_widget, list_widgets,
-    update_widget_config, update_widget_layout, write_layout, GridDto, LayoutItemDto, WidgetDto,
-    WidgetNewDto,
+    create_widget, find_first_widget_of_type, get_widget, list_widgets, update_widget_config,
+    update_widget_layout, write_layout, GridDto, LayoutItemDto, WidgetDto, WidgetNewDto,
 };
 use crate::data::{MAX_BATCH, MAX_WIDGETS, MAX_WIDGETS_PER_DASHBOARD};
 
@@ -436,9 +436,9 @@ fn lists_ordered_by_grid_y_grid_x_created_at_id() {
     assert_eq!(ids(&f, 9), Vec::<String>::new());
 }
 
-/// TS: "removes idempotently" (+ the cascade to its notes).
+/// A trashed instance cannot be trashed again; erasing its group cascades to its notes.
 #[test]
-fn delete_is_idempotent_and_cascades() {
+fn trashing_is_not_repeatable_and_erasure_cascades() {
     let f = fixture();
     add(&f, 2, rect(0, 0));
     f.exec(&format!(
@@ -447,9 +447,17 @@ fn delete_is_idempotent_and_cascades() {
         uid(50),
         uid(2)
     ));
-    assert_eq!(run(delete_widget(&f.ctx, &uid(2))), Ok(true));
-    assert_eq!(run(delete_widget(&f.ctx, &uid(2))), Ok(false));
-    assert_eq!(run(delete_widget(&f.ctx, "malformed")), Ok(false));
+    run(trash_one_widget(&f.ctx, &uid(90), &uid(2))).expect("trash");
+    assert_eq!(
+        run(trash_one_widget(&f.ctx, &uid(91), &uid(2))),
+        Err(DataError::NotFound)
+    );
+    assert_eq!(
+        run(trash_one_widget(&f.ctx, &uid(91), "malformed")),
+        Err(DataError::invalid("id"))
+    );
+    let groups = [uid(90)];
+    assert_eq!(run(erase_groups(&f.ctx, Selection::Ids(&groups))), Ok(1));
     assert_eq!(f.scalar("SELECT COUNT(*) FROM notes"), 0);
 }
 
@@ -540,7 +548,7 @@ fn writes_are_unavailable_when_a_restoration_is_staged() {
         Err(DataError::Unavailable)
     );
     assert_eq!(
-        run(delete_widget(&ro, &uid(2))),
+        run(trash_one_widget(&ro, &uid(90), &uid(2))),
         Err(DataError::Unavailable)
     );
     assert_eq!(ids(&f, DASHBOARD), [uid(2)]);
@@ -682,6 +690,6 @@ fn config_version_is_bounded_to_1_10_000() {
         run(create_widget(&f.ctx, &new)).expect("create");
         let updated = run(update_widget_config(&f.ctx, &uid(2), "{}", good)).expect("update");
         assert_eq!(updated.config_version, good);
-        run(delete_widget(&f.ctx, &uid(2))).expect("delete");
+        f.exec("DELETE FROM widget_instances");
     }
 }

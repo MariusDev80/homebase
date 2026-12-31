@@ -2,13 +2,11 @@ import { Injectable, Signal, computed, inject, signal } from '@angular/core';
 import {
   DASHBOARD_REPOSITORY,
   SETTINGS_REPOSITORY,
-  WIDGET_INSTANCE_REPOSITORY,
   type Dashboard,
   type DashboardPatch,
   type JsonObject,
   type LayoutItem,
 } from '../../data';
-import { PendingWrites } from '../widgets/pending-writes';
 
 /** = CONFIG_LIMITS.maxDashboards (not imported: core/backup stays out of the initial bundle). */
 export const MAX_DASHBOARDS = 100;
@@ -27,9 +25,7 @@ export type DashboardListStatus = 'idle' | 'loading' | 'ready' | 'error';
 @Injectable({ providedIn: 'root' })
 export class DashboardListStore {
   private readonly repository = inject(DASHBOARD_REPOSITORY);
-  private readonly instances = inject(WIDGET_INSTANCE_REPOSITORY);
   private readonly settings = inject(SETTINGS_REPOSITORY);
-  private readonly pendingWrites = inject(PendingWrites);
 
   private readonly dashboardsState = signal<readonly Dashboard[]>([]);
   private readonly statusState = signal<DashboardListStatus>('idle');
@@ -148,22 +144,13 @@ export class DashboardListStore {
     return result;
   }
 
-  async countWidgets(id: string): Promise<number> {
-    return (await this.instances.listByDashboard(id)).length;
-  }
-
-  /** Flushes the pending writes (before a deletion). */
-  prepareRemoval(): Promise<void> {
-    return this.pendingWrites.flushAll();
-  }
-
   /** Drops a deleted dashboard from the local list when rereading it failed. */
   forget(id: string): void {
     this.dashboardsState.update((list) => list.filter((d) => d.id !== id));
   }
 
-  /** After the successful deletion (or a `not_found`): rereads the list. */
-  async afterRemoval(): Promise<void> {
+  /** Rereads the list, after a deletion or a restoration. */
+  async reload(): Promise<void> {
     this.dashboardsState.set(await this.repository.list());
   }
 }

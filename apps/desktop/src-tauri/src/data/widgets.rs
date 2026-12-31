@@ -32,8 +32,6 @@ const DASHBOARD_IS_LIVE_SQL: &str = "SELECT EXISTS (SELECT 1 FROM live_dashboard
 const UPDATE_CONFIG_SQL: &str =
     "UPDATE widget_instances SET config = ?2, config_version = ?3, updated_at = ?4
        WHERE id = ?1 AND EXISTS (SELECT 1 FROM live_widgets WHERE id = ?1)";
-const DELETE_SQL: &str = "DELETE FROM widget_instances
-       WHERE id = ?1 AND EXISTS (SELECT 1 FROM live_widgets WHERE id = ?1)";
 /// One statement: all the rows change or none does. The JSON payload is built by Rust from
 /// validated items.
 pub(crate) const UPDATE_LAYOUT_SQL: &str = "UPDATE widget_instances
@@ -286,15 +284,6 @@ pub(crate) async fn find_first_widget_of_type(
     })
 }
 
-/// `true` if a row was removed (cascades to its notes, lists and tasks).
-pub(crate) async fn delete_widget(ctx: &DataCtx, id: &str) -> Result<bool, DataError> {
-    ctx.ensure_writable()?;
-    with_conn!(ctx, conn => {
-        let result = sqlx::query(DELETE_SQL).bind(id).execute(&mut conn).await?;
-        Ok(result.rows_affected() > 0)
-    })
-}
-
 #[tauri::command]
 pub async fn widget_list(
     backup: State<'_, BackupState>,
@@ -350,9 +339,4 @@ pub async fn widget_find_first_of_type(
     widget_type: String,
 ) -> Result<Option<WidgetDto>, DataError> {
     find_first_widget_of_type(&DataCtx::from_backup(&backup), &widget_type).await
-}
-
-#[tauri::command]
-pub async fn widget_delete(backup: State<'_, BackupState>, id: String) -> Result<bool, DataError> {
-    delete_widget(&DataCtx::from_backup(&backup), &id).await
 }

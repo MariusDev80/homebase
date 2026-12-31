@@ -139,7 +139,7 @@ describe('WidgetAddFlow', () => {
     await store.open(null, 'Accueil');
     flow.open();
     await flow.pick('hello');
-    await store.remove(store.instances()[0]?.id as string);
+    store.dropTrashed(store.instances()[0]?.id as string);
     expect(flow.phase()).toBe('idle');
     expect(flow.newInstanceId()).toBeNull();
   });

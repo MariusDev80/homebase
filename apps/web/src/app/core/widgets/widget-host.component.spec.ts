@@ -1,15 +1,27 @@
 import { ApplicationInitStatus, Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
-import { DASHBOARD_REPOSITORY, WIDGET_INSTANCE_REPOSITORY } from '../../data';
+import {
+  DASHBOARD_REPOSITORY,
+  DataError,
+  SETTINGS_REPOSITORY,
+  WIDGET_INSTANCE_REPOSITORY,
+} from '../../data';
+import { TRASH_REPOSITORY } from '../../data/trash.tokens';
 import type { WidgetInstanceRecord } from '../../data';
 import { DashboardStore } from '../dashboard/dashboard.store';
 import { WidgetAddFlow } from '../dashboard/widget-add-flow';
 import { WidgetFocus } from '../dashboard/widget-focus';
 import { provideAppI18n } from '../i18n';
 import { FakeDashboardRepository } from '../testing/fake-dashboard.repository';
+import { FakeSettingsRepository } from '../testing/fake-settings.repository';
+import { FakeTrashRepository } from '../testing/fake-trash.repository';
 import { FakeWidgetInstanceRepository } from '../testing/fake-widget-instance.repository';
+import { UndoNotice } from '../trash/undo-notice';
+import { PendingWrites } from './pending-writes';
 import { FixtureWidgetComponent, fixtureDefinition } from '../testing/fixture-definitions';
+import { WIDGET_CONTEXT } from './widget-context';
 import type { WidgetDefinition } from './widget-definition';
 import { WidgetHostComponent } from './widget-host.component';
 import { provideWidget } from './widget-registry';
@@ -25,6 +37,7 @@ class TestHostComponent {
 async function setup(definition: WidgetDefinition = fixtureDefinition() as WidgetDefinition) {
   const dashboards = new FakeDashboardRepository();
   const instances = new FakeWidgetInstanceRepository();
+  const trash = new FakeTrashRepository(dashboards, instances);
   TestBed.configureTestingModule({
     providers: [
       provideAppI18n(),
@@ -32,6 +45,8 @@ async function setup(definition: WidgetDefinition = fixtureDefinition() as Widge
       provideWidget(definition),
       { provide: DASHBOARD_REPOSITORY, useValue: dashboards },
       { provide: WIDGET_INSTANCE_REPOSITORY, useValue: instances },
+      { provide: TRASH_REPOSITORY, useValue: trash },
+      { provide: SETTINGS_REPOSITORY, useValue: new FakeSettingsRepository() },
     ],
   });
   await TestBed.inject(ApplicationInitStatus).donePromise;
@@ -50,25 +65,15 @@ async function setup(definition: WidgetDefinition = fixtureDefinition() as Widge
     const el = fixture.nativeElement as HTMLElement;
     return { fixture, el, record };
   }
-  return { render, store, instances };
+  return { render, store, instances, trash, dashboardId };
 }
 
-/** The confirm dialog is rendered in an overlay (document.body), not inside the host. */
-async function confirmDialogButton(
-  fixture: { detectChanges(): void },
-  label: string,
-): Promise<HTMLButtonElement> {
-  let found: HTMLButtonElement | undefined;
-  await vi.waitFor(() => {
-    fixture.detectChanges();
-    found = Array.from(
-      document.body.querySelectorAll<HTMLButtonElement>(
-        '[role="alertdialog"] button, [role="dialog"] button',
-      ),
-    ).find((b) => b.textContent?.trim() === label);
-    expect(found).toBeDefined();
-  });
-  return found as HTMLButtonElement;
+/** Opens the menu of the card and chooses "Supprimer". */
+function chooseRemove(fixture: { detectChanges(): void }, el: HTMLElement): void {
+  (el.querySelector('[data-testid="widget-menu"]') as HTMLButtonElement).click();
+  fixture.detectChanges();
+  (el.querySelector('[data-testid="widget-menu-remove"]') as HTMLButtonElement).click();
+  fixture.detectChanges();
 }
 
 describe('WidgetHostComponent', () => {
@@ -94,7 +99,7 @@ describe('WidgetHostComponent', () => {
       const handle = el.querySelector('[data-testid="widget-drag-handle"]');
       expect(handle?.classList.contains('widget-drag-handle')).toBe(true);
       expect(
-        el.querySelector('[data-testid="widget-remove"]')?.closest('.widget-drag-handle'),
+        el.querySelector('[data-testid="widget-menu"]')?.closest('.widget-drag-handle'),
       ).toBeNull();
     }
   });
@@ -108,53 +113,6 @@ describe('WidgetHostComponent', () => {
     );
     (el.querySelector('[data-testid="widget-reset"]') as HTMLButtonElement).click();
     expect(reset).toHaveBeenCalledWith(record.id);
-  });
-
-  it('shows a translated error when removing fails', async () => {
-    const { render, instances } = await setup();
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const { fixture, el } = await render({ config: { label: 'x' } });
-    instances.failNext(new Error('db down'));
-    (el.querySelector('[data-testid="widget-remove"]') as HTMLButtonElement).click();
-    await confirmDialogButton(fixture, 'Supprimer').then((button) => button.click());
-    await vi.waitFor(() => {
-      fixture.detectChanges();
-      expect(el.querySelector('[data-testid="widget-action-error"]')?.textContent).toContain(
-        "L'opération a échoué.",
-      );
-    });
-  });
-
-  it('asks for confirmation before removing and removes on accept', async () => {
-    const { render, store } = await setup();
-    const remove = vi.spyOn(store, 'remove');
-    const { fixture, el, record } = await render({ config: { label: 'x' } });
-    (el.querySelector('[data-testid="widget-remove"]') as HTMLButtonElement).click();
-    await confirmDialogButton(fixture, 'Annuler');
-    expect(document.body.textContent).toContain('Supprimer ce widget ?');
-    expect(document.body.querySelector('.p-dialog-close-button')).toBeNull();
-    expect(remove).not.toHaveBeenCalled();
-    (await confirmDialogButton(fixture, 'Supprimer')).click();
-    await vi.waitFor(() => expect(remove).toHaveBeenCalledWith(record.id));
-  });
-
-  it('gives the focus to the add button trigger after a removal, not after a failure', async () => {
-    const { render, instances } = await setup();
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const focus = vi.fn();
-    TestBed.inject(WidgetAddFlow).registerTrigger(focus);
-    const { fixture, el } = await render({ config: { label: 'x' } });
-    instances.failNext(new Error('db down'));
-    (el.querySelector('[data-testid="widget-remove"]') as HTMLButtonElement).click();
-    (await confirmDialogButton(fixture, 'Supprimer')).click();
-    await vi.waitFor(() => {
-      fixture.detectChanges();
-      expect(el.querySelector('[data-testid="widget-action-error"]')).not.toBeNull();
-    });
-    expect(focus).not.toHaveBeenCalled();
-    (el.querySelector('[data-testid="widget-remove"]') as HTMLButtonElement).click();
-    (await confirmDialogButton(fixture, 'Supprimer')).click();
-    await vi.waitFor(() => expect(focus).toHaveBeenCalledTimes(1));
   });
 
   it('highlights the widget just added (isNew) until the add is finished', async () => {
@@ -179,42 +137,119 @@ describe('WidgetHostComponent', () => {
     expect(card.classList.contains('is-highlighted')).toBe(false);
   });
 
-  it('uses the definition removeConfirmKey as confirmation message', async () => {
-    const { render } = await setup(
-      fixtureDefinition({ removeConfirmKey: 'widgets.notes.removeConfirm' }) as WidgetDefinition,
-    );
-    const { fixture, el } = await render({ config: { label: 'x' } });
-    (el.querySelector('[data-testid="widget-remove"]') as HTMLButtonElement).click();
-    await confirmDialogButton(fixture, 'Annuler');
-    expect(document.body.textContent).toContain('Supprimer ce widget et sa note ?');
+  it('deletes from the menu without confirmation and offers the undo', async () => {
+    const { render, store, trash, dashboardId } = await setup();
+    const focus = vi.fn();
+    TestBed.inject(WidgetAddFlow).registerTrigger(focus);
+    const { fixture, el, record } = await render({ config: { label: 'x' } });
+    chooseRemove(fixture, el);
+    await vi.waitFor(() => expect(focus).toHaveBeenCalledTimes(1));
+    expect(document.body.querySelector('[role="alertdialog"], [role="dialog"]')).toBeNull();
+    expect(trash.size).toBe(1);
+    expect(store.instances()).toEqual([]);
+    expect(TestBed.inject(UndoNotice).current()).toMatchObject({
+      kind: 'widget',
+      name: 'Bonjour',
+      widgetId: record.id,
+      dashboardId,
+      grid: record.grid,
+    });
   });
 
-  it('returns the focus to the trash button on cancel and on Escape', async () => {
+  it('saves the pending inputs before the trash, the card being frozen', async () => {
+    const { render, trash } = await setup();
+    const calls: string[] = [];
+    const { fixture, el } = await render({ config: { label: 'x' } });
+    let release!: () => void;
+    TestBed.inject(PendingWrites).register(async () => {
+      await new Promise<void>((resolve) => (release = resolve));
+      calls.push('flush');
+    });
+    const original = trash.trashWidget.bind(trash);
+    const spy = vi.spyOn(trash, 'trashWidget').mockImplementation((group, id) => {
+      calls.push('trash');
+      return original(group, id);
+    });
+    const card = el.querySelector('[data-testid="widget-card"]') as HTMLElement;
+    chooseRemove(fixture, el);
+    expect(card.hasAttribute('inert')).toBe(true);
+    // A second choice while the deletion runs does nothing.
+    chooseRemove(fixture, el);
+    expect(spy).not.toHaveBeenCalled();
+    release();
+    await vi.waitFor(() => expect(calls).toEqual(['flush', 'trash']));
+    await fixture.whenStable();
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(trash.size).toBe(1);
+  });
+
+  it('deletes even when saving a pending input fails', async () => {
+    const { render, trash } = await setup();
+    const { fixture, el } = await render({ config: { label: 'x' } });
+    TestBed.inject(PendingWrites).register(() => Promise.reject(new Error('disk')));
+    chooseRemove(fixture, el);
+    await vi.waitFor(() => expect(trash.size).toBe(1));
+  });
+
+  it.each([
+    [new DataError('trash_full', 'full'), 'La corbeille est pleine'],
+    [new Error('db down'), "L'opération a échoué."],
+  ])('keeps the widget and says why on %s', async (error, text) => {
+    const { render, trash, store } = await setup();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const focus = vi.fn();
+    TestBed.inject(WidgetAddFlow).registerTrigger(focus);
+    const { fixture, el } = await render({ config: { label: 'x' } });
+    document.body.appendChild(el);
+    trash.failNext(error);
+    chooseRemove(fixture, el);
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(el.querySelector('[data-testid="widget-action-error"]')?.textContent).toContain(text);
+    });
+    expect(store.instances()).toHaveLength(1);
+    expect(TestBed.inject(UndoNotice).current()).toBeNull();
+    expect(focus).not.toHaveBeenCalled();
+    expect(el.querySelector('[data-testid="widget-card"]')?.hasAttribute('inert')).toBe(false);
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(el.querySelector('[data-testid="widget-menu"]')),
+    );
+    el.remove();
+  });
+
+  it('saves the displayed position when it differs from the stored one', async () => {
+    const { render, instances } = await setup();
+    const { fixture, el, record } = await render({
+      config: { label: 'x' },
+      grid: { x: 0, y: 30, w: 2, h: 2 },
+    });
+    const layout = vi.spyOn(instances, 'updateLayout');
+    chooseRemove(fixture, el);
+    await vi.waitFor(() => expect(TestBed.inject(UndoNotice).current()).not.toBeNull());
+    const shown = { x: 0, y: 6, w: 2, h: 2 };
+    expect(layout).toHaveBeenCalledWith(record.dashboardId, [{ id: record.id, grid: shown }]);
+    expect(TestBed.inject(UndoNotice).current()).toMatchObject({ grid: shown });
+  });
+
+  it('opens and closes the menu from its button', async () => {
     const { render } = await setup();
     const { fixture, el } = await render({ config: { label: 'x' } });
-    const trash = el.querySelector('[data-testid="widget-remove"]') as HTMLButtonElement;
-    trash.click();
-    (await confirmDialogButton(fixture, 'Annuler')).click();
-    await vi.waitFor(() => expect(document.activeElement).toBe(trash));
-
-    document.body.focus();
-    trash.click();
-    const cancel = await confirmDialogButton(fixture, 'Annuler');
-    cancel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    await vi.waitFor(() => expect(document.activeElement).toBe(trash));
-  });
-
-  it('does nothing when the removal is cancelled', async () => {
-    const { render, store, instances } = await setup();
-    const remove = vi.spyOn(store, 'remove');
-    const { fixture, el, record } = await render({ config: { label: 'x' } });
-    (el.querySelector('[data-testid="widget-remove"]') as HTMLButtonElement).click();
-    (await confirmDialogButton(fixture, 'Annuler')).click();
+    document.body.appendChild(el);
+    const button = el.querySelector('[data-testid="widget-menu"]') as HTMLButtonElement;
+    const menu = el.querySelector('[role="menu"]') as HTMLElement;
+    expect(button.getAttribute('aria-label')).toBe('Menu de Bonjour');
+    expect(button.getAttribute('aria-haspopup')).toBe('menu');
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(menu.closest('[data-testid="widget-card"]')).toBeNull();
+    button.click();
     await fixture.whenStable();
-    fixture.detectChanges();
-    expect(remove).not.toHaveBeenCalled();
-    expect(await instances.get(record.id)).not.toBeNull();
-    expect(el.querySelector('[data-testid="widget-action-error"]')).toBeNull();
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    expect(menu.classList.contains('hidden')).toBe(false);
+    expect(document.activeElement?.textContent).toContain('Supprimer');
+    button.click();
+    await fixture.whenStable();
+    expect(menu.classList.contains('hidden')).toBe(true);
+    el.remove();
   });
 
   it('offers no reset for a future config version', async () => {
@@ -309,5 +344,30 @@ describe('WidgetHostComponent focus request', () => {
     const { focus, request, card } = await requestThenRender(true);
     expect(card.classList.contains('is-highlighted')).toBe(false);
     expect(focus.claim(request as NonNullable<typeof request>)).toBe(false);
+  });
+});
+
+describe('WidgetHostComponent configuration writes', () => {
+  it('waits for a slow configuration write before the trash', async () => {
+    const { render, instances, trash } = await setup();
+    const { fixture, el, record } = await render({ config: { label: 'x' } });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const write = instances.updateConfig.bind(instances);
+    vi.spyOn(instances, 'updateConfig').mockImplementation(async (id, config, version) => {
+      await gate;
+      return write(id, config, version);
+    });
+    const trashed = vi.spyOn(trash, 'trashWidget');
+    const host = fixture.debugElement.query(By.directive(FixtureWidgetComponent));
+    const context = host.injector.get(WIDGET_CONTEXT);
+    const saving = context.updateConfig({ label: 'typed' });
+    chooseRemove(fixture, el);
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(trashed).not.toHaveBeenCalled();
+    release();
+    await saving;
+    await vi.waitFor(() => expect(trashed).toHaveBeenCalledWith(expect.any(String), record.id));
+    expect(instances.items).toEqual([]);
   });
 });

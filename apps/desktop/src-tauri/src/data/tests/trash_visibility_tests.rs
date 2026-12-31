@@ -3,12 +3,7 @@
 //! write on them. A function added to the commands must be added here.
 
 use super::support::{uid, Fixture, T0};
-use crate::backup::dashboard_delete::delete_dashboard;
-use crate::backup::error::BackupError;
-use crate::backup::list::list_backups;
-use crate::backup::paths::DataRoot;
 use crate::backup::test_support::run;
-use crate::backup::BackupState;
 use crate::data::dashboards::*;
 use crate::data::error::DataError;
 use crate::data::notes::*;
@@ -430,7 +425,11 @@ fn writes_on_the_trash_are_refused_and_change_nothing() {
             GONE_ROW,
             "{w}"
         );
-        assert_eq!(run(delete_widget(ctx, &id)), Ok(false), "{w}");
+        assert_eq!(
+            run(trash_one_widget(ctx, &uid(NEW), &id)).err(),
+            GONE_ROW,
+            "{w}"
+        );
         // The parent is checked before the unique index of the existing note or list.
         assert_eq!(
             run(create_note(ctx, &new_note(NEW, w))).err(),
@@ -638,23 +637,20 @@ fn ensure_default_creates_one_when_every_dashboard_is_in_the_trash() {
     );
 }
 
-/// CA-12: the last visible dashboard cannot be deleted, and no archive is made of the refusal.
+/// CA-12: the last visible dashboard cannot be deleted, even with others in the trash.
 #[test]
-fn dashboard_delete_counts_visible_dashboards_only() {
+fn trash_dashboard_counts_visible_dashboards_only() {
     let f = fixture();
     trash(&f);
-    let root = DataRoot::new(f.dir.path().to_path_buf());
-    let state = BackupState::new(root, f.clock.clone(), None);
     let before = snapshot(&f);
     assert_eq!(
-        run(delete_dashboard(&state, &uid(HOME))),
-        Err(BackupError::LastDashboard)
+        run(trash_one_dashboard(&f.ctx, &uid(NEW), &uid(HOME))),
+        Err(DataError::LastDashboard)
     );
     assert_eq!(
-        run(delete_dashboard(&state, &uid(GONE))),
-        Err(BackupError::NotFound)
+        run(trash_one_dashboard(&f.ctx, &uid(NEW), &uid(GONE))),
+        Err(DataError::NotFound)
     );
-    assert_eq!(list_backups(&state.root).len(), 0);
     assert_eq!(snapshot(&f), before);
 }
 
@@ -663,7 +659,6 @@ fn dashboard_delete_counts_visible_dashboards_only() {
 const COVERED_COMMANDS: &[&str] = &[
     "dashboard_create",
     "dashboard_create_with_widgets",
-    "dashboard_delete",
     "dashboard_ensure_default",
     "dashboard_get",
     "dashboard_list",
@@ -694,7 +689,6 @@ const COVERED_COMMANDS: &[&str] = &[
     "trash_restore",
     "trash_widget",
     "widget_create",
-    "widget_delete",
     "widget_find_first_of_type",
     "widget_get",
     "widget_list",

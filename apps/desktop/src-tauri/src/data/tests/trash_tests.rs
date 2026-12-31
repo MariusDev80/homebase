@@ -14,6 +14,10 @@ use crate::data::todos::*;
 use crate::data::trash::*;
 use crate::data::widgets::*;
 use crate::data::{MAX_DASHBOARDS, MAX_WIDGETS, MAX_WIDGETS_PER_DASHBOARD};
+use crate::schedule::reminder::ReminderRow;
+use crate::schedule::store;
+use sqlx::sqlite::SqliteConnectOptions;
+use sqlx::{Connection, SqliteConnection};
 use std::fs;
 
 const HOME: u32 = 1;
@@ -952,4 +956,53 @@ fn an_exchange_counts_from_the_later_date_or_from_now() {
     let info = swap_info("yesterday");
     assert_eq!(run(erase_expired(&f.ctx, &root, true, Some(&info))), Ok(0));
     assert!(purge_after(&f).starts_with("2026-07-01T00:00:00.000Z"));
+}
+
+/// CA-3: a reminder still rings once the reminders widget, then its dashboard, are in the trash.
+#[test]
+fn a_reminder_stays_due_after_its_widget_and_dashboard_are_trashed() {
+    let f = fixture();
+    widget(&f, 23, WORK, "reminders", 4);
+    let row = ReminderRow {
+        id: uid(700),
+        title: "Rappel".to_owned(),
+        start_local: "2026-02-10T09:00:00".to_owned(),
+        time_zone: "Europe/Paris".to_owned(),
+        rrule: None,
+        exdates: "[]".to_owned(),
+        enabled: true,
+        next_fire_at: Some(LATER.to_owned()),
+        next_fire_key: Some("2026-02-10T13:00:00".to_owned()),
+        habit_id: None,
+        alarm: false,
+        created_at: T0.to_owned(),
+        updated_at: T0.to_owned(),
+    };
+    let due = |f: &Fixture| {
+        run(async {
+            let options = SqliteConnectOptions::new().filename(&f.ctx.db);
+            let mut conn = SqliteConnection::connect_with(&options)
+                .await
+                .expect("open");
+            let rows = store::due_reminders(&mut conn, LATER, 10)
+                .await
+                .expect("due");
+            conn.close().await.expect("close");
+            rows
+        })
+    };
+    run(async {
+        let options = SqliteConnectOptions::new().filename(&f.ctx.db);
+        let mut conn = SqliteConnection::connect_with(&options)
+            .await
+            .expect("open");
+        store::insert_reminder(&mut conn, &row)
+            .await
+            .expect("reminder");
+        conn.close().await.expect("close");
+    });
+    trash_w(&f, G1, 23);
+    assert_eq!(due(&f), std::slice::from_ref(&row));
+    trash_d(&f, G2, WORK);
+    assert_eq!(due(&f), [row]);
 }

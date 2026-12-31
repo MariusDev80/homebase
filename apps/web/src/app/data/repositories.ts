@@ -126,7 +126,6 @@ export interface WidgetInstanceRepository {
    * listByDashboard order; null when there is none.
    */
   findFirstOfType(widgetType: string): Promise<WidgetInstanceRecord | null>;
-  remove(id: string): Promise<boolean>;
 }
 
 /**

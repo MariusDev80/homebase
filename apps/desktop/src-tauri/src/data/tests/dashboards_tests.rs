@@ -233,8 +233,8 @@ fn update_trims_bumps_updated_at_and_reports_not_found() {
     assert_eq!(run(get_dashboard(&f.ctx, &d.id)), Ok(Some(updated)));
 }
 
-/// TS: "remove cascades to widget instances": the removal itself is `dashboard_delete`
-/// (`backup/dashboard_delete.rs`, its own tests); here, the cascade proves `foreign_keys` is on.
+/// TS: "remove cascades to widget instances": the removal itself is a permanent erasure of the
+/// trash (`data/trash.rs`, its own tests); here, the cascade proves `foreign_keys` is on.
 #[test]
 fn deleting_a_dashboard_cascades_to_its_instances() {
     let f = Fixture::create();
@@ -791,10 +791,10 @@ fn dashboard_dto_is_camel_case_and_inputs_refuse_unknown_fields() {
     assert!(serde_json::from_value::<DashboardWithWidgetsDto>(extra).is_err());
 }
 
-/// P4 (CA-TC2-6): no production source outside `backup/dashboard_delete.rs` deletes from
-/// `dashboards` (any case, any spacing).
+/// P4 (CA-TC2-6): no production source deletes from `dashboards` (any case, any spacing): a
+/// dashboard only leaves the database with its trash group.
 #[test]
-fn only_the_backup_modules_delete_dashboards() {
+fn no_production_source_deletes_dashboards() {
     fn walk(dir: &std::path::Path, found: &mut Vec<String>) {
         for entry in std::fs::read_dir(dir).expect("dir") {
             let path = entry.expect("entry").path();
@@ -808,8 +808,7 @@ fn only_the_backup_modules_delete_dashboards() {
                 }
                 continue;
             }
-            let allowed = path.ends_with("backup/dashboard_delete.rs");
-            if !name.ends_with(".rs") || name.ends_with("_tests.rs") || allowed {
+            if !name.ends_with(".rs") || name.ends_with("_tests.rs") {
                 continue;
             }
             let text = std::fs::read_to_string(&path)

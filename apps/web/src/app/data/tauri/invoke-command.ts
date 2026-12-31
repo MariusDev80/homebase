@@ -10,6 +10,8 @@ const KIND_MAP: Readonly<Record<string, DataErrorKind>> = {
   conflict: 'conflict',
   already_running: 'conflict',
   limit_reached: 'forbidden',
+  last_dashboard: 'last_dashboard',
+  trash_full: 'trash_full',
   busy: 'busy',
   constraint: 'constraint',
   forbidden: 'forbidden',
