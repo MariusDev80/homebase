@@ -12,6 +12,7 @@ CSP définie dans `apps/desktop/src-tauri/tauri.conf.json` (`app.security.csp`) 
 - `form-action 'none'` : aucun formulaire ne doit pouvoir soumettre vers l'extérieur.
 - *Amendement (spec calendar, 2026-11-21)* : feuille de style non injectée `calendar-lib.css` (`angular.json`, `inject: false`), servie par l'application et insérée par un `<link>` créé par `createElement` ; aucune ressource distante ; CSP inchangée.
 - *Amendement (spec typed-data-commands, 2026-11-25)* : la CSP est comparée en chaîne exacte par `capability_tests.rs` (`csp_is_exact`), ainsi que `dangerousDisableAssetCspModification == ["style-src"]`.
+- *Amendement (ADR-005, 2026-12-30)* : `blob:` ajouté à `img-src`, et rien d'autre. Les images d'articles sont lues par une commande Rust (`resource_image_read`) puis affichées par une adresse `blob:` créée par le front ; ni le protocole `asset:`, ni un accès au système de fichiers, ni une origine distante ne sont ouverts.
 
 ## Accès aux données du front (ADR-002 O3, spec typed-data-commands)
 
@@ -158,3 +159,38 @@ Le front n'a **aucune** permission `sql:*` : il lit et écrit les données par d
 - Risque accepté : un XSS peut modifier ou supprimer des objectifs (`goal_update`, `goal_delete`,
   `goal_add_progress`), sans sauvegarde préalable, comme pour les tâches et les habitudes. Aucune
   donnée secrète ; les objectifs sont absents de l'export JSON de configuration.
+
+## Ressources (ADR-005, spec resources)
+
+*Amendement (spec `docs/specs/resources.md`, acceptée le 2026-12-30, branche `phase-4-resources`)*.
+
+- **Commandes** : quinze commandes `resource_*`, sans SQL, nom de table, chemin ni nom de fichier
+  venant du front. Entrées bornées avant le disque. Aucune permission de plugin ajoutée.
+- **Rendu d'un article** : le texte est une donnée hostile (collé depuis le web). Trois barrières :
+  `marked` rend le HTML brut comme du texte ; DOMPurify n'accepte que des listes blanches, sans
+  `src`, `style`, `class` ni `id` ; la CSP. Aucun `innerHTML` ni `bypassSecurityTrust*`.
+- **Texte qui fige l'application** : 20 000 cellules de tableau au plus par rendu et échéance d'une
+  seconde pendant l'analyse ; au-delà, le texte s'affiche brut. L'échéance n'est vérifiée que dans
+  les constructions connues pour être lentes (emphase, tableaux).
+- **Liens** : aucun lien rendu n'a de `href` ; la WebView ne peut donc pas naviguer. Un lien externe
+  ne s'ouvre que par `UrlOpener` (`http(s)` seulement), après le verdict de `LinkTrust`. Choix
+  illisibles : l'avertissement s'affiche, jamais d'ouverture directe. Le Rust n'ouvre et ne demande
+  jamais ces adresses (garde `resource_links_are_never_opened_by_rust`).
+- **L'avertissement n'est pas une barrière contre un front compromis** : il protège du clic
+  distrait. Un XSS pourrait appeler l'opener ou enregistrer une confiance sans passer par lui.
+- **Restauration** : les choix de liens d'une archive sont conservés tels quels (RT21). Une archive
+  forgée peut donc contenir des liens « de confiance », mais aussi des Raccourcis, qui s'ouvrent
+  sans avertissement. Restent l'accord natif avant toute restauration, les `CHECK` limitant les
+  adresses à `http(s)` et la liste révocable dans Réglages.
+- **Images** : format décidé par la signature binaire, revérifiée par le Rust (WebP et GIF, 5 Mio,
+  4 096 px) ; SVG refusé. Noms de fichier reconstruits depuis un UUID. Le balayage est le seul code
+  qui efface une image, dans un vrai dossier `images\` seulement : une jonction ou un lien
+  symbolique à sa place désactive ajout, lecture et effacement.
+- **Risques acceptés** (ADR-005 §5) :
+  - R2 : faille future de DOMPurify ; mises à jour par Dependabot, CSP en seconde ligne.
+  - R4 : horloge très en avance, ou restauration de la base seule : délai de 30 jours raccourci.
+  - R6 : un XSS peut lire, modifier ou supprimer des articles et ajouter des images bornées, sans
+    choisir de chemin ni effacer directement un fichier.
+  - R7 : commentaires possibles dans les GIF gardés tels quels.
+  - R9, R10 : l'adresse est montrée en entier et en punycode, mais Homebase ne juge pas un site, et
+    la confiance porte sur l'adresse, pas sur son contenu ni sur ses redirections.

@@ -75,6 +75,11 @@ export class DueRefresher {
     }, delay);
   }
 
+  /** Watches the last known deadline again (after a failed read), with the same back-off. */
+  rearm(): void {
+    this.arm(this.target);
+  }
+
   /** Returns true when the debounce absorbed the event (no refresh ran). */
   private refreshFromEvent(): boolean {
     const now = this.clock.nowIso();

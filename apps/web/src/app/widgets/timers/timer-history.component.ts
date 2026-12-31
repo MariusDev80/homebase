@@ -20,6 +20,7 @@ import {
   toLocalDate,
 } from '../../core/time';
 import type { LocalDateIso, TimeSession } from '../../data';
+import { elapsedMs } from './session-time';
 import { commandErrorKey, durationLabel, sessionIcon, sessionNameKey } from './timer-format';
 
 /** A session that ended less than this ago stays at the head of its day. */
@@ -48,7 +49,7 @@ interface HistoryGroup {
   imports: [TranslocoPipe],
   templateUrl: './timer-history.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'flex min-h-0 flex-1 flex-col' },
+  host: { class: 'block' },
 })
 export class TimerHistoryComponent {
   readonly closed = output<void>();
@@ -89,7 +90,7 @@ export class TimerHistoryComponent {
     const byDay = new Map<LocalDateIso, { session: TimeSession; ms: number }[]>();
     for (const session of this.store.recent()) {
       if (session.endedAt === null) continue;
-      const ms = Math.max(0, durationBetween(session.startedAt, session.endedAt));
+      const ms = elapsedMs(session, now);
       if (durationBetween(session.endedAt, now) < RECENT_END_MS) {
         // Whatever day it started: it just ended.
         recent.push({ session, ms });

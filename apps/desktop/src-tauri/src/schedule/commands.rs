@@ -1,4 +1,4 @@
-//! The twelve Tauri commands of the schedule module (spec 4.4). Every input comes from the
+//! The sixteen Tauri commands of the schedule module (spec 4.4). Every input comes from the
 //! WebView: sizes and numbers are bounded before any conversion, calculation or disk access. Each
 //! command is a thin wrapper over a `pub(crate)` business function that takes the
 //! [`SchedulerCtx`], so the logic is tested without Tauri. A command that changes a deadline wakes
@@ -7,8 +7,9 @@
 use super::error::ScheduleError;
 use super::notice::Notice;
 use super::reminder::{next_fire, status_of, ReminderRow, ReminderStatus};
+use super::ring::RingItem;
 use super::session::{check_duration, SessionKind, SessionRow};
-use super::store::{self, HistoryCursor, SeenTarget, UnseenDelivery};
+use super::store::{self, HistoryCursor, SeenTarget, SessionClose, UnseenDelivery};
 use super::text::{check_id, check_label, check_title};
 use super::tick::{cache_of, settle_due, show_notices, Cache, TickReport};
 use super::{
@@ -52,6 +53,8 @@ pub struct ReminderCreateDto {
     pub rrule: Option<String>,
     pub exdates: Vec<String>,
     pub enabled: bool,
+    /// Set at creation only: an update keeps it.
+    pub alarm: bool,
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -67,6 +70,7 @@ pub struct ReminderDto {
     pub next_fire_at: Option<String>,
     pub next_fire_key: Option<String>,
     pub status: ReminderStatus,
+    pub alarm: bool,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -84,6 +88,7 @@ pub struct DeliveryDto {
     pub skipped_count: u32,
     pub seen_at: Option<String>,
     pub created_at: String,
+    pub alarm: bool,
 }
 
 #[derive(serde::Deserialize)]
@@ -124,6 +129,9 @@ pub struct SessionDto {
     pub ends_at: Option<String>,
     pub ended_at: Option<String>,
     pub end_reason: Option<String>,
+    pub paused_at: Option<String>,
+    pub paused_ms: i64,
+    pub ringing: bool,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -142,6 +150,7 @@ pub(super) fn reminder_dto(row: ReminderRow, status: ReminderStatus) -> Reminder
         next_fire_at: row.next_fire_at,
         next_fire_key: row.next_fire_key,
         status,
+        alarm: row.alarm,
         created_at: row.created_at,
         updated_at: row.updated_at,
     }
@@ -158,6 +167,7 @@ fn delivery_dto(d: UnseenDelivery) -> DeliveryDto {
         skipped_count: d.skipped_count,
         seen_at: d.seen_at,
         created_at: d.created_at,
+        alarm: d.alarm,
     }
 }
 
@@ -170,6 +180,9 @@ fn session_dto(row: SessionRow) -> SessionDto {
         ends_at: row.ends_at,
         ended_at: row.ended_at,
         end_reason: row.end_reason,
+        paused_at: row.paused_at,
+        paused_ms: row.paused_ms,
+        ringing: row.ringing,
         created_at: row.created_at,
         updated_at: row.updated_at,
     }
@@ -185,15 +198,32 @@ pub(super) fn now_of(ctx: &SchedulerCtx) -> Result<Timestamp, ScheduleError> {
 }
 
 /// Settles what is already due (4.3 steps 1 and 2) before a command changes a deadline; `true` if
-/// something was processed.
+/// something was processed. Starts the ring if what was settled calls for it, so it must run
+/// under the gate.
 pub(super) async fn settle(
+    ctx: &SchedulerCtx,
     conn: &mut SqliteConnection,
     now: Timestamp,
     notices: &mut Vec<Notice>,
 ) -> Result<bool, ScheduleError> {
     let mut report = TickReport::default();
-    settle_due(conn, now, &mut report, notices).await?;
+    let result = settle_due(conn, now, &mut report, notices).await;
+    // Even after a failure half-way: the notices only hold what was written.
+    ctx.ring.add(report.ringing.clone(), ctx.clock.as_ref());
+    result?;
     Ok(report.sessions_completed + report.reminders_processed + report.invalid > 0)
+}
+
+/// Stops the ring once none of the items that started it waits any more. Under the gate, after
+/// the write, even if it changed nothing. `target`, what the user has just handled, does not
+/// depend on the read: if that fails, the command has committed and does not fail; the ring still
+/// ends with its time limit, and the tray can mute it.
+async fn forget_handled(ctx: &SchedulerCtx, conn: &mut SqliteConnection, target: &[RingItem]) {
+    ctx.ring.forget(target);
+    match store::handled_items(conn, ctx.ring.items()).await {
+        Ok(handled) => ctx.ring.forget(&handled),
+        Err(e) => eprintln!("schedule: checking what still rings failed ({e:?})"),
+    }
 }
 
 /// Status of a reminder just written: its cache tells it without searching the rule again.
@@ -256,6 +286,7 @@ impl Parts {
             next_fire_at,
             next_fire_key,
             habit_id: None,
+            alarm: false,
             created_at,
             updated_at,
         }
@@ -405,6 +436,7 @@ pub(crate) async fn create_reminder(
         rrule,
         exdates,
         enabled,
+        alarm,
     } = input;
     check_id(&id)?;
     // One clock read per command: the same `now` prunes the exceptions and dates the write.
@@ -415,7 +447,8 @@ pub(crate) async fn create_reminder(
         let cache = cache_for(&parts.spec, enabled, now)?;
         let status = known_status(enabled, &cache);
         let stamp = format_instant(now);
-        let row = parts.into_row(id, enabled, cache, stamp.clone(), stamp);
+        let mut row = parts.into_row(id, enabled, cache, stamp.clone(), stamp);
+        row.alarm = alarm;
         // The count and the insert are one transaction.
         store::insert_reminder_limited(&mut conn, &row, MAX_REMINDERS).await?;
         Ok((row, status))
@@ -444,13 +477,14 @@ pub(crate) async fn update_reminder(
     let parts = prepare(title, start_local, time_zone, rrule, exdates)?;
     let mut notices = Vec::new();
     let result = locked!(ctx, conn => {
-        settle(&mut conn, now, &mut notices).await?;
+        settle(ctx, &mut conn, now, &mut notices).await?;
         let existing = store::get_reminder(&mut conn, &id)
             .await?
             .ok_or(ScheduleError::NotFound)?;
         let cache = cache_for(&parts.spec, enabled, now)?;
         let status = known_status(enabled, &cache);
-        let row = parts.into_row(id, enabled, cache, existing.created_at, format_instant(now));
+        let mut row = parts.into_row(id, enabled, cache, existing.created_at, format_instant(now));
+        row.alarm = existing.alarm;
         if !store::replace_reminder(&mut conn, &row).await? {
             return Err(ScheduleError::NotFound);
         }
@@ -466,8 +500,10 @@ pub(crate) async fn delete_reminder(ctx: &SchedulerCtx, id: String) -> Result<bo
     check_id(&id)?;
     let mut notices = Vec::new();
     let result = locked!(ctx, conn => {
-        settle(&mut conn, now_of(ctx)?, &mut notices).await?;
-        store::delete_reminder(&mut conn, &id).await
+        settle(ctx, &mut conn, now_of(ctx)?, &mut notices).await?;
+        let deleted = store::delete_reminder(&mut conn, &id).await?;
+        forget_handled(ctx, &mut conn, &[]).await;
+        Ok(deleted)
     });
     show_notices(ctx, notices);
     let deleted = result?;
@@ -489,6 +525,7 @@ pub(crate) async fn mark_deliveries_seen(
     target: MarkSeenDto,
 ) -> Result<u64, ScheduleError> {
     let key;
+    let mut handled = Vec::new();
     let seen = match &target {
         MarkSeenDto::All {} => SeenTarget::All,
         MarkSeenDto::One {
@@ -500,6 +537,10 @@ pub(crate) async fn mark_deliveries_seen(
                 parse_local_date_time(occurrence_key)
                     .map_err(|_| ScheduleError::invalid("occurrenceKey"))?,
             );
+            handled.push(RingItem::Delivery {
+                reminder_id: reminder_id.clone(),
+                occurrence_key: key.clone(),
+            });
             SeenTarget::One {
                 reminder_id,
                 occurrence_key: &key,
@@ -508,7 +549,9 @@ pub(crate) async fn mark_deliveries_seen(
     };
     locked!(ctx, conn => {
         let now = format_instant(now_of(ctx)?);
-        store::mark_seen(&mut conn, seen, &now).await
+        let changed = store::mark_seen(&mut conn, seen, &now).await?;
+        forget_handled(ctx, &mut conn, &handled).await;
+        Ok(changed)
     })
 }
 
@@ -559,7 +602,7 @@ pub(crate) async fn start_session(
     let mut notices = Vec::new();
     let result = locked!(ctx, conn => {
         let now = now_of(ctx)?;
-        settle(&mut conn, now, &mut notices).await?;
+        settle(ctx, &mut conn, now, &mut notices).await?;
         let ends_at = duration_ms
             .map(|ms| now.checked_add(SignedDuration::from_millis(ms)))
             .transpose()
@@ -573,6 +616,9 @@ pub(crate) async fn start_session(
             ends_at: ends_at.map(format_instant),
             ended_at: None,
             end_reason: None,
+            paused_at: None,
+            paused_ms: 0,
+            ringing: false,
             created_at: stamp.clone(),
             updated_at: stamp,
         };
@@ -585,6 +631,51 @@ pub(crate) async fn start_session(
     Ok(session_dto(row))
 }
 
+/// The session, or `NotFound`.
+async fn require_session(
+    conn: &mut SqliteConnection,
+    id: &str,
+) -> Result<SessionRow, ScheduleError> {
+    store::get_session(conn, id)
+        .await?
+        .ok_or(ScheduleError::NotFound)
+}
+
+/// Length of the current pause at `now` (0 if not paused, or if the clock was set back) and the
+/// end pushed back by it.
+fn end_of_pause(row: &SessionRow, now: Timestamp) -> Result<(i64, Option<String>), ScheduleError> {
+    let Some(paused_at) = row.paused_at.as_deref() else {
+        return Ok((0, row.ends_at.clone()));
+    };
+    let paused = now
+        .duration_since(parse_instant(paused_at)?)
+        .max(SignedDuration::ZERO);
+    let ends_at = row
+        .ends_at
+        .as_deref()
+        .map(|ends| -> Result<String, ScheduleError> {
+            let pushed = parse_instant(ends)?
+                .checked_add(paused)
+                .map_err(|_| ScheduleError::Database)?;
+            Ok(format_instant(pushed))
+        })
+        .transpose()?;
+    let ms = i64::try_from(paused.as_millis()).map_err(|_| ScheduleError::Database)?;
+    Ok((ms, ends_at))
+}
+
+/// How a stop at `now` closes a running session. A clock set back must not write an end before
+/// the start.
+fn close_at(row: &SessionRow, now: Timestamp) -> Result<SessionClose, ScheduleError> {
+    let started = parse_instant(&row.started_at)?;
+    let (added_pause_ms, ends_at) = end_of_pause(row, now)?;
+    Ok(SessionClose {
+        ended_at: format_instant(now.max(started)),
+        ends_at,
+        added_pause_ms,
+    })
+}
+
 pub(crate) async fn stop_session(
     ctx: &SchedulerCtx,
     id: String,
@@ -595,37 +686,152 @@ pub(crate) async fn stop_session(
         let now = now_of(ctx)?;
         let now_text = format_instant(now);
         // A timer that ended before this call is completed (with its toast) first.
-        let settled = settle(&mut conn, now, &mut notices).await?;
-        let current = store::get_session(&mut conn, &id)
-            .await?
-            .ok_or(ScheduleError::NotFound)?;
+        let settled = settle(ctx, &mut conn, now, &mut notices).await?;
+        let current = require_session(&mut conn, &id).await?;
         if current.ended_at.is_some() {
             // Already over: returned as is (idempotent).
             return Ok((current, settled));
         }
         let due = match current.ends_at.as_deref() {
-            Some(ends) => parse_instant(ends)? <= now,
+            Some(ends) => current.paused_at.is_none() && parse_instant(ends)? <= now,
             None => false,
         };
         if due {
             // Defensive: `settle` has completed every due session already.
-            store::complete_session(&mut conn, &id, &now_text).await?;
+            store::complete_session(&mut conn, &id, &now_text, false).await?;
         } else {
-            // A clock set back must not write an end before the start.
-            let started = parse_instant(&current.started_at)?;
-            let ended_at = format_instant(now.max(started));
-            store::stop_session(&mut conn, &id, &ended_at, &now_text).await?;
+            let close = close_at(&current, now)?;
+            store::close_session(&mut conn, &id, &close, &now_text).await?;
         }
-        let after = store::get_session(&mut conn, &id)
-            .await?
-            .ok_or(ScheduleError::NotFound)?;
-        Ok((after, true))
+        Ok((require_session(&mut conn, &id).await?, true))
     });
     show_notices(ctx, notices);
     let (row, changed) = result?;
     if changed {
         ctx.signal.wake();
     }
+    Ok(session_dto(row))
+}
+
+/// Pause (`pause`) or resume of a stopwatch or a countdown. A finished session, or one already in
+/// the wanted state, is returned as is.
+async fn set_paused(
+    ctx: &SchedulerCtx,
+    id: String,
+    pause: bool,
+) -> Result<SessionDto, ScheduleError> {
+    check_id(&id)?;
+    let mut notices = Vec::new();
+    let result = locked!(ctx, conn => {
+        let now = now_of(ctx)?;
+        let now_text = format_instant(now);
+        let settled = settle(ctx, &mut conn, now, &mut notices).await?;
+        let current = require_session(&mut conn, &id).await?;
+        if current.kind.is_pomodoro() {
+            return Err(ScheduleError::invalid("kind"));
+        }
+        if current.ended_at.is_some() || current.paused_at.is_some() == pause {
+            return Ok((current, settled));
+        }
+        if pause {
+            let started = parse_instant(&current.started_at)?;
+            let paused_at = format_instant(now.max(started));
+            store::pause_session(&mut conn, &id, &paused_at, &now_text).await?;
+        } else {
+            let (added, ends_at) = end_of_pause(&current, now)?;
+            store::resume_session(&mut conn, &id, added, ends_at.as_deref(), &now_text).await?;
+        }
+        Ok((require_session(&mut conn, &id).await?, true))
+    });
+    show_notices(ctx, notices);
+    let (row, changed) = result?;
+    if changed {
+        ctx.signal.wake();
+    }
+    Ok(session_dto(row))
+}
+
+pub(crate) async fn pause_session(
+    ctx: &SchedulerCtx,
+    id: String,
+) -> Result<SessionDto, ScheduleError> {
+    set_paused(ctx, id, true).await
+}
+
+pub(crate) async fn resume_session(
+    ctx: &SchedulerCtx,
+    id: String,
+) -> Result<SessionDto, ScheduleError> {
+    set_paused(ctx, id, false).await
+}
+
+/// Starts the countdown `id` again as `new_id` (same label, same planned duration); the old one
+/// is acknowledged if it rang, stopped if it ran.
+pub(crate) async fn restart_session(
+    ctx: &SchedulerCtx,
+    id: String,
+    new_id: String,
+) -> Result<SessionDto, ScheduleError> {
+    check_id(&id)?;
+    check_id(&new_id).map_err(|_| ScheduleError::invalid("newId"))?;
+    let mut notices = Vec::new();
+    let result = locked!(ctx, conn => {
+        let now = now_of(ctx)?;
+        settle(ctx, &mut conn, now, &mut notices).await?;
+        let old = require_session(&mut conn, &id).await?;
+        if old.kind != SessionKind::Countdown {
+            return Err(ScheduleError::invalid("kind"));
+        }
+        let ends = old.ends_at.as_deref().ok_or(ScheduleError::Database)?;
+        let planned = parse_instant(ends)?.duration_since(parse_instant(&old.started_at)?)
+            - SignedDuration::from_millis(old.paused_ms);
+        let planned_ms = i64::try_from(planned.as_millis()).map_err(|_| ScheduleError::Database)?;
+        check_duration(SessionKind::Countdown, Some(planned_ms))?;
+        let close = if old.ended_at.is_none() {
+            Some(close_at(&old, now)?)
+        } else {
+            None
+        };
+        let ends_at = now
+            .checked_add(planned)
+            .map_err(|_| ScheduleError::invalid("durationMs"))?;
+        let stamp = format_instant(now);
+        let row = SessionRow {
+            id: new_id,
+            kind: SessionKind::Countdown,
+            label: old.label,
+            started_at: stamp.clone(),
+            ends_at: Some(format_instant(ends_at)),
+            ended_at: None,
+            end_reason: None,
+            paused_at: None,
+            paused_ms: 0,
+            ringing: false,
+            created_at: stamp.clone(),
+            updated_at: stamp,
+        };
+        store::restart_session(&mut conn, &id, close.as_ref(), &row, MAX_RUNNING_SESSIONS).await?;
+        forget_handled(ctx, &mut conn, &[RingItem::Session(id.clone())]).await;
+        Ok(row)
+    });
+    show_notices(ctx, notices);
+    let row = result?;
+    ctx.signal.wake();
+    Ok(session_dto(row))
+}
+
+/// "Terminer": the session no longer waits for the user. Changes no deadline.
+pub(crate) async fn acknowledge_session(
+    ctx: &SchedulerCtx,
+    id: String,
+) -> Result<SessionDto, ScheduleError> {
+    check_id(&id)?;
+    let row = locked!(ctx, conn => {
+        let now = format_instant(now_of(ctx)?);
+        store::acknowledge_session(&mut conn, &id, &now).await?;
+        forget_handled(ctx, &mut conn, &[RingItem::Session(id.clone())]).await;
+        require_session(&mut conn, &id).await
+    })?;
     Ok(session_dto(row))
 }
 
@@ -653,8 +859,10 @@ pub(crate) async fn delete_session(ctx: &SchedulerCtx, id: String) -> Result<boo
     check_id(&id)?;
     let mut notices = Vec::new();
     let result = locked!(ctx, conn => {
-        settle(&mut conn, now_of(ctx)?, &mut notices).await?;
-        store::delete_session(&mut conn, &id).await
+        settle(ctx, &mut conn, now_of(ctx)?, &mut notices).await?;
+        let deleted = store::delete_session(&mut conn, &id).await?;
+        forget_handled(ctx, &mut conn, &[RingItem::Session(id.clone())]).await;
+        Ok(deleted)
     });
     show_notices(ctx, notices);
     let deleted = result?;
@@ -761,4 +969,37 @@ pub async fn session_delete(
     id: String,
 ) -> Result<bool, ScheduleError> {
     delete_session(&state.ctx, id).await
+}
+
+#[tauri::command]
+pub async fn session_pause(
+    state: State<'_, SchedulerState>,
+    id: String,
+) -> Result<SessionDto, ScheduleError> {
+    pause_session(&state.ctx, id).await
+}
+
+#[tauri::command]
+pub async fn session_resume(
+    state: State<'_, SchedulerState>,
+    id: String,
+) -> Result<SessionDto, ScheduleError> {
+    resume_session(&state.ctx, id).await
+}
+
+#[tauri::command]
+pub async fn session_restart(
+    state: State<'_, SchedulerState>,
+    id: String,
+    new_id: String,
+) -> Result<SessionDto, ScheduleError> {
+    restart_session(&state.ctx, id, new_id).await
+}
+
+#[tauri::command]
+pub async fn session_acknowledge(
+    state: State<'_, SchedulerState>,
+    id: String,
+) -> Result<SessionDto, ScheduleError> {
+    acknowledge_session(&state.ctx, id).await
 }

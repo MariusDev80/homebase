@@ -1,0 +1,10 @@
+:host {
+  display: block;
+}
+.hb-editor-body {
+  width: 100%;
+  min-height: 20rem;
+  padding-block: var(--hb-space-2);
+  resize: vertical;
+  font-family: var(--hb-font-mono);
+}

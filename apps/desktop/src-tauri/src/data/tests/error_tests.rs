@@ -66,6 +66,7 @@ fn serializes_with_a_snake_case_kind() {
         (DataError::CorruptData, "corrupt_data"),
         (DataError::Unavailable, "unavailable"),
         (DataError::Database, "database"),
+        (DataError::Storage, "storage"),
     ] {
         assert_eq!(json(&error), format!(r#"{{"kind":"{kind}"}}"#));
     }
@@ -200,4 +201,14 @@ fn result_codes_map_with_their_extended_variants() {
         assert_eq!(DataError::from_sqlite_code(Some(code)), expected, "{code}");
     }
     assert_eq!(DataError::from_sqlite_code(None), Database);
+}
+
+#[test]
+fn a_full_disk_is_a_storage_error() {
+    assert_eq!(DataError::from_sqlite_code(Some(13)), DataError::Storage);
+    // A real SQLITE_FULL: the database may not grow by a single page.
+    assert_eq!(
+        error_of("PRAGMA max_page_count = 1; CREATE TABLE big AS SELECT zeroblob(1000000) AS b"),
+        DataError::Storage
+    );
 }

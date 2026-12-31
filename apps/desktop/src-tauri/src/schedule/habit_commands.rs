@@ -472,7 +472,7 @@ pub(crate) async fn create_habit(
         let now = now_of(ctx)?;
         // A reminder is about to be written: what is already due is settled first.
         let settled = if valid.reminder.is_some() {
-            settle(&mut conn, now, &mut notices).await?
+            settle(ctx, &mut conn, now, &mut notices).await?
         } else {
             false
         };
@@ -525,7 +525,7 @@ pub(crate) async fn update_habit(
     let mut notices: Vec<Notice> = Vec::new();
     let result = locked!(ctx, conn => {
         let now = now_of(ctx)?;
-        let settled = settle(&mut conn, now, &mut notices).await?;
+        let settled = settle(ctx, &mut conn, now, &mut notices).await?;
         let existing = habit_store::get_habit(&mut conn, &id)
             .await?
             .ok_or(ScheduleError::NotFound)?;
@@ -564,7 +564,7 @@ pub(crate) async fn set_habit_archived(
     let mut notices: Vec<Notice> = Vec::new();
     let result = locked!(ctx, conn => {
         let now = now_of(ctx)?;
-        let settled = settle(&mut conn, now, &mut notices).await?;
+        let settled = settle(ctx, &mut conn, now, &mut notices).await?;
         let before = habit_store::get_habit(&mut conn, &id)
             .await?
             .ok_or(ScheduleError::NotFound)?;
@@ -598,7 +598,7 @@ pub(crate) async fn delete_habit(ctx: &SchedulerCtx, id: String) -> Result<bool,
     check_id(&id)?;
     let mut notices: Vec<Notice> = Vec::new();
     let result = locked!(ctx, conn => {
-        settle(&mut conn, now_of(ctx)?, &mut notices).await?;
+        settle(ctx, &mut conn, now_of(ctx)?, &mut notices).await?;
         habit_store::delete_habit(&mut conn, &id).await
     });
     show_notices(ctx, notices);
@@ -655,7 +655,7 @@ pub(crate) async fn set_habit_check(
     let result = locked!(ctx, conn => {
         let now = now_of(ctx)?;
         // A reminder already due is delivered before the day is checked (L3).
-        let settled = settle(&mut conn, now, &mut notices).await?;
+        let settled = settle(ctx, &mut conn, now, &mut notices).await?;
         let habit = habit_store::get_habit(&mut conn, &habit_id)
             .await?
             .ok_or(ScheduleError::NotFound)?;

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-resource-image-read"
+description = "Enables the resource_image_read command without any pre-configured scope."
+commands.allow = ["resource_image_read"]
+
+[[permission]]
+identifier = "deny-resource-image-read"
+description = "Denies the resource_image_read command without any pre-configured scope."
+commands.deny = ["resource_image_read"]

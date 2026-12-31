@@ -308,6 +308,7 @@ fn daily_0230(exdates: &[String]) -> ReminderRow {
         next_fire_at: None,
         next_fire_key: None,
         habit_id: Some("00000000-0000-4000-8000-000000000002".to_owned()),
+        alarm: false,
         created_at: "2026-10-01T00:00:00.000Z".to_owned(),
         updated_at: "2026-10-01T00:00:00.000Z".to_owned(),
     }

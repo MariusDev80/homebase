@@ -6,7 +6,9 @@ use super::create::create_backup;
 use super::list::{list_backups, newest_full_backup, BackupInfo};
 use super::names::{BackupKind, BackupName};
 use super::{BackupState, DAILY_CHECK_PERIOD, DAILY_FIRST_CHECK, DAILY_INTERVAL};
+use crate::data::resources::sweep;
 use jiff::Timestamp;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -74,23 +76,32 @@ impl StopSignal {
 pub struct DailyThread {
     pub stop: StopSignal,
     handle: Mutex<Option<JoinHandle<()>>>,
+    /// The last automatic backup failed, and none has succeeded since. `last_auto_error` is
+    /// cleared as soon as nothing is due, so it cannot say this.
+    backup_failed: AtomicBool,
 }
 
-/// One turn: skips when the lock is taken, otherwise creates a `daily` archive when due and
-/// records the outcome in `last_auto_error` (cleared on success and when nothing is due).
+/// One turn: skips when the lock is taken, otherwise creates a `daily` archive when due,
+/// records the outcome in `last_auto_error` (cleared on success and when nothing is due), then
+/// sweeps the article images, whatever that outcome, still under the lock.
 pub fn tick(state: &BackupState) {
     // `busy` or `restart_pending`: skip this turn.
     let Ok(_guard) = state.try_acquire() else {
         return;
     };
     let error = if daily_due(&list_backups(&state.root), state.clock.now()) {
-        tauri::async_runtime::block_on(create_backup(
+        let error = tauri::async_runtime::block_on(create_backup(
             &state.root,
             state.clock.as_ref(),
             BackupKind::Daily,
             &[],
         ))
-        .err()
+        .err();
+        state
+            .daily
+            .backup_failed
+            .store(error.is_some(), Ordering::SeqCst);
+        error
     } else {
         None
     };
@@ -100,6 +111,10 @@ pub fn tick(state: &BackupState) {
     if let Ok(mut slot) = state.last_auto_error.lock() {
         *slot = error;
     }
+    // After the backup, so that the archive of the day still holds what is about to be erased.
+    // Nothing is erased while the images are not known to be backed up.
+    let may_erase = !state.daily.backup_failed.load(Ordering::SeqCst);
+    sweep::sweep(&state.root, state.clock.as_ref(), may_erase);
 }
 
 /// Runs until the stop signal. Delays are parameters so that tests can use short ones.

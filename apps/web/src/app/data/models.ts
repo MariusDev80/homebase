@@ -202,6 +202,8 @@ export interface Reminder {
   readonly nextFireAt: InstantIso | null;
   readonly nextFireKey: LocalDateTimeIso | null;
   readonly status: ReminderStatus;
+  /** Set at creation: the reminder rings until it is acknowledged (spec timers-ringing). */
+  readonly alarm: boolean;
   readonly createdAt: InstantIso;
   readonly updatedAt: InstantIso;
 }
@@ -226,6 +228,7 @@ export interface ReminderDelivery {
   readonly outcome: DeliveryOutcome;
   readonly skippedCount: number;
   readonly seenAt: InstantIso | null;
+  readonly alarm: boolean;
   readonly createdAt: InstantIso;
 }
 
@@ -240,6 +243,12 @@ export interface TimeSession {
   readonly endsAt: InstantIso | null;
   readonly endedAt: InstantIso | null;
   readonly endReason: 'completed' | 'stopped' | null;
+  /** Start of the pause in progress (stopwatch and countdown only). */
+  readonly pausedAt: InstantIso | null;
+  /** Total of the finished pauses. */
+  readonly pausedMs: number;
+  /** A countdown that ended and waits to be acknowledged. */
+  readonly ringing: boolean;
   readonly createdAt: InstantIso;
   readonly updatedAt: InstantIso;
 }

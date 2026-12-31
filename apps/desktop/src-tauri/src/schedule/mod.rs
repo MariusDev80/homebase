@@ -32,6 +32,8 @@ pub mod habit_store;
 pub mod notice;
 pub mod notifier;
 pub mod reminder;
+pub mod ring;
+pub mod ringer;
 pub mod session;
 pub mod store;
 pub mod text;
@@ -39,6 +41,8 @@ pub mod tick;
 pub mod worker;
 
 use notifier::{Notifier, TauriNotifier};
+use ring::Ring;
+use ringer::SystemRinger;
 use worker::WakeSignal;
 
 /// Longest sleep of the scheduler thread (ADR-003 section 3.10).
@@ -56,6 +60,8 @@ pub const GRACE: SignedDuration = SignedDuration::from_mins(5);
 pub const CATCHUP_WINDOW: SignedDuration = SignedDuration::from_hours(7 * 24);
 /// Look-back used to count the occurrences skipped in one pass (D6).
 pub const COUNT_WINDOW: SignedDuration = SignedDuration::from_hours(399 * 24);
+/// A ring nobody answers stops after this long (T-D2).
+pub const RING_MAX: Duration = Duration::from_secs(10 * 60);
 pub const MAX_TOASTS_PER_TICK: usize = 4;
 pub const DUE_BATCH: i64 = 200;
 pub const MAX_REMINDERS: i64 = 1000;
@@ -75,6 +81,8 @@ pub struct SchedulerCtx {
     pub db: std::path::PathBuf,
     pub clock: Arc<dyn Clock>,
     pub notifier: Arc<dyn Notifier>,
+    /// Started under `gate`; has its own lock for the tray and the time limit, which only stop.
+    pub ring: Ring,
     /// Serialises every operation of the module (passes and commands).
     pub gate: tokio::sync::Mutex<()>,
     /// Wait for a busy database ([`store::BUSY_TIMEOUT`] in production).
@@ -106,6 +114,7 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) -> Result<(), Box<dyn std::error::E
         db: backup.root.db(),
         clock: backup.clock.clone(),
         notifier: Arc::new(TauriNotifier::new(app.clone())),
+        ring: Ring::new(Arc::new(SystemRinger::new(app.clone()))),
         gate: tokio::sync::Mutex::new(()),
         busy_timeout: store::BUSY_TIMEOUT,
         signal: WakeSignal::default(),
@@ -120,6 +129,18 @@ pub fn start<R: Runtime>(app: &AppHandle<R>) -> Result<(), Box<dyn std::error::E
 pub fn shutdown<R: Runtime>(app: &AppHandle<R>) {
     if let Some(state) = app.try_state::<SchedulerState>() {
         worker::shutdown_within(&state, EXIT_JOIN_MAX);
+        // After the thread: no pass can start the ring again. Without the gate, which an
+        // abandoned pass may still hold; the process is exiting anyway.
+        state.ctx.ring.silence();
+    }
+}
+
+/// Tray entry "Couper la sonnerie": stops the sound and acknowledges nothing (T-D4). Never waits
+/// for the gate, as this runs on the UI thread. An item that becomes due at this very moment can
+/// still ring after the click, as any new deadline does.
+pub fn mute<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(state) = app.try_state::<SchedulerState>() {
+        state.ctx.ring.silence();
     }
 }
 
@@ -130,6 +151,7 @@ mod tests {
     mod habit_plan_tests;
     mod habit_store_tests;
     mod plan_tests;
+    mod ringing_tests;
     mod store_tests;
     mod tick_tests;
     mod worker_tests;

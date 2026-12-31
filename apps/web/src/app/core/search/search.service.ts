@@ -1,7 +1,8 @@
-import { Injectable, inject } from '@angular/core';
+import { Injectable, Injector, inject } from '@angular/core';
 import { NOTE_REPOSITORY, SHORTCUT_REPOSITORY, TODO_REPOSITORY } from '../../data/content.tokens';
+import { RESOURCE_SEARCH_LOADER } from './resource-search.loader';
 
-export type SearchKind = 'shortcut' | 'note' | 'todo';
+export type SearchKind = 'shortcut' | 'note' | 'todo' | 'resource';
 
 export const SEARCH_GROUP_LIMIT = 5;
 export const SEARCH_QUERY_MAX_LENGTH = 200;
@@ -35,7 +36,15 @@ export interface TodoResult {
   readonly widgetInstanceId: string | null;
 }
 
-export type SearchResult = ShortcutResult | NoteResult | TodoResult;
+export interface ResourceResult {
+  readonly kind: 'resource';
+  readonly id: string;
+  readonly title: string;
+  /** Category path; absent without a category (or when the categories cannot be read). */
+  readonly subtitle?: string;
+}
+
+export type SearchResult = ShortcutResult | NoteResult | TodoResult | ResourceResult;
 
 export interface SearchGroup {
   readonly kind: SearchKind;
@@ -44,7 +53,7 @@ export interface SearchGroup {
 }
 
 export interface SearchOutcome {
-  /** Non-empty groups only, in the order shortcuts, notes, todos. */
+  /** Non-empty groups only, in the order shortcuts, notes, todos, resources. */
   readonly groups: readonly SearchGroup[];
   /** Sources that failed: the other groups are still valid (partial result). */
   readonly failed: readonly SearchKind[];
@@ -52,9 +61,15 @@ export interface SearchOutcome {
 
 const EMPTY: SearchOutcome = { groups: [], failed: [] };
 
+function normalize(query: string): string {
+  return query.trim().slice(0, SEARCH_QUERY_MAX_LENGTH).trim();
+}
+
 /**
- * Multi-source search (shortcuts, notes, todos). Sources are queried in parallel; one failing
- * source never prevents the others. Debouncing is the caller's job.
+ * Multi-source search (shortcuts, notes, todos, resources). Sources are queried in parallel; one
+ * failing source never prevents the others. The resources are asked separately (`searchResources`)
+ * because building their index takes seconds: they must never delay the other groups.
+ * Debouncing is the caller's job.
  */
 @Injectable({ providedIn: 'root' })
 export class SearchService {
@@ -62,8 +77,12 @@ export class SearchService {
   private readonly notes = inject(NOTE_REPOSITORY);
   private readonly todos = inject(TODO_REPOSITORY);
 
+  private readonly injector = inject(Injector);
+  private readonly loadResources = inject(RESOURCE_SEARCH_LOADER);
+
+  /** Shortcuts, notes and todos. */
   async search(query: string): Promise<SearchOutcome> {
-    const term = query.trim().slice(0, SEARCH_QUERY_MAX_LENGTH).trim();
+    const term = normalize(query);
     if (term === '') return EMPTY;
 
     const [shortcuts, notes, todos] = await Promise.allSettled([
@@ -122,5 +141,37 @@ export class SearchService {
       failed.push('todo');
     }
     return { groups, failed };
+  }
+
+  /** The resources group alone. Never rejects: any failure is reported in `failed`. */
+  async searchResources(query: string): Promise<SearchOutcome> {
+    const term = normalize(query);
+    if (term === '') return EMPTY;
+    try {
+      const { ResourceSearch, ResourceStore, buildCategoryTree } = await this.loadResources();
+      const hits = await this.injector.get(ResourceSearch).search(term, SEARCH_GROUP_LIMIT);
+      if (hits.length === 0) return EMPTY;
+      const store = this.injector.get(ResourceStore);
+      // The store may still be reading: the paths need the categories. `reload` never rejects.
+      if (store.status() !== 'ready' && hits.some((hit) => hit.categoryId !== null)) {
+        await store.reload();
+      }
+      const tree = buildCategoryTree(store.categories());
+      const results = hits.map((hit): ResourceResult => {
+        const path = tree
+          .categoryPath(hit.categoryId ?? '')
+          .map((category) => category.name)
+          .join(' › ');
+        return {
+          kind: 'resource',
+          id: hit.id,
+          title: hit.title,
+          ...(path === '' ? {} : { subtitle: path }),
+        };
+      });
+      return { groups: [{ kind: 'resource', results }], failed: [] };
+    } catch {
+      return { groups: [], failed: ['resource'] };
+    }
   }
 }

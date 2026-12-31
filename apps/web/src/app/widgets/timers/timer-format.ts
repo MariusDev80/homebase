@@ -6,7 +6,7 @@ export type Translate = (key: string, params?: Record<string, unknown>) => strin
 
 export const MS_PER_MINUTE = 60_000;
 export const MAX_MINUTES = Math.floor(SCHEDULE_LIMITS.durationMaxMs / MS_PER_MINUTE);
-export const PRESET_MINUTES: readonly number[] = [1, 5, 10, 15, 30];
+export const PRESET_MINUTES: readonly number[] = [1, 5, 10, 15, 30, 45];
 
 export type DurationParse =
   | { readonly kind: 'ok'; readonly ms: number }
@@ -38,6 +38,14 @@ export function durationLabel(ms: number, t: Translate): string {
   if (hours > 0) return t('duration.short', { h: hours, m: String(minutes).padStart(2, '0') });
   if (minutes > 0) return t('duration.minutes', { m: minutes });
   return t('duration.seconds', { s: seconds });
+}
+
+/** `durationLabel` with the seconds kept, for a planned duration ("1 min 30 s"). */
+export function plannedLabel(ms: number, t: Translate): string {
+  const { days, hours, minutes, seconds } = durationParts(ms);
+  const label = durationLabel(ms, t);
+  if (seconds === 0 || days + hours + minutes === 0) return label;
+  return `${label} ${t('duration.seconds', { s: seconds })}`;
 }
 
 export function sessionNameKey(kind: TimeSessionKind): string {

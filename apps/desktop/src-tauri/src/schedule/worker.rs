@@ -102,6 +102,11 @@ pub(crate) fn sleep_for(
     until + WAKE_MARGIN
 }
 
+/// Shortens `wait` so that the pass which ends the ring runs on time.
+pub(crate) fn capped_by_ring(wait: Duration, ring_left: Option<Duration>) -> Duration {
+    ring_left.map_or(wait, |left| wait.min(left + WAKE_MARGIN))
+}
+
 /// `tick(Startup)` then `tick(Regular)` until stopped. A failed pass is logged (kind only) and
 /// retried after `error_retry`.
 pub fn run_loop_with(ctx: &SchedulerCtx, max_sleep: Duration, error_retry: Duration) {
@@ -131,6 +136,8 @@ pub fn run_loop_with(ctx: &SchedulerCtx, max_sleep: Duration, error_retry: Durat
                 error_retry
             }
         };
+        // A ring in progress has its own deadline, also after a failed pass.
+        let wait = capped_by_ring(wait, ctx.ring.time_left(ctx.clock.as_ref()));
         if ctx.signal.wait(wait) == WaitOutcome::Stopped {
             return;
         }

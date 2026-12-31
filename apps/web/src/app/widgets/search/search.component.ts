@@ -11,6 +11,7 @@ import {
   untracked,
   viewChild,
 } from '@angular/core';
+import { Router } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { WidgetFocus } from '../../core/dashboard/widget-focus';
 import { SearchHotkey, SearchService } from '../../core/search';
@@ -30,6 +31,7 @@ const KIND_ICONS: Record<SearchKind, string> = {
   shortcut: 'pi pi-link',
   note: 'pi pi-file-edit',
   todo: 'pi pi-check-square',
+  resource: 'pi pi-book',
 };
 
 type Message = 'openError' | 'notFound' | 'unplaced' | 'webError' | 'engineError';
@@ -68,6 +70,7 @@ export class SearchComponent {
   private readonly service = inject(SearchService);
   private readonly urlOpener = inject(UrlOpener);
   private readonly widgetFocus = inject(WidgetFocus);
+  private readonly router = inject(Router);
   private readonly transloco = inject(TranslocoService);
   private readonly document = inject(DOCUMENT);
 
@@ -85,7 +88,10 @@ export class SearchComponent {
   protected readonly activeIndex = signal(-1);
   protected readonly message = signal<Message | null>(null);
   protected readonly placement = signal<Placement | null>(null);
+  /** Shortcuts, notes and todos. */
   private readonly outcome = signal<SearchOutcome | null>(null);
+  /** Resources, for the same term as `outcome`; null while they are being searched. */
+  private readonly resources = signal<SearchOutcome | null>(null);
   /** The term the displayed results were computed for (used for the highlighting). */
   private readonly searchedTerm = signal('');
 
@@ -93,7 +99,13 @@ export class SearchComponent {
   private searchToken = 0;
 
   protected readonly term = computed(() => this.query().trim());
-  protected readonly failed = computed(() => this.outcome()?.failed ?? []);
+  protected readonly failed = computed(() => [
+    ...(this.outcome()?.failed ?? []),
+    ...(this.resources()?.failed ?? []),
+  ]);
+  protected readonly resourcesPending = computed(
+    () => this.term() !== '' && this.outcome() !== null && this.resources() === null,
+  );
   protected readonly failedNames = computed(() =>
     this.failed()
       .map((kind) => this.transloco.translate(`widgets.search.groups.${kind}`))
@@ -102,7 +114,10 @@ export class SearchComponent {
 
   protected readonly sections = computed<SectionView[]>(() => {
     let index = 0;
-    return (this.outcome()?.groups ?? []).map((group: SearchGroup) => ({
+    const outcome = this.outcome();
+    if (outcome === null) return [];
+    const groups = [...outcome.groups, ...(this.resources()?.groups ?? [])];
+    return groups.map((group: SearchGroup) => ({
       kind: group.kind,
       headerId: `${this.listboxId}-${group.kind}`,
       options: group.results.map((result) => {
@@ -121,16 +136,16 @@ export class SearchComponent {
   protected readonly webOption = computed<OptionView | null>(() =>
     this.term() === ''
       ? null
-      : { id: `${this.listboxId}-opt-${this.resultCount()}`, index: this.resultCount() },
+      : // A stable id: the entry stays the selected one when the resources push it down.
+        { id: `${this.listboxId}-opt-web`, index: this.resultCount() },
   );
 
   private readonly optionCount = computed(() => this.resultCount() + (this.webOption() ? 1 : 0));
 
   protected readonly activeId = computed(() => {
     const index = this.activeIndex();
-    return this.open() && index >= 0 && index < this.optionCount()
-      ? `${this.listboxId}-opt-${index}`
-      : null;
+    if (!this.open() || index < 0 || index >= this.optionCount()) return null;
+    return index === this.resultCount() ? this.webOption()!.id : `${this.listboxId}-opt-${index}`;
   });
 
   protected readonly showEmpty = computed(
@@ -138,6 +153,7 @@ export class SearchComponent {
       this.term() !== '' &&
       !this.searching() &&
       this.outcome() !== null &&
+      this.resources() !== null &&
       this.resultCount() === 0 &&
       this.failed().length === 0,
   );
@@ -146,9 +162,14 @@ export class SearchComponent {
     if (!this.open() || this.searching() || this.outcome() === null || this.term() === '') {
       return '';
     }
-    return this.resultCount() === 0
-      ? this.transloco.translate('widgets.search.noResults')
-      : this.transloco.translate('widgets.search.resultsCount', { count: this.resultCount() });
+    const count = this.resultCount();
+    const counted =
+      count === 0 ? '' : this.transloco.translate('widgets.search.resultsCount', { count });
+    if (this.resourcesPending()) {
+      const waiting = this.transloco.translate('widgets.search.searchingResources');
+      return counted === '' ? waiting : `${counted}. ${waiting}`;
+    }
+    return counted || this.transloco.translate('widgets.search.noResults');
   });
 
   protected readonly engineLabel = computed(() =>
@@ -311,6 +332,7 @@ export class SearchComponent {
   private reset(): void {
     this.searchToken++;
     this.outcome.set(null);
+    this.resources.set(null);
     this.searchedTerm.set('');
     this.searching.set(false);
     this.close();
@@ -320,6 +342,17 @@ export class SearchComponent {
     const token = ++this.searchToken;
     const term = this.term();
     this.searching.set(true);
+
+    // The resources never delay the other sources. Their group is only added to the results of the
+    // same term, hence held back if it comes first.
+    let early: SearchOutcome | null = null;
+    let displayed = false;
+    void this.service.searchResources(term).then((found) => {
+      if (token !== this.searchToken || term !== this.term()) return;
+      if (displayed) this.addResources(found);
+      else early = found;
+    });
+
     let outcome: SearchOutcome;
     try {
       outcome = await this.service.search(term);
@@ -327,10 +360,19 @@ export class SearchComponent {
       outcome = { groups: [], failed: ['shortcut', 'note', 'todo'] };
     }
     if (token !== this.searchToken) return;
+    displayed = true;
     this.outcome.set(outcome);
+    this.resources.set(early);
     this.searchedTerm.set(term);
     this.searching.set(false);
     this.activeIndex.set(-1);
+  }
+
+  /** The keyboard selection is kept, the web entry included (it moves below the new group). */
+  private addResources(found: SearchOutcome): void {
+    const onWeb = this.activeIndex() === this.resultCount();
+    this.resources.set(found);
+    if (onWeb) this.activeIndex.set(this.resultCount());
   }
 
   /** index -1 (or the final entry, which has no result) = web search. */
@@ -345,6 +387,14 @@ export class SearchComponent {
     if (result.kind === 'shortcut') {
       try {
         await this.urlOpener.open(this.ctx, result.url);
+      } catch {
+        this.message.set('openError');
+      }
+      return;
+    }
+    if (result.kind === 'resource') {
+      try {
+        await this.router.navigate(['/resources', result.id]);
       } catch {
         this.message.set('openError');
       }

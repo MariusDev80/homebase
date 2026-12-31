@@ -109,6 +109,12 @@
         }
       </div>
     }
+    @if (resourcesPending()) {
+      <div role="presentation" class="px-2 py-1 text-xs text-fg-muted" data-testid="search-waiting">
+        <i class="pi pi-spin pi-spinner" aria-hidden="true"></i>
+        {{ 'widgets.search.searchingResources' | transloco }}
+      </div>
+    }
     @let web = webOption();
     @if (web) {
       <!-- eslint-disable-next-line @angular-eslint/template/click-events-have-key-events -->

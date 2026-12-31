@@ -6,13 +6,24 @@ import { FakeWidgetInstanceRepository } from '../../core/testing/fake-widget-ins
 import { provideAppI18n } from '../../core/i18n';
 import { WidgetFocus } from '../../core/dashboard/widget-focus';
 import { UrlOpener } from '../../core/system';
+import { buildCategoryTree } from '../../core/resources/category-tree';
+import { ResourceSearch } from '../../core/resources/resource-search';
+import { ResourceStore } from '../../core/resources/resource.store';
+import { RESOURCE_SEARCH_LOADER } from '../../core/search/resource-search.loader';
+import { SearchService } from '../../core/search';
+import type { SearchOutcome } from '../../core/search';
 import { FakeNoteRepository } from '../../core/testing/fake-note.repository';
+import {
+  fakeResourceId,
+  FakeResourceRepository,
+} from '../../core/testing/fake-resource.repository';
 import { FakeShortcutRepository } from '../../core/testing/fake-shortcut.repository';
 import { FakeTodoRepository } from '../../core/testing/fake-todo.repository';
 import { WIDGET_CONTEXT } from '../../core/widgets';
 import type { WidgetContext } from '../../core/widgets';
 import { NOTE_REPOSITORY, SHORTCUT_REPOSITORY, TODO_REPOSITORY } from '../../data/content.tokens';
 import { WIDGET_INSTANCE_REPOSITORY } from '../../data';
+import { RESOURCE_REPOSITORY } from '../../data/resources.tokens';
 import type { Clock } from '../../data';
 import { SEARCH_DEBOUNCE_MS, SearchComponent } from './search.component';
 import type { SearchConfig } from './search.config';
@@ -22,6 +33,8 @@ async function render(engine: SearchConfig['engine'] = 'duckduckgo') {
   const shortcuts = new FakeShortcutRepository();
   const notes = new FakeNoteRepository();
   const todos = new FakeTodoRepository(clock);
+  const resources = new FakeResourceRepository();
+  const navigate = vi.fn().mockResolvedValue(true);
   const open = vi.fn().mockResolvedValue(undefined);
   const focusInstance = vi
     .fn<(id: string) => Promise<'focused' | 'not-found' | 'unplaced'>>()
@@ -46,11 +59,17 @@ async function render(engine: SearchConfig['engine'] = 'duckduckgo') {
       { provide: SHORTCUT_REPOSITORY, useValue: shortcuts },
       { provide: NOTE_REPOSITORY, useValue: notes },
       { provide: TODO_REPOSITORY, useValue: todos },
+      { provide: RESOURCE_REPOSITORY, useValue: resources },
+      // Resolved at once: a real dynamic import would not follow the fake timers.
+      {
+        provide: RESOURCE_SEARCH_LOADER,
+        useValue: () => Promise.resolve({ ResourceSearch, ResourceStore, buildCategoryTree }),
+      },
       { provide: UrlOpener, useValue: { open } },
       { provide: WidgetFocus, useValue: { focusInstance } },
       // SearchHotkey dependencies (the Ctrl+K navigation has its own spec).
       { provide: WIDGET_INSTANCE_REPOSITORY, useValue: new FakeWidgetInstanceRepository() },
-      { provide: Router, useValue: { navigate: vi.fn().mockResolvedValue(false) } },
+      { provide: Router, useValue: { navigate } },
       {
         provide: DashboardStore,
         useValue: {
@@ -97,8 +116,41 @@ async function render(engine: SearchConfig['engine'] = 'duckduckgo') {
     open,
     focusInstance,
     updateConfig,
+    resources,
+    navigate,
   };
 }
+
+/** An article in the fake repository, without going through the fake timers. */
+async function addArticle(repository: FakeResourceRepository, n: number, title: string) {
+  await repository.createArticle({ id: fakeResourceId(n), title, categoryId: null });
+}
+
+/** Replaces the resources source by promises the test resolves itself, in the order of the calls. */
+function controlResources() {
+  const resolvers: ((outcome: SearchOutcome) => void)[] = [];
+  vi.spyOn(TestBed.inject(SearchService), 'searchResources').mockImplementation(
+    () => new Promise<SearchOutcome>((resolve) => resolvers.push(resolve)),
+  );
+  return resolvers;
+}
+
+const found = (...titles: string[]): SearchOutcome => ({
+  groups:
+    titles.length === 0
+      ? []
+      : [
+          {
+            kind: 'resource',
+            results: titles.map((title, i) => ({
+              kind: 'resource' as const,
+              id: fakeResourceId(i + 1),
+              title,
+            })),
+          },
+        ],
+  failed: [],
+});
 
 describe('SearchComponent', () => {
   beforeEach(() => vi.useFakeTimers());
@@ -327,6 +379,99 @@ describe('SearchComponent', () => {
     t.press('Enter');
     await t.settle();
     expect(t.q('search-message')?.textContent).toContain("Impossible d'ouvrir");
+  });
+
+  describe('resources', () => {
+    const headers = (el: HTMLElement) =>
+      Array.from(el.querySelectorAll('[role="group"] > [role="presentation"]')).map((h) =>
+        h.textContent?.trim(),
+      );
+
+    it('shows the resources group last and opens the article', async () => {
+      const t = await render();
+      t.shortcuts.seed('Angular', 'https://angular.dev');
+      await addArticle(t.resources, 1, 'Angular en bref');
+      await t.type('angular');
+      await t.settle(SEARCH_DEBOUNCE_MS);
+      await t.settle(10);
+      expect(headers(t.el)).toEqual(['Raccourcis', 'Ressources']);
+      expect(t.q('search-option-1')?.querySelector('i.pi-book')).not.toBeNull();
+      t.press('ArrowDown');
+      t.press('ArrowDown');
+      t.press('Enter');
+      await t.settle();
+      expect(t.navigate).toHaveBeenCalledWith(['/resources', fakeResourceId(1)]);
+    });
+
+    it('names the resources in the warning when their source fails, others shown', async () => {
+      const t = await render();
+      t.shortcuts.seed('Angular', 'https://angular.dev');
+      vi.spyOn(t.resources, 'searchPage').mockRejectedValue(new Error('db'));
+      await t.type('angular');
+      await t.settle(SEARCH_DEBOUNCE_MS);
+      expect(t.q('search-option-0')?.textContent).toContain('Angular');
+      expect(t.q('search-partial-error')?.textContent).toContain('Ressources');
+      expect(t.q('search-waiting')).toBeNull();
+    });
+
+    it('does not wait for slow resources, and says "no result" only at the end', async () => {
+      const t = await render();
+      const resolvers = controlResources();
+      t.shortcuts.seed('Angular', 'https://angular.dev');
+      await t.type('angular');
+      await t.settle(SEARCH_DEBOUNCE_MS);
+      expect(t.q('search-option-0')?.textContent).toContain('Angular');
+      expect(t.q('search-waiting')?.textContent).toContain('Recherche dans les ressources');
+      expect(t.q('search-status')?.textContent).toContain('Recherche dans les ressources');
+
+      await t.type('zzz');
+      await t.settle(SEARCH_DEBOUNCE_MS);
+      expect(t.q('search-empty')).toBeNull();
+      expect(t.q('search-status')?.textContent).not.toContain('Aucun résultat');
+      resolvers[1](found());
+      await t.settle();
+      expect(t.q('search-waiting')).toBeNull();
+      expect(t.q('search-empty')).not.toBeNull();
+      expect(t.q('search-status')?.textContent).toContain('Aucun résultat');
+    });
+
+    it('ignores the late answer of a previous term', async () => {
+      const t = await render();
+      const resolvers = controlResources();
+      await t.type('ancien');
+      await t.settle(SEARCH_DEBOUNCE_MS);
+      await t.type('nouveau');
+      // Before the debounce of the new term.
+      resolvers[0](found('Ancien article'));
+      await t.settle();
+      expect(t.el.textContent).not.toContain('Ancien article');
+      await t.settle(SEARCH_DEBOUNCE_MS);
+      resolvers[1](found('Nouveau guide'));
+      await t.settle();
+      expect(t.el.textContent).toContain('Nouveau guide');
+      expect(t.el.textContent).not.toContain('Ancien article');
+    });
+
+    it.each([
+      ['a result', 1, 'search-option-0'],
+      ['the web entry', 2, 'search-option-web'],
+    ])('keeps %s selected and the focus when the group arrives', async (_name, presses, id) => {
+      const t = await render();
+      const resolvers = controlResources();
+      t.shortcuts.seed('Angular', 'https://angular.dev');
+      t.input.focus();
+      await t.type('angular');
+      await t.settle(SEARCH_DEBOUNCE_MS);
+      for (let i = 0; i < presses; i++) t.press('ArrowDown');
+      const before = t.input.getAttribute('aria-activedescendant');
+      expect(before).toBe(t.q(id)?.id);
+      resolvers[0](found('Angular en bref'));
+      await t.settle();
+      expect(headers(t.el)).toEqual(['Raccourcis', 'Ressources']);
+      expect(t.input.getAttribute('aria-activedescendant')).toBe(before);
+      expect(t.q(id)?.getAttribute('aria-selected')).toBe('true');
+      expect(document.activeElement).toBe(t.input);
+    });
   });
 
   describe('global shortcuts', () => {

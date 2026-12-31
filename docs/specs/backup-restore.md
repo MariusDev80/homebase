@@ -470,6 +470,8 @@ Lancé par `on_app_ready` après `confirm_restore` (`std::thread::spawn`). Aprè
 4. mise à jour de `last_auto_error` ;
 5. pause de `DAILY_CHECK_PERIOD`.
 
+*Amendement (spec resources §2.9, 2026-12-30)* : entre 4 et 5, sous le même verrou, balayage des images d'articles. Il n'efface rien tant que la dernière sauvegarde automatique est en échec et ne modifie pas `last_auto_error`. L'inventaire des images vérifie le nom d'une entrée avant de la lire : le fichier temporaire d'un ajout en cours ne fait plus échouer une sauvegarde. Une image citée par un article mais absente du dossier n'empêche ni la sauvegarde ni la restauration : elle s'affiche « image introuvable ».
+
 ### 4.10 Dialogues et fichiers
 
 Les commandes appellent `backup::dialogs`, qui renvoie `Option<PathBuf>` (bouchon `None` sous `cfg(test)`), puis des fonctions testables qui reçoivent un chemin. Tout cela tourne dans `spawn_blocking`.
@@ -865,7 +867,7 @@ configTransfer.issues.<chaque code d'issue>      message court
 | Risque | Impact | Mitigation |
 |---|---|---|
 | R-B1. Démarrage bloqué | L'application ne démarre pas tant que la cause persiste | Rien n'est supprimé en cas de doute. Le message natif donne la marche à suivre ; `startup-blocked.json` sert au diagnostic ; machine à états testée à chaque point de panne (échange, retour arrière, confirmation). Récupération manuelle : remettre ensemble à la racine la base et ses compagnons depuis `restore-rollback\` ; sauvegarde `pre-restore` dans `backups\` |
-| R-B2. Images volumineuses | Limite de 3 Gio atteinte | Images stockées sans compression, `too_large`, revue en phase 4 (Ressources) |
+| R-B2. Images volumineuses | Limite de 3 Gio atteinte | Images stockées sans compression, `too_large`. *Amendement (ADR-005 RD5, 2026-12-30)* : images d'articles plafonnées à 500 Mio et 2 000 fichiers, donc loin de la limite |
 | R-B3. Profil itinérant | Synchronisation des archives | Sans objet sur ce PC |
 | R-B4. Horloge reculée | Rotation inattendue | Archives créées et protégées épargnées ; dates futures ignorées |
 | R-B5. Deux instances | Échange impossible | Réessais puis `failed` ; single-instance en phase 2 |

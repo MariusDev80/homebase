@@ -8,7 +8,7 @@ import {
   SCHEDULE_LIMITS,
 } from '../../data';
 import { ManualClock } from '../time/testing/manual-clock';
-import { addDuration } from '../time/zoned';
+import { addDuration, durationBetween } from '../time/zoned';
 import { hasControlCharacter } from './schedule-text';
 
 const POMODORO_KINDS: readonly TimeSessionKind[] = [
@@ -17,6 +17,9 @@ const POMODORO_KINDS: readonly TimeSessionKind[] = [
   'pomodoro_long_break',
 ];
 
+/** Mirrors CATCHUP_WINDOW of the scheduler: an older end does not ring. */
+const CATCHUP_WINDOW_MS = 7 * 86_400_000;
+
 /**
  * In-memory TimeSessionRepository following the semantics of the Rust commands (spec 4.4): the
  * start and end instants come from the clock, and every call first completes the sessions whose
@@ -24,7 +27,18 @@ const POMODORO_KINDS: readonly TimeSessionKind[] = [
  */
 export class FakeTimeSessionRepository implements TimeSessionRepository {
   items: TimeSession[] = [];
-  readonly calls = { listRunning: 0, history: 0, start: 0, stop: 0, rename: 0, remove: 0 };
+  readonly calls = {
+    listRunning: 0,
+    history: 0,
+    start: 0,
+    stop: 0,
+    pause: 0,
+    resume: 0,
+    restart: 0,
+    acknowledge: 0,
+    rename: 0,
+    remove: 0,
+  };
   private counter = 0;
   private nextFailure: unknown;
 
@@ -39,7 +53,7 @@ export class FakeTimeSessionRepository implements TimeSessionRepository {
     this.check();
     this.settle();
     return this.items
-      .filter((s) => s.endedAt === null)
+      .filter((s) => s.endedAt === null || s.ringing)
       .sort((a, b) => a.startedAt.localeCompare(b.startedAt) || a.id.localeCompare(b.id));
   }
 
@@ -62,6 +76,7 @@ export class FakeTimeSessionRepository implements TimeSessionRepository {
       .filter(
         (s) =>
           s.endedAt !== null &&
+          !s.ringing &&
           (!before ||
             s.startedAt < before.startedAt ||
             (s.startedAt === before.startedAt && s.id < before.id)),
@@ -96,7 +111,7 @@ export class FakeTimeSessionRepository implements TimeSessionRepository {
     const id = input.id ?? `session-${++this.counter}`;
     if (this.items.some((s) => s.id === id)) throw new DataError('conflict', 'Id already used');
     const running = this.items.filter((s) => s.endedAt === null);
-    if (running.length >= SCHEDULE_LIMITS.maxRunningSessions)
+    if (this.activeCount() >= SCHEDULE_LIMITS.maxRunningSessions)
       throw new DataError('forbidden', 'Too many sessions');
     if (
       POMODORO_KINDS.includes(input.kind) &&
@@ -113,6 +128,9 @@ export class FakeTimeSessionRepository implements TimeSessionRepository {
       endsAt: input.durationMs === null ? null : addDuration(now, input.durationMs),
       endedAt: null,
       endReason: null,
+      pausedAt: null,
+      pausedMs: 0,
+      ringing: false,
       createdAt: now,
       updatedAt: now,
     };
@@ -124,15 +142,66 @@ export class FakeTimeSessionRepository implements TimeSessionRepository {
     this.calls.stop++;
     this.check();
     this.settle();
-    const current = this.find(id);
-    if (current.endedAt !== null) return current;
+    return this.end(this.find(id));
+  }
+
+  async pause(id: string): Promise<TimeSession> {
+    this.calls.pause++;
+    this.check();
+    this.settle();
+    const current = this.findPausable(id);
+    if (current.endedAt !== null || current.pausedAt !== null) return current;
     const now = this.clock.nowIso();
-    return this.replace({
-      ...current,
-      endedAt: now > current.startedAt ? now : current.startedAt,
-      endReason: 'stopped',
+    return this.replace({ ...current, pausedAt: now, updatedAt: now });
+  }
+
+  async resume(id: string): Promise<TimeSession> {
+    this.calls.resume++;
+    this.check();
+    this.settle();
+    const current = this.findPausable(id);
+    if (current.endedAt !== null || current.pausedAt === null) return current;
+    return this.replace(this.resumed(current));
+  }
+
+  async restart(id: string): Promise<TimeSession> {
+    this.calls.restart++;
+    this.check();
+    this.settle();
+    const source = this.find(id);
+    if (source.kind !== 'countdown' || source.endsAt === null) throw this.wrongKind();
+    const holdsSlot = source.endedAt === null || source.ringing;
+    if (!holdsSlot && this.activeCount() >= SCHEDULE_LIMITS.maxRunningSessions) {
+      throw new DataError('forbidden', 'Too many sessions');
+    }
+    const planned = durationBetween(source.startedAt, source.endsAt) - source.pausedMs;
+    this.replace({ ...this.end(source), ringing: false });
+    const now = this.clock.nowIso();
+    const session: TimeSession = {
+      id: `restart-${++this.counter}`,
+      kind: 'countdown',
+      label: source.label,
+      startedAt: now,
+      endsAt: addDuration(now, planned),
+      endedAt: null,
+      endReason: null,
+      pausedAt: null,
+      pausedMs: 0,
+      ringing: false,
+      createdAt: now,
       updatedAt: now,
-    });
+    };
+    this.items.push(session);
+    return session;
+  }
+
+  async acknowledge(id: string): Promise<TimeSession> {
+    this.calls.acknowledge++;
+    this.check();
+    this.settle();
+    const current = this.find(id);
+    if (!current.ringing) return current;
+    return this.replace({ ...current, ringing: false, updatedAt: this.clock.nowIso() });
   }
 
   async rename(id: string, label: string): Promise<TimeSession> {
@@ -152,12 +221,60 @@ export class FakeTimeSessionRepository implements TimeSessionRepository {
     return this.items.length < before;
   }
 
+  /** Running (or paused) and ringing sessions: what the limit counts. */
+  private activeCount(): number {
+    return this.items.filter((s) => s.endedAt === null || s.ringing).length;
+  }
+
+  /** Stops a session; a pause in progress is closed first. */
+  private end(current: TimeSession): TimeSession {
+    if (current.endedAt !== null) return current;
+    const resumed = current.pausedAt === null ? current : this.resumed(current);
+    const now = this.clock.nowIso();
+    return this.replace({
+      ...resumed,
+      endedAt: now > resumed.startedAt ? now : resumed.startedAt,
+      endReason: 'stopped',
+      updatedAt: now,
+    });
+  }
+
+  private resumed(session: TimeSession): TimeSession {
+    const now = this.clock.nowIso();
+    const paused = Math.max(0, durationBetween(session.pausedAt ?? now, now));
+    return {
+      ...session,
+      pausedAt: null,
+      pausedMs: session.pausedMs + paused,
+      endsAt: session.endsAt === null ? null : addDuration(session.endsAt, paused),
+      updatedAt: now,
+    };
+  }
+
+  private findPausable(id: string): TimeSession {
+    const session = this.find(id);
+    if (POMODORO_KINDS.includes(session.kind)) throw this.wrongKind();
+    return session;
+  }
+
+  private wrongKind(): DataError {
+    return new DataError('invalid_input', 'kind', {
+      cause: { kind: 'invalid_input', field: 'kind' },
+    });
+  }
+
   /** Completes the sessions whose deadline has passed: ended_at = ends_at. */
   private settle(): void {
     const now = this.clock.nowIso();
     this.items = this.items.map((s) =>
-      s.endedAt === null && s.endsAt !== null && s.endsAt <= now
-        ? { ...s, endedAt: s.endsAt, endReason: 'completed', updatedAt: now }
+      s.endedAt === null && s.pausedAt === null && s.endsAt !== null && s.endsAt <= now
+        ? {
+            ...s,
+            endedAt: s.endsAt,
+            endReason: 'completed',
+            ringing: s.kind === 'countdown' && durationBetween(s.endsAt, now) <= CATCHUP_WINDOW_MS,
+            updatedAt: now,
+          }
         : s,
     );
   }

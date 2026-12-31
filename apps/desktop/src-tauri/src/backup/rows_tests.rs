@@ -17,9 +17,35 @@ const W1: &str = "00000000-0000-4000-8000-0000000000a1";
 const REMINDER: &str = "00000000-0000-4000-8000-0000000000b1";
 const HABIT: &str = "00000000-0000-4000-8000-0000000000c1";
 const TARGET: &str = "00000000-0000-4000-8000-0000000000e1";
+pub(super) const CATEGORY: &str = "00000000-0000-4000-8000-000000000f08";
+pub(super) const ARTICLE: &str = "00000000-0000-4000-8000-000000000f09";
+pub(super) const IMAGE: &str = "00000000-0000-4000-8000-000000000f0a";
 
 /// One valid row per user table at the supported schema version, parents first.
 fn healthy_rows_sql() -> String {
+    format!("{}{}", v11_rows_sql(), resource_rows_sql())
+}
+
+/// One valid row per table of V12 and V14.
+fn resource_rows_sql() -> String {
+    format!(
+        "INSERT INTO resource_categories (id, parent_id, name, name_key, created_at, updated_at)
+           VALUES ('{CATEGORY}', NULL, 'Cat', 'cat', '{AT}', '{AT}');
+         INSERT INTO resource_articles (id, category_id, title, body, created_at, updated_at)
+           VALUES ('{ARTICLE}', '{CATEGORY}', 'Article', 'Body', '{AT}', '{AT}');
+         INSERT INTO resource_article_tags (article_id, tag_key, tag, created_at)
+           VALUES ('{ARTICLE}', 'tag', 'Tag', '{AT}');
+         INSERT INTO resource_images (id, article_id, path, width, height, byte_size, orphaned_at, created_at, updated_at)
+           VALUES ('{IMAGE}', '{ARTICLE}', 'images/{IMAGE}.webp', 4096, 1, 5242880, NULL, '{AT}', '{AT}');
+         INSERT INTO resource_link_choices (id, url, choice, created_at, updated_at)
+           VALUES ('00000000-0000-4000-8000-000000000f0b', 'https://example.com/', 'trusted', '{AT}', '{AT}');
+         INSERT INTO resource_pins (article_id, view, category_id, created_at)
+           VALUES ('{ARTICLE}', '{CATEGORY}', '{CATEGORY}', '{AT}');"
+    )
+}
+
+/// One valid row per user table of version 11, parents first.
+pub(super) fn v11_rows_sql() -> String {
     format!(
         "INSERT INTO settings (key, value, created_at, updated_at) VALUES ('theme', '\"dark\"', '{AT}', '{AT}');
          INSERT INTO dashboards (id, name, sort_order, created_at, updated_at) VALUES ('{D1}', 'Home', 0, '{AT}', '{AT}');
@@ -145,6 +171,40 @@ pub(super) fn forged_check_cases() -> Vec<(&'static str, String)> {
             "time_sessions",
             "UPDATE time_sessions SET ended_at = '2026-06-30T07:26:00.000Z'".into(),
         ),
+        // V13: the fixture's session is a completed countdown, its reminder an ordinary one.
+        (
+            "time_sessions",
+            "UPDATE time_sessions SET paused_at = '2026-06-30T07:10:00.000Z'".into(),
+        ),
+        (
+            "time_sessions",
+            "UPDATE time_sessions SET paused_ms = -1".into(),
+        ),
+        (
+            "time_sessions",
+            "UPDATE time_sessions SET ringing = 2".into(),
+        ),
+        (
+            "time_sessions",
+            "UPDATE time_sessions SET ringing = 1, kind = 'pomodoro_work'".into(),
+        ),
+        (
+            "time_sessions",
+            "UPDATE time_sessions SET ringing = 1, end_reason = 'stopped'".into(),
+        ),
+        (
+            "time_sessions",
+            "UPDATE time_sessions SET paused_ms = 1, kind = 'pomodoro_work'".into(),
+        ),
+        (
+            "time_sessions",
+            "UPDATE time_sessions SET ended_at = NULL, end_reason = NULL, paused_at = 'x'".into(),
+        ),
+        (
+            "time_sessions",
+            "UPDATE time_sessions SET ended_at = NULL, end_reason = NULL, kind = 'pomodoro_work', paused_at = '2026-06-30T07:10:00.000Z'".into(),
+        ),
+        ("reminders", "UPDATE reminders SET alarm = 2".into()),
         ("habits", "UPDATE habits SET kind = 'weekly'".into()),
         (
             "habit_checks",
@@ -168,6 +228,30 @@ pub(super) fn forged_check_cases() -> Vec<(&'static str, String)> {
             "UPDATE app_launchers SET label = ''".into(),
         ),
         ("goals", "UPDATE goals SET current_value = 31".into()),
+        (
+            "resource_categories",
+            "UPDATE resource_categories SET name = '   '".into(),
+        ),
+        (
+            "resource_articles",
+            format!("UPDATE resource_articles SET title = {}", long(201, "A")),
+        ),
+        (
+            "resource_article_tags",
+            "UPDATE resource_article_tags SET tag = ''".into(),
+        ),
+        (
+            "resource_images",
+            "UPDATE resource_images SET path = 'images/../x.webp'".into(),
+        ),
+        (
+            "resource_link_choices",
+            "UPDATE resource_link_choices SET url = 'javascript:alert(1)'".into(),
+        ),
+        (
+            "resource_pins",
+            "UPDATE resource_pins SET view = 'other'".into(),
+        ),
     ]
 }
 
@@ -213,7 +297,7 @@ fn every_user_table_has_a_forged_check_case() {
         .map(|(table, _)| table.to_owned())
         .collect();
     let tables = user_tables();
-    assert_eq!(tables.len(), 18);
+    assert_eq!(tables.len(), 24);
     assert_eq!(cased, tables);
 }
 

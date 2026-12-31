@@ -1,0 +1,225 @@
+<section class="box" aria-labelledby="category-manager-heading">
+  <div class="box-body flex flex-col gap-3">
+    <div>
+      <button
+        type="button"
+        class="btn btn-invisible btn-compact"
+        data-testid="category-back"
+        data-focus="back"
+        (click)="closed.emit()"
+      >
+        <i class="pi pi-arrow-left" aria-hidden="true"></i>
+        {{ 'resources.categories.back' | transloco }}
+      </button>
+    </div>
+    <h2 id="category-manager-heading" class="text-base font-semibold">
+      {{ 'resources.categories.title' | transloco }}
+    </h2>
+
+    <form
+      novalidate
+      class="flex flex-wrap items-end gap-3"
+      data-testid="category-add-form"
+      (submit)="add($event)"
+    >
+      <div class="flex min-w-0 flex-1 flex-col">
+        <label for="category-add-name" class="text-xs font-semibold">
+          {{ 'resources.categories.name' | transloco }}
+        </label>
+        <input
+          id="category-add-name"
+          type="text"
+          class="field"
+          autocomplete="off"
+          [value]="addName()"
+          [attr.aria-invalid]="failure()?.scope === 'add' ? 'true' : null"
+          [attr.aria-describedby]="failure()?.scope === 'add' ? 'category-add-error' : null"
+          (input)="onAddName($event)"
+        />
+      </div>
+      <div class="flex min-w-0 flex-col">
+        <label for="category-add-parent" class="text-xs font-semibold">
+          {{ 'resources.categories.parent' | transloco }}
+        </label>
+        <select id="category-add-parent" class="field" (change)="onAddParent($event)">
+          <option value="" [selected]="selectedAddParent() === null">
+            {{ 'resources.categories.root' | transloco }}
+          </option>
+          @for (entry of addParents(); track entry.category.id) {
+            <option
+              [value]="entry.category.id"
+              [selected]="selectedAddParent() === entry.category.id"
+            >
+              {{ entry.path }}
+            </option>
+          }
+        </select>
+      </div>
+      <button type="submit" class="btn" data-testid="category-add" [disabled]="busy() || full()">
+        {{ 'resources.categories.add' | transloco }}
+      </button>
+    </form>
+    @if (failure(); as f) {
+      @if (f.scope === 'add') {
+        <p
+          id="category-add-error"
+          role="alert"
+          class="field-error"
+          data-testid="category-add-error"
+        >
+          {{ f.key | transloco }}
+        </p>
+      }
+    }
+    @if (full()) {
+      <p class="text-xs text-fg-muted" data-testid="category-full">
+        {{ 'resources.categories.errors.limit' | transloco }}
+      </p>
+    }
+
+    @if (entries().length === 0) {
+      <p class="text-fg-muted" data-testid="category-empty">
+        {{ 'resources.categories.empty' | transloco }}
+      </p>
+    } @else {
+      <ul [attr.aria-label]="'resources.categories.title' | transloco">
+        @for (entry of entries(); track entry.category.id) {
+          <li
+            class="box-row"
+            data-testid="category-row"
+            [attr.data-category-row]="entry.category.id"
+            [style.padding-left.rem]="(entry.depth - 1) * 1.25"
+          >
+            @if (edit()?.id === entry.category.id) {
+              <form
+                novalidate
+                class="flex flex-wrap items-end gap-3"
+                data-testid="category-edit-form"
+                (submit)="save($event)"
+              >
+                <div class="flex min-w-0 flex-1 flex-col">
+                  <label for="category-edit-name" class="text-xs font-semibold">
+                    {{ 'resources.categories.name' | transloco }}
+                  </label>
+                  <input
+                    id="category-edit-name"
+                    type="text"
+                    class="field"
+                    autocomplete="off"
+                    [value]="edit()?.name"
+                    [attr.aria-invalid]="failure()?.scope === entry.category.id ? 'true' : null"
+                    (input)="onEditName($event)"
+                  />
+                </div>
+                <div class="flex min-w-0 flex-col">
+                  <label for="category-edit-parent" class="text-xs font-semibold">
+                    {{ 'resources.categories.parent' | transloco }}
+                  </label>
+                  <select id="category-edit-parent" class="field" (change)="onEditParent($event)">
+                    <option value="" [selected]="selectedEditParent() === null">
+                      {{ 'resources.categories.root' | transloco }}
+                    </option>
+                    @for (parent of editParents(); track parent.category.id) {
+                      <option
+                        [value]="parent.category.id"
+                        [selected]="selectedEditParent() === parent.category.id"
+                      >
+                        {{ parent.path }}
+                      </option>
+                    }
+                  </select>
+                </div>
+                <button type="submit" class="btn" data-testid="category-save" [disabled]="busy()">
+                  {{ 'resources.categories.save' | transloco }}
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-invisible"
+                  data-testid="category-edit-cancel"
+                  [disabled]="busy()"
+                  (click)="cancelEdit()"
+                >
+                  {{ 'resources.categories.cancel' | transloco }}
+                </button>
+              </form>
+            } @else {
+              <div class="flex flex-wrap items-center gap-2">
+                <bdi class="min-w-0 flex-1 break-words">{{ entry.category.name }}</bdi>
+                <button
+                  type="button"
+                  class="btn btn-compact"
+                  data-testid="category-edit"
+                  data-focus="edit"
+                  [attr.aria-label]="
+                    'resources.categories.editLabel' | transloco: { name: entry.category.name }
+                  "
+                  (click)="openEdit(entry.category)"
+                >
+                  {{ 'resources.categories.edit' | transloco }}
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-compact btn-danger"
+                  data-testid="category-remove"
+                  data-focus="remove"
+                  [disabled]="entry.hasChildren"
+                  [attr.aria-label]="
+                    'resources.categories.removeLabel' | transloco: { name: entry.category.name }
+                  "
+                  [attr.aria-describedby]="
+                    entry.hasChildren ? 'category-blocked-' + entry.category.id : null
+                  "
+                  (click)="askRemove(entry.category.id)"
+                >
+                  {{ 'resources.categories.remove' | transloco }}
+                </button>
+              </div>
+              @if (entry.hasChildren) {
+                <p
+                  class="text-xs text-fg-muted"
+                  data-testid="category-blocked"
+                  [id]="'category-blocked-' + entry.category.id"
+                >
+                  {{ 'resources.categories.blocked' | transloco }}
+                </p>
+              }
+            }
+            @if (confirming() === entry.category.id && removal(); as r) {
+              <div class="flash flash-attention mt-1 flex-wrap" data-testid="category-confirm">
+                <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
+                <p class="min-w-0 flex-1">{{ r.key | transloco: r.params }}</p>
+                <button
+                  type="button"
+                  class="btn btn-compact"
+                  data-testid="category-confirm-cancel"
+                  data-focus="confirm-cancel"
+                  [disabled]="busy()"
+                  (click)="cancelRemove()"
+                >
+                  {{ 'resources.categories.cancel' | transloco }}
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-compact btn-danger"
+                  data-testid="category-confirm-remove"
+                  [disabled]="busy()"
+                  (click)="remove(entry.category)"
+                >
+                  {{ 'resources.categories.confirm' | transloco }}
+                </button>
+              </div>
+            }
+            @if (failure(); as f) {
+              @if (f.scope === entry.category.id) {
+                <p role="alert" class="field-error" data-testid="category-error">
+                  {{ f.key | transloco }}
+                </p>
+              }
+            }
+          </li>
+        }
+      </ul>
+    }
+    <p role="status" class="sr-only" data-testid="category-status">{{ announcement() }}</p>
+  </div>
+</section>

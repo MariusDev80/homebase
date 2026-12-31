@@ -41,6 +41,7 @@ function reminder(rrule: string | null, startLocal = '2026-11-18T09:00:00'): Rem
     nextFireAt: null,
     nextFireKey: null,
     status: 'scheduled',
+    alarm: false,
     createdAt: NOW,
     updatedAt: NOW,
   };

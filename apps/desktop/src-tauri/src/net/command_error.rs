@@ -93,7 +93,8 @@ impl From<DataError> for NetCommandError {
             | DataError::Constraint
             | DataError::Forbidden
             | DataError::CorruptData
-            | DataError::Database => Self::Storage,
+            | DataError::Database
+            | DataError::Storage => Self::Storage,
         }
     }
 }

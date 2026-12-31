@@ -6,7 +6,7 @@ use crate::backup::test_support::{make_database, run};
 use crate::schedule::error::ScheduleError;
 use crate::schedule::reminder::{Outcome, ReminderRow};
 use crate::schedule::session::{SessionKind, SessionRow};
-use crate::schedule::store::{self, DeliveryRow, HistoryCursor, SeenTarget};
+use crate::schedule::store::{self, DeliveryRow, HistoryCursor, SeenTarget, SessionClose};
 use sqlx::SqliteConnection;
 use tempfile::TempDir;
 
@@ -37,6 +37,7 @@ fn reminder(n: u32) -> ReminderRow {
         next_fire_at: Some(DUE.to_owned()),
         next_fire_key: Some(KEY.to_owned()),
         habit_id: None,
+        alarm: false,
         created_at: AT.to_owned(),
         updated_at: AT.to_owned(),
     }
@@ -51,6 +52,9 @@ fn countdown(n: u32, started: &str, ends: &str) -> SessionRow {
         ends_at: Some(ends.to_owned()),
         ended_at: None,
         end_reason: None,
+        paused_at: None,
+        paused_ms: 0,
+        ringing: false,
         created_at: started.to_owned(),
         updated_at: started.to_owned(),
     }
@@ -62,6 +66,24 @@ fn stopwatch(n: u32) -> SessionRow {
         ends_at: None,
         ..countdown(n, "2026-11-16T07:00:00.000Z", "2026-11-16T07:10:00.000Z")
     }
+}
+
+/// A stop of a session that is not paused.
+async fn stop_session(
+    conn: &mut SqliteConnection,
+    id: &str,
+    ended_at: &str,
+    now: &str,
+) -> Result<bool, ScheduleError> {
+    let ends_at = store::get_session(conn, id)
+        .await?
+        .and_then(|row| row.ends_at);
+    let close = SessionClose {
+        ended_at: ended_at.to_owned(),
+        ends_at,
+        added_pause_ms: 0,
+    };
+    store::close_session(conn, id, &close, now).await
 }
 
 fn delivery(reminder_id: &str, key: &str, created_at: &str) -> DeliveryRow {
@@ -506,10 +528,10 @@ fn session_round_trip_complete_stop_rename_delete() {
         assert_eq!(due, vec![timer.clone()]);
 
         let now = "2026-11-16T09:00:00.000Z";
-        assert!(store::complete_session(&mut conn, &timer.id, now)
+        assert!(store::complete_session(&mut conn, &timer.id, now, false)
             .await
             .expect("complete"));
-        assert!(!store::complete_session(&mut conn, &timer.id, now)
+        assert!(!store::complete_session(&mut conn, &timer.id, now, false)
             .await
             .expect("again"));
         let done = store::get_session(&mut conn, &timer.id)
@@ -521,13 +543,13 @@ fn session_round_trip_complete_stop_rename_delete() {
         assert_eq!(done.updated_at, now);
 
         // A stopwatch is never completed by the scheduler.
-        assert!(!store::complete_session(&mut conn, &watch.id, now)
+        assert!(!store::complete_session(&mut conn, &watch.id, now, false)
             .await
             .expect("stopwatch"));
-        assert!(store::stop_session(&mut conn, &watch.id, now, now)
+        assert!(stop_session(&mut conn, &watch.id, now, now)
             .await
             .expect("stop"));
-        assert!(!store::stop_session(&mut conn, &watch.id, now, now)
+        assert!(!stop_session(&mut conn, &watch.id, now, now)
             .await
             .expect("stop twice"));
         let stopped = store::get_session(&mut conn, &watch.id)
@@ -595,7 +617,7 @@ fn running_sessions_are_capped_and_a_single_pomodoro_runs() {
         .await
         .expect("countdown");
         // Once finished, the next pomodoro may start.
-        store::stop_session(&mut conn, &uuid(10), AT, AT)
+        stop_session(&mut conn, &uuid(10), AT, AT)
             .await
             .expect("stop");
         store::insert_session(&mut conn, &pomodoro(13), 20)
@@ -622,7 +644,7 @@ fn history_is_newest_first_with_a_keyset_cursor() {
             store::insert_session(&mut conn, &row, 20)
                 .await
                 .expect("insert");
-            store::stop_session(&mut conn, &row.id, started, started)
+            stop_session(&mut conn, &row.id, started, started)
                 .await
                 .expect("stop");
         }
@@ -703,7 +725,7 @@ fn next_due_is_the_earliest_of_both_tables_and_none_on_an_empty_base() {
             sooner.ends_at.as_deref()
         );
         // A finished session no longer counts; a disabled reminder has no cache.
-        store::stop_session(&mut conn, &sooner.id, AT, AT)
+        stop_session(&mut conn, &sooner.id, AT, AT)
             .await
             .expect("stop");
         assert_eq!(

@@ -91,6 +91,10 @@ fn main_window_permissions_are_exactly_the_expected_ones() {
             "allow-session-stop",
             "allow-session-rename",
             "allow-session-delete",
+            "allow-session-pause",
+            "allow-session-resume",
+            "allow-session-restart",
+            "allow-session-acknowledge",
             "allow-habit-list",
             "allow-habit-create",
             "allow-habit-update",
@@ -147,6 +151,22 @@ fn main_window_permissions_are_exactly_the_expected_ones() {
             "allow-goal-add-progress",
             "allow-goal-set-archived",
             "allow-goal-delete",
+            "allow-resource-category-list",
+            "allow-resource-category-create",
+            "allow-resource-category-update",
+            "allow-resource-category-delete",
+            "allow-resource-article-list",
+            "allow-resource-article-get",
+            "allow-resource-article-create",
+            "allow-resource-article-update",
+            "allow-resource-article-delete",
+            "allow-resource-article-pin",
+            "allow-resource-search-page",
+            "allow-resource-image-add",
+            "allow-resource-image-read",
+            "allow-resource-link-list",
+            "allow-resource-link-set",
+            "allow-resource-link-delete",
             "opener:allow-open-url",
         ]
     );
@@ -237,7 +257,7 @@ fn csp_is_exact() {
             .expect("csp string"),
         concat!(
             "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; ",
-            "img-src 'self' data:; font-src 'self' data:; ",
+            "img-src 'self' data: blob:; font-src 'self' data:; ",
             "connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; ",
             "base-uri 'self'; frame-ancestors 'none'; form-action 'none'"
         )
@@ -341,7 +361,7 @@ fn dialog_plugin_exposes_nothing_to_the_front() {
     }
 }
 
-/// The scheduler shows its notifications from Rust: the front gets the twelve schedule commands,
+/// The scheduler shows its notifications from Rust: the front gets the sixteen schedule commands,
 /// the seven habit commands and no `core:`, `notification:` or `autostart:` plugin permission.
 #[test]
 fn schedule_commands_add_no_plugin_permission() {
@@ -366,7 +386,7 @@ fn schedule_commands_add_no_plugin_permission() {
             })
         })
         .count();
-    assert_eq!(schedule, 12);
+    assert_eq!(schedule, 16);
     let habits = permissions()
         .iter()
         .filter(|p| p.as_str().is_some_and(|s| s.starts_with("allow-habit-")))
@@ -552,10 +572,11 @@ fn raw_tcp_only_in_probes() {
 }
 
 /// N19: `unsafe_code` is denied crate-wide by the compiler (`[lints.rust]` in Cargo.toml); this guard
-/// checks that the denial is there, and that the only exception, the Win32 bindings and the task
-/// dialog call live in `task_dialog.rs`, which never enables hyperlinks.
+/// checks that the denial is there, and that the only exceptions are the listed files, each with
+/// its own Win32 call: the consent task dialog (`task_dialog.rs`, which never enables
+/// hyperlinks) and the ring of timers and alarms (`ringer.rs`, which only plays from memory).
 #[test]
-fn unsafe_and_win32_bindings_are_confined_to_the_task_dialog() {
+fn unsafe_and_win32_bindings_are_confined_to_the_listed_files() {
     let cargo = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"))
         .expect("read Cargo.toml");
     let lints = cargo
@@ -569,35 +590,40 @@ fn unsafe_and_win32_bindings_are_confined_to_the_task_dialog() {
         lints.replace(' ', "").contains("unsafe_code=\"deny\""),
         "unsafe_code must be denied"
     );
-    let allowed = "/src/net/targets/task_dialog.rs";
-    let mut found = false;
+    // `(file, the Win32 call only it may name)`.
+    let allowed = [
+        ("/src/net/targets/task_dialog.rs", "TaskDialogIndirect"),
+        ("/src/schedule/ringer.rs", "PlaySoundW"),
+    ];
+    let mut found = 0;
     for (path, text) in all_sources() {
         let production = production_part(&text);
-        let is_allowed = path.ends_with(allowed);
-        if is_allowed {
-            found = true;
-            assert!(
-                production.contains("allow(unsafe_code)"),
-                "{path} lacks its exception"
+        let exception = allowed.iter().find(|(file, _)| path.ends_with(file));
+        if exception.is_some() {
+            found += 1;
+            assert_eq!(
+                production.matches("allow(unsafe_code)").count(),
+                1,
+                "{path} must have exactly one exception"
             );
-            assert!(
-                !production.contains("TDF_ENABLE_HYPERLINKS"),
-                "{path} enables hyperlinks"
-            );
+            assert_eq!(production.matches("unsafe {").count(), 1, "{path}");
+            assert!(production.contains("// SAFETY:"), "{path} lacks SAFETY");
+            for flag in ["TDF_ENABLE_HYPERLINKS", "SND_FILENAME", "SND_ALIAS"] {
+                assert!(!production.contains(flag), "{path} uses {flag}");
+            }
+        } else {
+            for needle in ["allow(unsafe_code)", "windows_sys", "extern \""] {
+                assert!(!production.contains(needle), "{path} contains {needle}");
+            }
         }
-        for needle in [
-            "allow(unsafe_code)",
-            "windows_sys",
-            "TaskDialogIndirect",
-            "extern \"",
-        ] {
+        for (file, call) in allowed {
             assert!(
-                is_allowed || !production.contains(needle),
-                "{path} contains {needle}"
+                path.ends_with(file) || !production.contains(call),
+                "{path} contains {call}"
             );
         }
     }
-    assert!(found, "src/net/targets/task_dialog.rs must exist");
+    assert_eq!(found, allowed.len(), "every listed file must exist");
 }
 
 /// CA-OH4-2: the LAN client is built with the resolver that refuses every name, no redirect, no
@@ -1091,6 +1117,148 @@ fn goal_sql_guard_detects_each_pattern_and_not_the_module_path() {
         assert_eq!(goal_sql_patterns(sample).len(), 1, "{sample}");
     }
     assert!(goal_sql_patterns("data::goals::goal_list,").is_empty());
+}
+
+/// Spec resources §2.10 and resource-pins §2.2: sixteen permissions for the sixteen `resource_*`
+/// commands, nothing else.
+#[test]
+fn resource_commands_add_exactly_sixteen_permissions() {
+    let count = |prefix: &str| {
+        permissions()
+            .iter()
+            .filter(|p| p.as_str().is_some_and(|s| s.starts_with(prefix)))
+            .count()
+    };
+    assert_eq!(count("allow-resource-category-"), 4);
+    assert_eq!(count("allow-resource-article-"), 6);
+    assert_eq!(count("allow-resource-search-"), 1);
+    assert_eq!(count("allow-resource-image-"), 2);
+    assert_eq!(count("allow-resource-link-"), 3);
+    assert_eq!(count("allow-resource-"), 16);
+}
+
+const RESOURCE_TABLES: [&str; 6] = [
+    "resource_categories",
+    "resource_articles",
+    "resource_article_tags",
+    "resource_images",
+    "resource_link_choices",
+    "resource_pins",
+];
+
+/// Spec resources §2.10: the tables of V12 and V14 are named in `src/data/resources/` only.
+#[test]
+fn resource_sql_stays_in_data_resources() {
+    let migrations = concat!(
+        include_str!("../migrations/V12__resources.sql"),
+        include_str!("../migrations/V14__resource_pins.sql")
+    );
+    for table in RESOURCE_TABLES {
+        assert!(
+            migrations.contains(&format!("CREATE TABLE {table} (")),
+            "{table} is not a table of V12 or V14"
+        );
+    }
+    let mut scanned_module = false;
+    for (path, text) in all_sources() {
+        if path.contains("/src/data/resources/") {
+            scanned_module = true;
+            continue;
+        }
+        if path.contains("/tests/") {
+            continue;
+        }
+        let mut production = production_part(&text).to_owned();
+        // `db.rs` names the frozen V14 file, which is the name of its table.
+        if path.ends_with("/src/db.rs") {
+            for name in ["V14__resource_pins.sql", "\"resource_pins\""] {
+                production = production.replace(name, "");
+            }
+        }
+        for table in RESOURCE_TABLES {
+            assert!(
+                !production.contains(table),
+                "{path} mentions {table} outside data/resources"
+            );
+        }
+    }
+    assert!(scanned_module);
+}
+
+/// Every `.rs` file of `src/data/resources/`, tests included.
+fn resource_sources() -> Vec<(String, String)> {
+    let mut files = Vec::new();
+    rust_sources(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("src/data/resources"),
+        &mut files,
+    );
+    assert!(files.len() >= 7, "the resource module was not scanned");
+    files
+        .into_iter()
+        .map(|file| {
+            let path = file.to_string_lossy().replace('\\', "/");
+            let text = fs::read_to_string(&file).expect("read source");
+            (path, text)
+        })
+        .collect()
+}
+
+/// Spec resources §2.10: the sixteen commands live in `src/data/resources/`, and none takes a
+/// path, a file, a directory, a name, an extension or a URL. (The `url` field of
+/// `ResourceLinkChoiceInputDto` is stored data, never opened by Rust.)
+#[test]
+fn resource_commands_take_no_path() {
+    let forbidden = ["path", "file", "dir", "name", "ext", "url"];
+    let mut commands = 0;
+    for (path, text) in resource_sources() {
+        for chunk in production_part(&text).split("#[tauri::command").skip(1) {
+            commands += 1;
+            for name in parameter_names(chunk) {
+                assert!(
+                    !forbidden.iter().any(|word| name.contains(word)),
+                    "a resource command of {path} takes `{name}`"
+                );
+            }
+        }
+    }
+    assert_eq!(commands, 16, "commands of src/data/resources");
+    for (path, text) in all_sources() {
+        if path.contains("/src/data/resources/") {
+            continue;
+        }
+        for chunk in production_part(&text).split("#[tauri::command").skip(1) {
+            let declared = chunk.split("fn ").nth(1).expect("a fn");
+            assert!(
+                !declared.starts_with("resource_"),
+                "{path} declares a resource command"
+            );
+        }
+    }
+}
+
+/// Spec resources §2.10: the addresses of article links are never opened or fetched by Rust.
+#[test]
+fn resource_links_are_never_opened_by_rust() {
+    for (path, text) in resource_sources() {
+        for needle in ["opener", "open_url", "NetClient"] {
+            assert!(!text.contains(needle), "{path} contains {needle}");
+        }
+        // The URL parser is the only part of reqwest allowed here, never a client.
+        for rest in text.split("reqwest").skip(1) {
+            assert!(
+                rest.starts_with("::Url") && !rest[5..].starts_with(char::is_alphanumeric),
+                "{path} uses reqwest for something else than reqwest::Url"
+            );
+        }
+    }
+}
+
+/// Spec resources §2.10: no provisional body is left.
+#[test]
+fn no_resource_stub_remains() {
+    for (path, text) in resource_sources() {
+        assert!(!text.contains("STUB("), "{path} still has a stub");
+    }
 }
 
 /// Paths listed in each `generate_handler!` of `lib.rs`, in order.

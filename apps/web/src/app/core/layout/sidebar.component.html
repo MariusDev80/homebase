@@ -102,6 +102,22 @@
     </li>
     <li>
       <a
+        routerLink="/resources"
+        routerLinkActive=""
+        ariaCurrentWhenActive="page"
+        class="sidebar-bubble"
+        data-testid="sidebar-resources"
+        [attr.aria-label]="'nav.resources' | transloco"
+        (mouseenter)="showLabel($event, 'nav.resources')"
+        (mouseleave)="hideLabel()"
+        (focusin)="showLabel($event, 'nav.resources')"
+        (focusout)="hideLabel()"
+      >
+        <i class="pi pi-book" aria-hidden="true"></i>
+      </a>
+    </li>
+    <li>
+      <a
         routerLink="/settings"
         routerLinkActive=""
         ariaCurrentWhenActive="page"

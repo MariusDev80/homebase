@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-resource-category-create"
+description = "Enables the resource_category_create command without any pre-configured scope."
+commands.allow = ["resource_category_create"]
+
+[[permission]]
+identifier = "deny-resource-category-create"
+description = "Denies the resource_category_create command without any pre-configured scope."
+commands.deny = ["resource_category_create"]

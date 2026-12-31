@@ -15,10 +15,11 @@ import {
 } from '@angular/core';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { TimeSessionStore } from '../../core/timers';
-import { TimeDisplay, createNowSignal, durationBetween, formatClock } from '../../core/time';
+import { TimeDisplay, createNowSignal, formatClock } from '../../core/time';
 import { PendingWrites } from '../../core/widgets';
 import { SCHEDULE_LIMITS } from '../../data';
 import { HIDDEN_CHARS } from '../../core/text';
+import { elapsedMs } from './session-time';
 import { commandErrorKey, durationLabel, sessionNameKey } from './timer-format';
 
 /** Delay between the last keystroke in the label and the automatic save (DESIGN.md, panel). */
@@ -41,7 +42,7 @@ interface PastRow {
   imports: [TranslocoPipe],
   templateUrl: './stopwatch-detail.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'flex min-h-0 flex-1 flex-col' },
+  host: { class: 'block' },
 })
 export class StopwatchDetailComponent {
   readonly sessionId = input.required<string>();
@@ -70,7 +71,7 @@ export class StopwatchDetailComponent {
   });
   protected readonly elapsed = computed(() => {
     const s = this.session();
-    return s === undefined ? '' : formatClock(durationBetween(s.startedAt, this.now()), 'floor');
+    return s === undefined ? '' : formatClock(elapsedMs(s, this.now()), 'floor');
   });
   protected readonly startedText = computed(() => {
     const s = this.session();
@@ -85,7 +86,7 @@ export class StopwatchDetailComponent {
       .map((s) => ({
         id: s.id,
         start: this.display.formatInstant(s.startedAt, 'date-time'),
-        duration: durationLabel(durationBetween(s.startedAt, s.endedAt ?? s.startedAt), (k, p) =>
+        duration: durationLabel(elapsedMs(s, s.startedAt), (k, p) =>
           this.transloco.translate(k, p),
         ),
       }));

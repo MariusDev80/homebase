@@ -49,6 +49,9 @@ function ended(
     endsAt: endedAt,
     endedAt,
     endReason,
+    pausedAt: null,
+    pausedMs: 0,
+    ringing: false,
     createdAt: startedAt,
     updatedAt: endedAt,
   };

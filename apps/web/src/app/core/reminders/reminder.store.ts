@@ -82,14 +82,19 @@ export class ReminderStore {
       this.refresher.arm(nextDeadline(reminders));
     } catch (error) {
       if (mine !== this.sequence) return;
-      this.errorState.set(asDataError(error));
-      this.refresher.arm(null);
+      const failure = asDataError(error);
+      this.errorState.set(failure);
+      // What is due still has to show up: keep watching it, unless there is no backend.
+      if (failure.kind === 'unavailable') this.refresher.arm(null);
+      else this.refresher.rearm();
     } finally {
       if (mine === this.sequence) this.loadingState.set(false);
     }
   }
 
-  create(input: ReminderInput & { readonly id?: string }): Promise<Reminder> {
+  create(
+    input: ReminderInput & { readonly id?: string; readonly alarm?: boolean },
+  ): Promise<Reminder> {
     return this.act(() => this.repository.create(input), true);
   }
 

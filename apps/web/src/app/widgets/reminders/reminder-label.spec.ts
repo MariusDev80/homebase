@@ -99,6 +99,7 @@ describe('deliveryLabel', () => {
       outcome: 'on_time',
       skippedCount: 0,
       seenAt: null,
+      alarm: false,
       createdAt: NOW,
       ...change,
     };

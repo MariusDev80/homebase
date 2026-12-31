@@ -26,5 +26,10 @@ export const routes: Routes = [
     canDeactivate: [appUnlockedGuard],
     loadComponent: () => import('./features/settings/settings.page').then((m) => m.SettingsPage),
   },
+  {
+    path: 'resources',
+    loadChildren: () =>
+      import('./features/resources/resources.routes').then((m) => m.RESOURCE_ROUTES),
+  },
   { path: '**', redirectTo: '' },
 ];

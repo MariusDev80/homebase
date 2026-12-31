@@ -53,6 +53,12 @@ pub struct SessionRow {
     pub ends_at: Option<String>,
     pub ended_at: Option<String>,
     pub end_reason: Option<String>,
+    /// Set while a stopwatch or a countdown is paused.
+    pub paused_at: Option<String>,
+    /// Total of the pauses already over.
+    pub paused_ms: i64,
+    /// A countdown that ended and waits for the user.
+    pub ringing: bool,
     pub created_at: String,
     pub updated_at: String,
 }

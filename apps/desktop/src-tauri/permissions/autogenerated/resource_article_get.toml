@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-resource-article-get"
+description = "Enables the resource_article_get command without any pre-configured scope."
+commands.allow = ["resource_article_get"]
+
+[[permission]]
+identifier = "deny-resource-article-get"
+description = "Denies the resource_article_get command without any pre-configured scope."
+commands.deny = ["resource_article_get"]

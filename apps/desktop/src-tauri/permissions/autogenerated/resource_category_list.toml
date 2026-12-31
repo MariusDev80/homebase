@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-resource-category-list"
+description = "Enables the resource_category_list command without any pre-configured scope."
+commands.allow = ["resource_category_list"]
+
+[[permission]]
+identifier = "deny-resource-category-list"
+description = "Denies the resource_category_list command without any pre-configured scope."
+commands.deny = ["resource_category_list"]

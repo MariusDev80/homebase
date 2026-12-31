@@ -8,6 +8,11 @@
     },
     "settings": {
       "title": "Réglages"
+    },
+    "resources": {
+      "title": "Ressources",
+      "new": "Nouvel article",
+      "edit": "Modifier l'article"
     }
   },
   "layout": {
@@ -16,7 +21,213 @@
     "current": "Tableau affiché : {{ name }}"
   },
   "nav": {
-    "settings": "Réglages"
+    "settings": "Réglages",
+    "resources": "Ressources"
+  },
+  "resources": {
+    "list": {
+      "newArticle": "Nouvel article",
+      "all": "Tous",
+      "uncategorized": "Sans catégorie",
+      "retry": "Réessayer",
+      "loading": "Chargement des ressources…",
+      "loadError": "Impossible de lire les ressources.",
+      "unavailable": "Indisponible (restauration en attente de redémarrage, ou application lancée hors Homebase).",
+      "filtersLabel": "Filtres des articles",
+      "tags": "Tags",
+      "listLabel": "Articles",
+      "updatedOn": "Modifié le {{date}}",
+      "empty": "Aucun article pour le moment.",
+      "noResult": "Aucun article ne correspond à ces filtres.",
+      "showAll": "Voir tous les articles",
+      "search": "Rechercher dans les articles",
+      "searching": "Recherche dans les ressources…",
+      "searchError": "La recherche a échoué : la liste n'est pas filtrée par ce texte.",
+      "count": "{{count}} articles affichés",
+      "countOne": "1 article affiché",
+      "pin": "Épingler {{title}} dans {{view}}",
+      "unpin": "Désépingler {{title}} de {{view}}",
+      "pinned": "Épinglé",
+      "pinDone": "{{title}} épinglé dans {{view}}",
+      "unpinDone": "{{title}} désépinglé de {{view}}",
+      "pinErrors": {
+        "limit": "Limite de {{max}} ressources épinglées atteinte dans cette vue.",
+        "unavailable": "Épingle non modifiable (restauration en attente de redémarrage, ou application lancée hors Homebase).",
+        "gone": "Cet article n'existe plus : la liste a été rechargée.",
+        "pinFailed": "L'épinglage a échoué.",
+        "unpinFailed": "Le désépinglage a échoué."
+      }
+    },
+    "categories": {
+      "manage": "Gérer",
+      "manageLabel": "Gérer les catégories",
+      "title": "Catégories",
+      "back": "Retour",
+      "name": "Nom",
+      "parent": "Catégorie parente",
+      "root": "Aucune (premier niveau)",
+      "add": "Ajouter",
+      "edit": "Modifier",
+      "editLabel": "Modifier la catégorie {{name}}",
+      "save": "Enregistrer",
+      "cancel": "Annuler",
+      "remove": "Supprimer",
+      "removeLabel": "Supprimer la catégorie {{name}}",
+      "confirm": "Confirmer la suppression",
+      "confirmNone": "Supprimer « {{name}} » ? Elle ne contient aucun article.",
+      "confirmOne": "Supprimer « {{name}} » ? Son article sera déplacé dans « {{target}} ».",
+      "confirmMany": "Supprimer « {{name}} » ? Ses {{count}} articles seront déplacés dans « {{target}} ».",
+      "blocked": "Suppression impossible : déplacez ou supprimez d'abord ses sous-catégories.",
+      "empty": "Aucune catégorie pour le moment.",
+      "added": "Catégorie « {{name}} » ajoutée.",
+      "saved": "Catégorie « {{name}} » enregistrée.",
+      "removed": "Catégorie « {{name}} » supprimée.",
+      "errors": {
+        "nameInvalid": "Le nom doit contenir de 1 à 60 caractères.",
+        "duplicate": "Une catégorie porte déjà ce nom à cet endroit.",
+        "hasChildren": "Cette catégorie contient des sous-catégories.",
+        "limit": "Limite de 200 catégories atteinte.",
+        "notFound": "Cette catégorie n'existe plus.",
+        "invalid": "Nom ou catégorie parente refusés.",
+        "unavailable": "Modification impossible (restauration en attente de redémarrage, ou application lancée hors Homebase).",
+        "generic": "La modification a échoué."
+      }
+    },
+    "article": {
+      "edit": "Modifier",
+      "remove": "Supprimer",
+      "missing": "Cet article n'existe plus",
+      "back": "Retour à la liste",
+      "backToPrevious": "Retour à l'article précédent",
+      "loading": "Chargement de l'article…",
+      "loadError": "Impossible de lire cet article.",
+      "unavailable": "Indisponible (restauration en attente de redémarrage, ou application lancée hors Homebase).",
+      "retry": "Réessayer",
+      "createdOn": "Créé le {{date}}",
+      "updatedOn": "Modifié le {{date}}",
+      "confirm": "Supprimer définitivement cet article ?",
+      "cancel": "Annuler",
+      "confirmRemove": "Confirmer la suppression",
+      "removeFailed": "La suppression a échoué."
+    },
+    "editor": {
+      "create": "Créer",
+      "write": "Écrire",
+      "preview": "Aperçu",
+      "heading": "Titre",
+      "subheading": "Sous-titre",
+      "externalLink": "Lien externe",
+      "saveFailed": "Enregistrement impossible",
+      "retry": "Réessayer",
+      "waitingImage": "Ajout d'image en cours : la page sera quittée dès qu'il sera terminé.",
+      "leaveWithoutImage": "Quitter sans attendre l'image",
+      "leaveWithoutSaving": "Quitter sans enregistrer",
+      "missing": "Cet article n'existe plus",
+      "missingKeep": "Votre texte reste affiché : copiez-le avant de quitter la page.",
+      "back": "Retour",
+      "backToList": "Retour à la liste",
+      "loading": "Chargement de l'article…",
+      "loadError": "Impossible de lire cet article.",
+      "saving": "Enregistrement…",
+      "saved": "Enregistré",
+      "saveError": "Échec de l'enregistrement",
+      "titleLabel": "Titre de l'article",
+      "categoryLabel": "Catégorie",
+      "noCategory": "Sans catégorie",
+      "tagsLabel": "Tags (Entrée ou virgule pour ajouter)",
+      "removeTag": "Retirer le tag {{name}}",
+      "tabsLabel": "Mode de l'éditeur",
+      "toolbarLabel": "Insérer",
+      "bodyLabel": "Texte de l'article (Markdown)",
+      "linkText": "texte",
+      "counter": "{{count}} / {{max}} caractères",
+      "helpSummary": "Aide Markdown",
+      "help": {
+        "heading": "titre de section",
+        "subheading": "sous-titre dans une section",
+        "style": "gras, italique",
+        "list": "liste",
+        "link": "lien externe",
+        "articleLink": "lien vers une autre ressource ; sans texte, il affiche toujours son titre actuel"
+      },
+      "errors": {
+        "createFailed": "La création a échoué.",
+        "articleLimit": "Limite de 1 000 articles atteinte.",
+        "unavailable": "Indisponible (restauration en attente de redémarrage, ou application lancée hors Homebase). Votre texte reste à l'écran.",
+        "storage": "Écriture impossible sur le disque. Votre texte reste à l'écran.",
+        "sizeLimit": "Limite de taille des articles atteinte. Votre texte reste à l'écran.",
+        "saveFailed": "La dernière modification n'est pas enregistrée. Votre texte reste à l'écran.",
+        "title": {
+          "required": "Le titre est obligatoire.",
+          "tooLong": "Le titre dépasse 200 caractères.",
+          "hidden": "Le titre contient des caractères cachés."
+        },
+        "tag": {
+          "tooLong": "Un tag fait au plus 32 caractères.",
+          "hidden": "Ce tag contient des caractères cachés.",
+          "limit": "10 tags au plus par article."
+        },
+        "body": {
+          "tooLong": "Texte trop long (100 000 caractères au plus) : tant qu'il dépasse, rien n'est enregistré, ni le texte, ni le titre, ni la catégorie, ni les tags.",
+          "invalid": "Le texte contient un caractère interdit (caractère nul) : il n'est pas enregistré."
+        }
+      }
+    },
+    "markdown": {
+      "missingImage": "image introuvable",
+      "missingArticle": "article introuvable"
+    },
+    "images": {
+      "insert": "Image",
+      "adding": "Ajout d'image en cours… ({{count}} restante(s))",
+      "pasted": "Image collée",
+      "errors": {
+        "unsupported": "format non accepté (PNG, JPEG, WebP, GIF ou AVIF).",
+        "unreadable": "image illisible.",
+        "too_large": "image trop lourde ou trop grande.",
+        "limit": "limite d'images atteinte.",
+        "storage": "écriture impossible sur le disque (disque plein ou accès refusé).",
+        "unavailable": "ajout indisponible (restauration en attente de redémarrage, ou application lancée hors Homebase).",
+        "missing": "cet article n'existe plus.",
+        "failed": "l'ajout a échoué."
+      }
+    },
+    "links": {
+      "header": "Ouvrir un lien externe ?",
+      "site": "Site",
+      "address": "Adresse",
+      "linkText": "Texte du lien",
+      "unusualHost": "Ce nom de site contient des caractères non latins ou spéciaux. Vérifiez-le.",
+      "remember": "Se souvenir de mon choix pour ce lien",
+      "cancel": "Annuler",
+      "open": "Ouvrir",
+      "block": "Ne pas ouvrir et bloquer",
+      "openAndTrust": "Ouvrir et faire confiance",
+      "blocked": "Vous avez bloqué ce lien",
+      "close": "Fermer",
+      "changeMind": "Changer d'avis",
+      "unreadable": "Vos choix mémorisés sont illisibles pour le moment",
+      "openedNotRemembered": "Lien ouvert, mais votre choix n'a pas été gardé",
+      "notRemembered": "Votre choix n'a pas été gardé",
+      "openFailed": "Impossible d'ouvrir le lien",
+      "limitReached": "Vous avez atteint la limite de liens mémorisés. Vous pouvez en oublier dans Réglages, section « Liens des ressources »."
+    },
+    "picker": {
+      "button": "Lien vers une ressource",
+      "refine": "Affinez votre recherche",
+      "search": "Rechercher un article par son titre",
+      "loading": "Chargement des articles…",
+      "openError": "La fenêtre de choix n'a pas pu s'ouvrir.",
+      "loadError": "Impossible de lire les articles.",
+      "retry": "Réessayer",
+      "noOther": "Aucun autre article",
+      "noResult": "Aucun résultat",
+      "countOne": "1 résultat",
+      "count": "{{ count }} résultats",
+      "countTruncated": "{{ shown }} résultats affichés sur {{ total }}. Affinez votre recherche",
+      "uncategorized": "Sans catégorie",
+      "cancel": "Annuler"
+    }
   },
   "theme": {
     "mode": {
@@ -27,6 +238,18 @@
   },
   "settings": {
     "heading": "Réglages",
+    "resourceLinks": {
+      "title": "Liens des ressources",
+      "trusted": "De confiance",
+      "blocked": "Bloqué",
+      "forget": "Oublier",
+      "retry": "Réessayer",
+      "note": "L'avertissement ne concerne que les liens des articles de la page Ressources.",
+      "listLabel": "Choix mémorisés",
+      "empty": "Aucun choix mémorisé.",
+      "loadError": "Impossible de lire les liens mémorisés.",
+      "forgetError": "Impossible d'oublier ce lien."
+    },
     "theme": {
       "label": "Thème"
     },
@@ -256,13 +479,15 @@
       "groups": {
         "shortcut": "Raccourcis",
         "note": "Notes",
-        "todo": "Tâches"
+        "todo": "Tâches",
+        "resource": "Ressources"
       },
       "untitledNote": "Note sans titre",
       "completed": "terminée",
       "webSearch": "Rechercher « {{ query }} » sur {{ engine }}",
-      "hint": "Tapez pour chercher dans vos raccourcis, notes et tâches.",
-      "noResults": "Aucun résultat dans vos raccourcis, notes et tâches.",
+      "hint": "Tapez pour chercher dans vos raccourcis, notes, tâches et ressources.",
+      "noResults": "Aucun résultat dans vos raccourcis, notes, tâches et ressources.",
+      "searchingResources": "Recherche dans les ressources…",
       "resultsCount": "{{ count }} résultat(s)",
       "partialError": "Certaines sources n'ont pas répondu : {{ sources }}.",
       "openError": "Impossible d'ouvrir ce lien.",
@@ -524,9 +749,8 @@
     "timers": {
       "title": "Minuteurs",
       "description": "Minuteurs, chronos, alarmes et historique",
-      "running": "En cours",
+      "running": "Minuteurs en cours",
       "empty": "Aucun minuteur en cours.",
-      "startTitle": "Démarrer",
       "presets": "Durées usuelles",
       "presetMinutes": "{{ m }} min",
       "minutes": "Minutes",
@@ -534,10 +758,8 @@
       "label": "Libellé",
       "start": "Démarrer le minuteur",
       "startStopwatch": "Démarrer un chrono",
-      "stop": "Arrêter",
       "stopOf": "Arrêter {{ name }}",
       "detailsOf": "Détails de {{ name }}",
-      "since": "En cours depuis {{ duration }}",
       "sinceTime": "depuis {{ time }}",
       "endsAt": "Fin à {{ time }}",
       "finished": "Terminé",
@@ -589,13 +811,48 @@
         "label": "Le libellé est trop long ou contient des caractères non autorisés.",
         "duration": "La durée est refusée : elle doit être comprise entre 1 seconde et 24 heures.",
         "alarmInvalid": "Cette heure d'alarme est refusée.",
-        "invalid": "Les valeurs saisies sont refusées."
-      }
+        "invalid": "Les valeurs saisies sont refusées.",
+        "loadAlarms": "Impossible de lire les alarmes."
+      },
+      "tabs": {
+        "timer": "Minuteur",
+        "stopwatch": "Chrono",
+        "alarm": "Alarme"
+      },
+      "tabsLabel": "Type de minuterie",
+      "activeCount": "Actifs : {{ count }}",
+      "statusRunning": "En cours",
+      "statusPaused": "En pause",
+      "pauseOf": "Mettre en pause {{ name }}",
+      "resumeOf": "Reprendre {{ name }}",
+      "restart": "Relancer",
+      "restartOf": "Relancer {{ name }}",
+      "progressOf": "Progression de {{ name }}",
+      "ringing": "Sonneries",
+      "acknowledge": "Terminer",
+      "acknowledgeOf": "Terminer {{ name }}",
+      "newTimer": "Nouveau minuteur",
+      "customDuration": "Durée personnalisée",
+      "timerName": "Nom du minuteur (facultatif)",
+      "stopwatchRunning": "Chronos en cours",
+      "stopwatchEmpty": "Aucun chrono en cours.",
+      "stopwatchName": "Nom du chrono (facultatif)",
+      "alarms": "Alarmes programmées",
+      "alarmsEmpty": "Aucune alarme programmée.",
+      "newAlarm": "Nouvelle alarme",
+      "alarmName": "Nom de l'alarme (facultatif)",
+      "today": "Aujourd'hui",
+      "tomorrow": "Demain",
+      "removeAlarm": "Supprimer l'alarme {{ name }} de {{ time }}",
+      "keepAlarm": "Annuler la suppression de l'alarme {{ name }} de {{ time }}"
     },
     "calendar": {
       "title": "Calendrier",
       "description": "Rappels, tâches, habitudes et objectifs, en agenda ou par mois",
-      "view": { "agenda": "Agenda", "month": "Mois" },
+      "view": {
+        "agenda": "Agenda",
+        "month": "Mois"
+      },
       "daysLabel": "Nombre de jours affichés",
       "days": "{{count}} jours",
       "prevMonth": "Mois précédent",

@@ -23,9 +23,11 @@ export class TauriReminderRepository implements ReminderRepository {
     return invokeCommand<Reminder[]>('reminder_list');
   }
 
-  create(input: ReminderInput & { readonly id?: string }): Promise<Reminder> {
+  create(
+    input: ReminderInput & { readonly id?: string; readonly alarm?: boolean },
+  ): Promise<Reminder> {
     return invokeCommand<Reminder>('reminder_create', {
-      input: { id: input.id ?? this.newId(), ...wireInput(input) },
+      input: { id: input.id ?? this.newId(), ...wireInput(input), alarm: input.alarm ?? false },
     });
   }
 

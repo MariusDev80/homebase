@@ -135,12 +135,40 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
 
 ## Phase 4 : Page « Ressources » (blog perso)
 *Réordonné le 2026-12-29 par Marius : l'ancienne phase 5 devient la phase 4 ; Budget et comptes est mis en attente (voir plus bas).*
-- [ ] (O) ADR-005 : modèle (article Markdown, catégories hiérarchiques, tags, images), index de recherche (images : png, jpg, jpeg, webp, gif, avif avec signature binaire, écriture temporaire puis renommage — voir spec backup-restore §10.7)
-- [ ] (S) CRUD articles : éditeur Markdown avec aperçu, rendu assaini
-- [ ] (S) Catégories en arbre + tags, navigation et filtres
-- [ ] (S) Images : ajout/collage, redimensionnement, fichiers dans le dossier de données
-- [ ] (S) Indexation plein texte (MiniSearch) branchée dans la barre de recherche globale
-- [ ] (O) Revue : XSS (Markdown, images, liens), poids de la sauvegarde
+*Lots, vagues et critères : `docs/specs/resources.md` §9. Liens internes et avertissement avant un lien externe ajoutés à la demande de Marius le 2026-12-30.*
+- [x] (O) ADR-005 et spec `resources.md` : modèle, rendu, images, liens, recherche (acceptés le 2026-12-30)
+- [x] (S) R0 : V12, contrats, 15 commandes enregistrées, gardes ; revue de V12 (O) avant tout `npm run dev`
+- [x] (S) R1 : catégories (Rust)
+- [x] (S) R2 : articles, tags, pages de recherche (Rust)
+- [x] (S) R3 : images et balayage (Rust)
+- [x] (S) R4 : données, magasin, dépendances (front)
+- [x] (S) R5 : rendu Markdown assaini
+- [x] (S) R6 : navigation, liste, catégories en arbre, filtres
+- [x] (S) R7 : lecture, création, éditeur avec aperçu
+- [x] (S) R8 : images dans l'éditeur (collage, bouton, redimensionnement) et CSP
+- [x] (S) R9 : recherche plein texte (MiniSearch) dans la barre globale
+- [x] (S) R10 : choix de liens mémorisés (Rust)
+- [x] (S) R11 : avertissement avant un lien externe, section Réglages
+- [x] (S) R12 : sélecteur d'article pour les liens internes
+- [x] (O) Revue : XSS (Markdown, images, liens), poids de la sauvegarde (2026-12-30) : OK avec réserves, aucun point bloquant ; défaut du champ des tags et points mineurs corrigés. 500 Mio d'images : archive de 525 Mo en 6,6 s, écritures non bloquées ; 22 archives au plafond ≈ 11,5 Go. Taille au démarrage : +1,3 kB pour la phase. Reste : quitter depuis la zone de notification ne prévient pas d'un tag ou d'une image en cours (comportement antérieur à la phase)
+- [x] (Marius) Vérifications manuelles M-RE-1 à M-RE-13 (2026-12-30) : aucun défaut. Deux ajouts demandés :
+- [x] (S) Bouton « Sous-titre » (`##`) dans l'éditeur
+- [x] (S) Retour à l'article d'origine après un lien interne
+
+### Reprise du widget Minuteurs
+*Demandée par Marius le 2026-12-30. Spec : `docs/specs/timers-ringing.md`.*
+- [x] (S) Lot T1 : sonnerie jouée par Homebase, pause, relance et acquittement (Rust, V13)
+- [x] (S) Lot T2 : onglets Minuteur, Chrono et Alarme, barre de progression, pause (front)
+- [x] (S) Lot T3 : arrêt automatique du son après 10 minutes
+- [x] (O) Revue des lots T1 à T3
+- [x] (Marius) Vérifications manuelles M-T1 à M-T7 (2026-12-30) : aucun défaut
+
+### Épingler des ressources
+*Demandé par Marius le 2026-12-30. Spec : `docs/specs/resource-pins.md`.*
+- [x] (S) Lot P1 : table `resource_pins` (V14) et commande `resource_article_pin` (Rust)
+- [x] (S) Lot P2 : bouton d'épinglage et ordre de la liste (front)
+- [x] (O) Revue des lots P1 et P2
+- [x] (Marius) Vérifications manuelles M-P1 à M-P3 (2026-12-30) : aucun défaut
 
 ## Phase 5 : Documentation utilisateur
 *Ajoutée le 2026-12-29 à la demande de Marius.*

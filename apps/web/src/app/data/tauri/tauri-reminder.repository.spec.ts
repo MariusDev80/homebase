@@ -31,13 +31,22 @@ describe('TauriReminderRepository', () => {
   it('create generates the id when absent', async () => {
     await repo.create(INPUT);
     expect(invoke).toHaveBeenCalledWith('reminder_create', {
-      input: { id: 'generated-id', ...INPUT },
+      input: { id: 'generated-id', ...INPUT, alarm: false },
     });
   });
 
   it('create keeps a given id and sends no extra field', async () => {
     await repo.create({ ...INPUT, id: 'mine', nextFireAt: 'x' } as ReminderInput & { id: string });
-    expect(invoke).toHaveBeenCalledWith('reminder_create', { input: { id: 'mine', ...INPUT } });
+    expect(invoke).toHaveBeenCalledWith('reminder_create', {
+      input: { id: 'mine', ...INPUT, alarm: false },
+    });
+  });
+
+  it('create sends the alarm flag', async () => {
+    await repo.create({ ...INPUT, id: 'mine', alarm: true });
+    expect(invoke).toHaveBeenCalledWith('reminder_create', {
+      input: { id: 'mine', ...INPUT, alarm: true },
+    });
   });
 
   it('update', async () => {

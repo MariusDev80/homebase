@@ -36,6 +36,7 @@ export class TimeSessionStore {
   );
 
   private readonly runningState = signal<readonly TimeSession[]>([]);
+  private readonly ringingState = signal<readonly TimeSession[]>([]);
   private readonly recentState = signal<readonly TimeSession[]>([]);
   private readonly hasMoreState = signal(false);
   private readonly loadingState = signal(false);
@@ -47,7 +48,10 @@ export class TimeSessionStore {
   private latest: Promise<void> = Promise.resolve();
   private loadingMore = false;
 
+  /** Sessions not ended yet (paused ones included). */
   readonly running: Signal<readonly TimeSession[]> = this.runningState.asReadonly();
+  /** Ended countdowns waiting to be acknowledged. */
+  readonly ringing: Signal<readonly TimeSession[]> = this.ringingState.asReadonly();
   /** First page of the history, most recent first, then the pages loaded since. */
   readonly recent: Signal<readonly TimeSession[]> = this.recentState.asReadonly();
   readonly hasMoreHistory: Signal<boolean> = this.hasMoreState.asReadonly();
@@ -72,12 +76,15 @@ export class TimeSessionStore {
     // `loading` is for the first load only, not for background re-reads.
     if (!this.loaded) this.loadingState.set(true);
     try {
-      const [running, recent] = await Promise.all([
+      const [listed, recent] = await Promise.all([
         this.repository.listRunning(),
         this.repository.history({ limit: HISTORY_PAGE_SIZE }),
       ]);
       if (mine !== this.sequence) return;
+      // The command lists the ringing sessions too: they are over.
+      const running = listed.filter((s) => s.endedAt === null);
       this.runningState.set(running);
+      this.ringingState.set(listed.filter((s) => s.ringing));
       this.recentState.set(recent);
       this.hasMoreState.set(recent.length === HISTORY_PAGE_SIZE);
       this.loaded = true;
@@ -86,8 +93,11 @@ export class TimeSessionStore {
       this.refresher.arm(nextDeadline(running));
     } catch (error) {
       if (mine !== this.sequence) return;
-      this.errorState.set(asDataError(error));
-      this.refresher.arm(null);
+      const failure = asDataError(error);
+      this.errorState.set(failure);
+      // What is due still has to show up: keep watching it, unless there is no backend.
+      if (failure.kind === 'unavailable') this.refresher.arm(null);
+      else this.refresher.rearm();
     } finally {
       this.reading--;
       if (mine === this.sequence) this.loadingState.set(false);
@@ -132,6 +142,22 @@ export class TimeSessionStore {
     return this.act(() => this.repository.stop(id));
   }
 
+  pause(id: string): Promise<TimeSession> {
+    return this.act(() => this.repository.pause(id));
+  }
+
+  resume(id: string): Promise<TimeSession> {
+    return this.act(() => this.repository.resume(id));
+  }
+
+  restart(id: string): Promise<TimeSession> {
+    return this.act(() => this.repository.restart(id));
+  }
+
+  acknowledge(id: string): Promise<TimeSession> {
+    return this.act(() => this.repository.acknowledge(id));
+  }
+
   rename(id: string, label: string): Promise<TimeSession> {
     return this.act(() => this.repository.rename(id, label));
   }
@@ -159,11 +185,12 @@ export class TimeSessionStore {
   }
 }
 
-/** Earliest `endsAt` among the running sessions that have one. */
+/** Earliest `endsAt` among the running sessions that have one; a paused one has no deadline. */
 function nextDeadline(running: readonly TimeSession[]): InstantIso | null {
   let earliest: InstantIso | null = null;
   for (const s of running) {
-    if (s.endsAt !== null && (earliest === null || s.endsAt < earliest)) earliest = s.endsAt;
+    if (s.pausedAt === null && s.endsAt !== null && (earliest === null || s.endsAt < earliest))
+      earliest = s.endsAt;
   }
   return earliest;
 }

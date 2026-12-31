@@ -7,9 +7,11 @@ use crate::schedule::notice::Toast;
 use crate::schedule::notifier::Notifier;
 use crate::schedule::notifier::RecordingNotifier;
 use crate::schedule::reminder::ReminderRow;
+use crate::schedule::ring::{Ring, RingItem};
+use crate::schedule::ringer::RecordingRinger;
 use crate::schedule::store;
 use crate::schedule::worker::{self, WaitOutcome, WakeSignal};
-use crate::schedule::{SchedulerCtx, SchedulerState};
+use crate::schedule::{SchedulerCtx, SchedulerState, RING_MAX};
 use crate::time::clock::Clock;
 use crate::time::clock::FixedClock;
 use crate::time::formats::parse_instant;
@@ -27,6 +29,7 @@ fn ctx(db: &Path) -> (Arc<SchedulerCtx>, Arc<RecordingNotifier>) {
         db: db.to_path_buf(),
         clock: Arc::new(FixedClock::new(parse_instant(NOW).expect("instant"))),
         notifier: notifier.clone(),
+        ring: Ring::new(Arc::new(RecordingRinger::default())),
         gate: tokio::sync::Mutex::new(()),
         busy_timeout: Duration::from_millis(200),
         signal: WakeSignal::default(),
@@ -47,6 +50,7 @@ fn due_reminder() -> ReminderRow {
         next_fire_at: Some(NOW.to_owned()),
         next_fire_key: Some("2026-11-16T09:00:00".to_owned()),
         habit_id: None,
+        alarm: false,
         created_at: "2026-11-01T00:00:00.000Z".to_owned(),
         updated_at: "2026-11-01T00:00:00.000Z".to_owned(),
     }
@@ -232,6 +236,47 @@ impl Clock for CountingClock {
         self.reads.fetch_add(1, Ordering::SeqCst);
         self.inner.now()
     }
+
+    fn monotonic(&self) -> Duration {
+        self.inner.monotonic()
+    }
+}
+
+#[test]
+fn the_loop_itself_ends_the_ring_at_its_limit() {
+    let dir = TempDir::new().expect("tmp");
+    let db = dir.path().join("homebase.db");
+    make_database(&db, supported_schema_version(), false);
+    let clock = Arc::new(FixedClock::new(parse_instant(NOW).expect("instant")));
+    let ringer = Arc::new(RecordingRinger::default());
+    let ctx = SchedulerCtx {
+        db,
+        clock: clock.clone(),
+        notifier: Arc::new(RecordingNotifier::default()),
+        ring: Ring::new(ringer.clone()),
+        gate: tokio::sync::Mutex::new(()),
+        busy_timeout: Duration::from_millis(200),
+        signal: WakeSignal::default(),
+    };
+    ctx.ring
+        .add(vec![RingItem::Session("s".to_owned())], clock.as_ref());
+    // 50 ms before the limit: without its deadline, the loop would sleep for an hour.
+    let last = Duration::from_millis(50);
+    clock.advance(jiff::SignedDuration::try_from(RING_MAX - last).expect("duration"));
+    std::thread::scope(|scope| {
+        let worker = scope.spawn(|| worker::run_loop(&ctx, secs(3600)));
+        std::thread::sleep(Duration::from_millis(300));
+        let playing_before = ringer.is_playing();
+        clock.advance(jiff::SignedDuration::try_from(last).expect("duration"));
+        let start = Instant::now();
+        while ringer.is_playing() && start.elapsed() < secs(10) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        ctx.signal.stop();
+        worker.join().expect("loop ended");
+        assert!(playing_before);
+        assert!(!ringer.is_playing());
+    });
 }
 
 #[test]
@@ -262,6 +307,7 @@ fn a_disabled_line_with_a_past_cache_does_not_make_the_loop_spin() {
         db,
         clock: clock.clone(),
         notifier: Arc::new(RecordingNotifier::default()),
+        ring: Ring::new(Arc::new(RecordingRinger::default())),
         gate: tokio::sync::Mutex::new(()),
         busy_timeout: Duration::from_millis(200),
         signal: WakeSignal::default(),
@@ -303,6 +349,7 @@ fn a_panicking_pass_is_retried_and_the_next_pass_works() {
         db: db.clone(),
         clock: Arc::new(FixedClock::new(parse_instant(NOW).expect("instant"))),
         notifier: notifier.clone(),
+        ring: Ring::new(Arc::new(RecordingRinger::default())),
         gate: tokio::sync::Mutex::new(()),
         busy_timeout: Duration::from_millis(200),
         signal: WakeSignal::default(),

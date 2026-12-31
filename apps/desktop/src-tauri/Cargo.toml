@@ -51,4 +51,4 @@ sqlx = { version = "0.9", default-features = false, features = ["migrate"] }
 tokio = { version = "1", default-features = false, features = ["rt", "test-util"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Controls", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Media_Audio", "Win32_UI_Controls", "Win32_UI_WindowsAndMessaging"] }
