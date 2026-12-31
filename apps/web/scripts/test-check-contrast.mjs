@@ -19,6 +19,8 @@ const EXPECTED_FAILURES = {
   'missing-dark': /FAIL missing declaration --hb-tint-sky-border in \.app-dark/,
   'tint-mismatch': /FAIL CARD_TINTS lists "mint"/,
   'low-ratio': /FAIL light: --hb-tint-rose-muted on --hb-tint-rose-header = [\d.]+:1 \(< 4\.5:1\)/,
+  'low-ratio-header':
+    /FAIL dark: --hb-on-tint-danger on --hb-tint-sky-header = [\d.]+:1 \(< 4\.5:1\)/,
   'default-id': /FAIL tint id "default" is reserved/,
 };
 

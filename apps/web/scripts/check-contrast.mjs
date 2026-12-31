@@ -25,6 +25,9 @@ const TEXT = 4.5; // WCAG AA, normal text
 const GRAPHIC = 3; // WCAG 1.4.11: icons, focus ring
 const SEPARATOR = 1.3; // card frame and header separator: not below the default design (1.34:1)
 
+const MEANINGS = ['accent', 'danger', 'success', 'attention'];
+const ROLES = ['body', 'header', 'muted', 'border'];
+
 const PAIRS = [
   ['fg', 'bg', TEXT],
   ['fg', 'bg-subtle', TEXT],
@@ -36,10 +39,15 @@ const PAIRS = [
   ['fg-on-emphasis', 'success-emphasis', TEXT],
   ['fg-on-emphasis', 'accent-emphasis', TEXT],
   ['fg-on-emphasis', 'bg-emphasis', TEXT],
+  ['attention', 'bg', TEXT],
+  ...MEANINGS.map((m) => [m, 'bg-subtle', TEXT]), // untinted card header
+  ['fg', 'page-bg', TEXT],
+  ['fg-muted', 'page-bg', TEXT],
+  ...MEANINGS.map((m) => [m, 'page-bg', TEXT]), // text set directly on the page
+  ['fg-on-emphasis', 'danger-emphasis', TEXT],
+  ['focus', 'page-bg', GRAPHIC],
+  ['border', 'page-bg', SEPARATOR],
 ];
-
-const MEANINGS = ['accent', 'danger', 'success', 'attention'];
-const ROLES = ['body', 'header', 'muted', 'border'];
 
 const tintPairs = (t) => [
   ['fg', `tint-${t}-body`, TEXT],
@@ -49,11 +57,8 @@ const tintPairs = (t) => [
   [`tint-${t}-muted`, 'bg-subtle', TEXT], // buttons, flash banners inside a tinted body
   [`tint-${t}-muted`, 'bg-inset', TEXT], // fields (placeholder) inside a tinted body
   ...MEANINGS.map((m) => [`on-tint-${m}`, `tint-${t}-body`, TEXT]),
-  // Agenda day headers (box-subheader): the "Aujourd'hui" pill border is accent on the card header.
-  // The accent text on a tinted header is below 4.5:1 in light mode (spec calendar-occurrences
-  // 3.3 fallback): the pill text is fg, so only the graphic ratio is required.
-  ['accent', `tint-${t}-header`, GRAPHIC],
-  ['on-tint-accent', `tint-${t}-header`, GRAPHIC],
+  // A tinted header has its own meaning colors (spec tint-contrast 5.1).
+  ...MEANINGS.map((m) => [`on-tint-${m}`, `tint-${t}-header`, TEXT]),
   ['focus', `tint-${t}-body`, GRAPHIC],
   ['focus', `tint-${t}-header`, GRAPHIC],
   [`tint-${t}-border`, `tint-${t}-header`, SEPARATOR],
@@ -135,6 +140,8 @@ const tints = [
 const requiredDeclarations = [
   ...tints.flatMap((t) => ROLES.map((r) => `tint-${t}-${r}`)),
   ...MEANINGS.map((m) => `on-tint-${m}`),
+  'page-bg',
+  'danger-emphasis',
 ];
 for (const name of requiredDeclarations) {
   if (!(name in lightRaw)) failures.push(`missing declaration --hb-${name} in :root`);
@@ -168,6 +175,7 @@ for (const [theme, tokens] of Object.entries(themes)) {
     ...PAIRS,
     ...tints.flatMap(tintPairs),
     ...MEANINGS.flatMap((m) => [
+      [`on-tint-${m}`, 'bg', TEXT], // menu of a tinted header over a default body
       [`on-tint-${m}`, 'bg-subtle', TEXT],
       [`on-tint-${m}`, 'bg-inset', TEXT],
     ]),

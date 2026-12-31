@@ -72,7 +72,7 @@
   }
 
   body {
-    background: var(--hb-bg);
+    background: var(--hb-page-bg);
     color: var(--hb-fg);
     font-family: var(--hb-font-sans);
     font-size: var(--hb-text-base);

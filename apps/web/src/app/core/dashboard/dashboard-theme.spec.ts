@@ -130,6 +130,10 @@ describe('cardThemeStyle', () => {
       '--hb-card-header-bg': 'var(--hb-tint-rose-header)',
       '--hb-card-header-muted': 'var(--hb-tint-rose-muted)',
       '--hb-card-header-border': 'var(--hb-tint-rose-border)',
+      '--hb-card-header-accent': 'var(--hb-on-tint-accent)',
+      '--hb-card-header-danger': 'var(--hb-on-tint-danger)',
+      '--hb-card-header-success': 'var(--hb-on-tint-success)',
+      '--hb-card-header-attention': 'var(--hb-on-tint-attention)',
     });
   });
 
@@ -139,6 +143,10 @@ describe('cardThemeStyle', () => {
       '--hb-card-header-bg': 'var(--hb-tint-sky-header)',
       '--hb-card-header-muted': 'var(--hb-tint-sky-muted)',
       '--hb-card-header-border': 'var(--hb-tint-sky-border)',
+      '--hb-card-header-accent': 'var(--hb-on-tint-accent)',
+      '--hb-card-header-danger': 'var(--hb-on-tint-danger)',
+      '--hb-card-header-success': 'var(--hb-on-tint-success)',
+      '--hb-card-header-attention': 'var(--hb-on-tint-attention)',
     });
   });
 
@@ -147,6 +155,24 @@ describe('cardThemeStyle', () => {
     expect(style['--hb-card-body-border']).toBe('var(--hb-tint-rose-border)');
     expect(style['--hb-card-header-border']).toBe('var(--hb-tint-sky-border)');
     expect(style['--hb-card-header-bg']).toBe('var(--hb-tint-sky-header)');
+  });
+
+  it('sets the meaning slots of a surface if and only if that surface is tinted', () => {
+    const values = ['default', ...CARD_TINTS];
+    let pairs = 0;
+    for (const cardBody of values) {
+      for (const cardHeader of values) {
+        const slots = theme(cardBody, cardHeader);
+        const style = cardThemeStyle(slots);
+        for (const color of ['accent', 'danger', 'success', 'attention']) {
+          const value = `var(--hb-on-tint-${color})`;
+          expect(style[`--hb-card-body-${color}`]).toBe(bodyTint(slots) ? value : undefined);
+          expect(style[`--hb-card-header-${color}`]).toBe(headerTint(slots) ? value : undefined);
+        }
+        pairs++;
+      }
+    }
+    expect(pairs).toBe(169);
   });
 
   it('only ever emits var() references to listed tints', () => {
