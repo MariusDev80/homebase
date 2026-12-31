@@ -22,8 +22,6 @@ const preview = (over: Partial<ImportPreview> = {}): ImportPreview => ({
   settings: 1,
   unknownTypes: [],
   futureVersions: 0,
-  resetsThemes: false,
-  resetsIcons: false,
   removedDashboards: 1,
   removedWidgets: 3,
   replacedWidgets: 2,
@@ -118,30 +116,19 @@ describe('ConfigTransferSettingsComponent', () => {
     expect(text('config-preview')).toContain('sauvegarde de sécurité');
   });
 
-  it('shows the themes-reset line only when the file predates themes', async () => {
-    const { q, settle, el } = await setup();
+  it('refuses a file of an old format with a clear message and no confirmation', async () => {
+    const { q, text, transfer, settle, el } = await setup();
+    transfer.pickAndAnalyze.mockResolvedValue({
+      ok: false,
+      issues: [{ code: 'old_version', path: '' }],
+      truncated: false,
+    });
     q('config-import')?.click();
     await settle();
-    expect(el.querySelector('[data-testid="info-themes-reset"]')).toBeNull();
-    expect(el.querySelector('[data-testid="info-icons-reset"]')).toBeNull();
-    q('config-cancel')?.click();
-    await settle();
-  });
-
-  it('announces that themes will be reset for a format 1 or 2 file', async () => {
-    const { q, text, transfer, settle } = await setup();
-    transfer.pickAndAnalyze.mockResolvedValue(ok({ resetsThemes: true }));
-    q('config-import')?.click();
-    await settle();
-    expect(text('info-themes-reset')).toContain('les thèmes des tableaux seront remis par défaut');
-  });
-
-  it('announces that icons will be reset for a format 1 file', async () => {
-    const { q, text, transfer, settle } = await setup();
-    transfer.pickAndAnalyze.mockResolvedValue(ok({ resetsThemes: true, resetsIcons: true }));
-    q('config-import')?.click();
-    await settle();
-    expect(text('info-icons-reset')).toContain('les icônes des tableaux seront remises par défaut');
+    expect(text('config-issue')).toContain('ancienne version de Homebase');
+    expect(text('config-issue')).toContain("Rien n'a été modifié");
+    expect(el.querySelector('[data-testid="config-confirm"]')).toBeNull();
+    expect(transfer.apply).not.toHaveBeenCalled();
   });
 
   it('lists the validation problems, signals truncation, and offers no confirmation', async () => {

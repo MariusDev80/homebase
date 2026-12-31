@@ -89,7 +89,7 @@ Une définition par type de widget, déclarée dans `widgets/<type>/<type>.defin
 - `icon` : classe PrimeIcons, motif `^pi pi-[a-z0-9-]+$` (pas de SVG/HTML arbitraire : pas de vecteur d'injection).
 - `loadComponent` : `() => import('./x.component').then(m => m.XComponent)`.
 - `size` : `min`, `default`, `max` en unités de grille (`w` sur une grille de `GRID_COLUMNS = 12` colonnes, `h` ≤ `GRID_ROWS = 8`), entiers, `1 ≤ min ≤ default ≤ max` sur chaque axe. Un widget réel a `min.h ≥ 2`, sinon sa carte ne montre que l'en-tête. *Amendement (spec dashboards-sidebar).*
-- `config` : `version` (entier ≥ 1), `schema` (Standard Schema v1, synchrone), `defaults()` (fabrique, pas d'objet partagé), `migrations` (`migrations[n]` transforme une config de version `n` en version `n+1` ; clés exactement `1..version-1`).
+- `config` : `version` (entier ≥ 1), `schema` (Standard Schema v1, synchrone), `defaults()` (fabrique, pas d'objet partagé), `migrations` (`migrations[n]` transforme une config de version `n` en version `n+1` ; clés exactement `oldestVersion..version-1`), `oldestVersion` (facultatif, 1 par défaut : plus ancienne version encore lue).
 - `permissions` : sous-ensemble de `'network' | 'notifications' | 'launch-apps' | 'open-url'`, sans doublon.
 - `maxInstances?` : entier ≥ 1, **par dashboard** (ex. barre de recherche unique) ; absent = illimité.
 - `removeConfirmKey?` : clé i18n non vide (refusée vide par le registre) du message de confirmation de suppression, à la place du message générique de l'hôte. À renseigner quand la suppression du widget supprime aussi des données (ex. `notes` : la note est liée à l'instance en `ON DELETE CASCADE`). *Amendement phase 1.* *Amendement (spec trash, C4, 2026-12-31)* : champ retiré ; un widget part à la corbeille sans confirmation, avec « Annuler ».
@@ -105,7 +105,7 @@ Une définition par type de widget, déclarée dans `widgets/<type>/<type>.defin
 - Persistance (ADR-002) : `config: JsonObject` + `configVersion: number` sur `WidgetInstanceRecord`. La sérialisation, le `JSON.parse`, le contrôle « est un objet » (`parseJsonObject`, `DataError('corrupt_data')`) et la limite SQL `length(config) <= 65536` sont assurés par `data/` et le `CHECK` SQL.
 - `core/` ajoute un **pré-contrôle de taille à l'écriture** : `JSON.stringify(valeur).length <= MAX_CONFIG_CHARS` (65 536). La longueur JS compte des unités UTF-16, toujours ≥ au nombre de caractères compté par SQLite : le pré-contrôle est donc au moins aussi strict que le `CHECK`, et produit une erreur métier lisible (`too-large`) au lieu d'un `DataError('constraint')`.
 - **Lecture** (`resolveConfig(spec, version, config: JsonObject)`) : version entière ≥ 1 (défensif) → si version > courante : `future-version` (lecture seule, aucune réécriture) → migrations successives (fonctions pures sur `unknown`) → validation par le schéma (sortie typée, clés inconnues retirées). Résultat : union discriminée `ok | invalid(reason, issues)`.
-- La config migrée n'est **pas réécrite automatiquement** : elle est enregistrée à la prochaine écriture de l'instance. Les migrations sont pures, peu coûteuses, immuables et jamais supprimées.
+- La config migrée n'est **pas réécrite automatiquement** : elle est enregistrée à la prochaine écriture de l'instance. Les migrations sont pures, peu coûteuses, immuables et jamais supprimées, sauf décision de ne plus lire une ancienne version : `oldestVersion` le déclare, et une config plus ancienne est alors refusée (`migration-failed`), données intactes. Seul cas : Calendrier, version 1 (Marius, 2026-12-31 : aucune donnée à reprendre avant la fin de la phase 6).
 - **Écriture** (`serializeConfig`) : validation par le schéma → contrôle de taille → `{ version: courante, config: <sortie validée> }` (un `JsonObject`, que le repository sérialise).
 - Échec de lecture : l'hôte affiche un placeholder, **ne réinitialise jamais** sans action explicite de l'utilisateur (bouton « Réinitialiser » sauf pour `future-version`, où seule la suppression est proposée).
 - Schémas : `v.object` (qui retire les clés inconnues), jamais `v.looseObject` / `v.objectWithRest`. Migrations : construction explicite ou spread, **jamais** `Object.assign` ni fusion profonde générique (risque de pollution de prototype via une clé `__proto__` issue d'un import).
@@ -161,6 +161,8 @@ Format JSON d'export de la configuration (implémenté en phase 1, figé ici) :
 *Amendement (spec dashboards-sidebar)* : `formatVersion` passe à 2, lu avant la validation stricte de l'enveloppe (un format plus récent est refusé en `unsupported_version` même s'il ajoute des champs). `dashboards[].icon` y est obligatoire (forme `^[a-z][a-z0-9-]{0,31}$`, liste fermée côté front ; une valeur inconnue est conservée et s'affiche avec l'icône par défaut). Les fichiers en version 1 restent acceptés, sans `icon` : leurs tableaux prennent l'icône par défaut. Le réglage `dashboard.last` n'est ni exporté ni importé.
 
 *Amendement (spec dashboard-theme)* : `formatVersion` passe à 3. `dashboards[].theme = { version, data }` y est obligatoire : thème du tableau, objet versionné validé et migré par `resolveConfig` avec `DASHBOARD_THEME_SPEC` (`core/dashboard/dashboard-theme.ts`), comme une config de widget ; une version future est conservée telle quelle, toute autre valeur invalide fait refuser le fichier ; longueurs en points de code. Les formats 1 et 2 restent acceptés, sans `theme` : leurs tableaux prennent le thème par défaut, ce que l'aperçu d'import annonce.
+
+*Amendement (2026-12-31)* : seul le format 3 est lu. Les formats 1 et 2 sont refusés par un message propre (`old_version`), sans rien modifier (Marius, 2026-12-31 : aucune donnée à reprendre avant la fin de la phase 6).
 
 Règles d'import (principes ; détail et implémentation : amendement ci-dessus et `docs/specs/backup-restore.md` §4.12) : le fichier est une **donnée non fiable** ; taille max 1 Mio ; `format` exact et `formatVersion` ≤ supportée sinon refus ; ids en double dans le fichier → refus ; chaque config passe par `resolveConfig` ; type inconnu → instance conservée telle quelle (placeholder) ; import = **remplacement par identifiant** (voir l'amendement), appliqué atomiquement par la commande Rust `config_import_apply` (transaction sqlx `BEGIN IMMEDIATE`), le front n'ayant pas de transaction (ADR-002 §2.3).
 
@@ -340,6 +342,7 @@ export interface WidgetConfigSpec<TConfig extends JsonObject> {
   readonly version: number;
   readonly schema: StandardSchemaV1<unknown, TConfig>;
   readonly defaults: () => TConfig;
+  readonly oldestVersion?: number; // plus ancienne version lue, 1 par défaut
   readonly migrations: Readonly<Record<number, ConfigMigration>>;
 }
 
@@ -412,7 +415,7 @@ export class WidgetRegistry {
   list(): readonly WidgetDefinition[]; // ordre d'enregistrement
 }
 ```
-`validateDefinition` vérifie : motif `type` ; motif `icon` ; `titleKey`/`descriptionKey` non vides ; tailles entières, `1 ≤ min ≤ default ≤ max` sur chaque axe, `max.w ≤ GRID_COLUMNS`, `max.h ≤ GRID_MAX_ROWS` ; `config.version` entier ≥ 1 ; clés de `migrations` exactement `1..version-1` ; `defaults()` valide **de façon synchrone** ; `defaults()` survit à un aller-retour JSON (`validateSync(schema, JSON.parse(JSON.stringify(d)))` réussit et `JSON.stringify` identique avant/après) ; `JSON.stringify(defaults()).length ≤ MAX_CONFIG_CHARS` ; permissions connues et sans doublon ; `maxInstances` entier ≥ 1 si présent ; `loadComponent` est une fonction. Le registre ajoute la détection de doublons de `type` et lève une seule `WidgetRegistryError` avec tous les problèmes, préfixés par le `type`. Aucun token fourni = registre vide (valide).
+`validateDefinition` vérifie : motif `type` ; motif `icon` ; `titleKey`/`descriptionKey` non vides ; tailles entières, `1 ≤ min ≤ default ≤ max` sur chaque axe, `max.w ≤ GRID_COLUMNS`, `max.h ≤ GRID_MAX_ROWS` ; `config.version` entier ≥ 1 ; `config.oldestVersion` entier de 1 à `version` si présent ; clés de `migrations` exactement `oldestVersion..version-1` ; `defaults()` valide **de façon synchrone** ; `defaults()` survit à un aller-retour JSON (`validateSync(schema, JSON.parse(JSON.stringify(d)))` réussit et `JSON.stringify` identique avant/après) ; `JSON.stringify(defaults()).length ≤ MAX_CONFIG_CHARS` ; permissions connues et sans doublon ; `maxInstances` entier ≥ 1 si présent ; `loadComponent` est une fonction. Le registre ajoute la détection de doublons de `type` et lève une seule `WidgetRegistryError` avec tous les problèmes, préfixés par le `type`. Aucun token fourni = registre vide (valide).
 
 ```ts
 // core/widgets/widget-permissions.ts

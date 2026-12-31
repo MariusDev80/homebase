@@ -197,10 +197,6 @@ export interface ImportPreview {
   readonly settings: number;
   readonly unknownTypes: readonly string[];
   readonly futureVersions: number;
-  /** The file predates themes (format 1 or 2): every dashboard gets the default theme. */
-  readonly resetsThemes: boolean;
-  /** The file predates dashboard icons (format 1): every dashboard gets the default icon. */
-  readonly resetsIcons: boolean;
   /** Current dashboards absent from the file. */
   readonly removedDashboards: number;
   /** Current instances absent from the file (including those of removed dashboards). */
@@ -216,6 +212,7 @@ export const IMPORT_ISSUE_CODES = [
   'missing_field',
   'invalid_value',
   'unsupported_version',
+  'old_version',
   'no_dashboard',
   'too_many',
   'invalid_id',

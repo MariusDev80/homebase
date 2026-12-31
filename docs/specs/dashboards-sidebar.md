@@ -199,6 +199,8 @@ Voir §4.9. Échap sur le V : même effet que le clic, seulement quand le focus 
 Déplacement : bouton toujours dans le DOM, superposé à l'icône du widget, visible au survol ou au focus de l'en-tête, sans décalage de mise en page. Redimensionnement : poignée `se` seule (V11), visible au survol de la carte ; au clavier, `Maj+flèches`.
 
 ### D16. Export : `formatVersion` passe à 2, lu avant la validation stricte
+> *Amendement (2026-12-31)* : les formats 1 et 2 ne sont plus lus ; un tel fichier est refusé (`old_version`) sans rien changer. Voir `backup-restore.md` §4.12.
+
 `icon` est obligatoire en version 2 et absent en version 1. Les fichiers v1 restent acceptés, avec l'icône par défaut (y compris pour un tableau existant personnalisé : l'import remplace par identifiant).
 
 Limite connue (V33) : le binaire actuel, en lisant un fichier v2, répond `unknown_field@dashboards[0].icon` et non `unsupported_version`. Le refus est correct, le message moins clair ; on ne peut pas corriger un binaire déjà livré. **Le nouveau code lit `formatVersion` avant la validation stricte** : un futur format 3, même avec des champs inconnus, donnera bien `unsupported_version`. Le plan envoyé à Rust porte toujours `icon` (`deny_unknown_fields` conservé).
@@ -948,7 +950,7 @@ Autres : `backup.kind.pre-delete` = « Avant suppression d'un tableau » ; `back
 | C41 | Pop-up ouverte puis `Alt+←` | Session changée : pop-up fermée, rien n'est rouvert ensuite |
 | C42 | État V puis suppression du widget | `+` vert, focus sur le bouton |
 | C43 | Fermeture de l'application pendant le V | Le widget est enregistré |
-| C44 | Fichier d'export v1 | Accepté, icône par défaut |
+| C44 | Fichier d'export v1 | Refusé, `old_version` (depuis le 2026-12-31 ; accepté avant) |
 | C45 | Fichier v3 avec champs inconnus | `unsupported_version` seul (nouveau code) |
 | C46 | Fichier v2 lu par l'ancien binaire | Refusé (`unknown_field`) ; message moins clair, assumé (D16) |
 | C47 | Icône valide mais inconnue | Conservée, icône par défaut à l'affichage |
@@ -1312,7 +1314,7 @@ Acceptation :
 - **M14 Poignées.** Survol de l'en-tête : l'icône devient la poignée, sans décalage ; glisser déplace. Survol de la carte : coin bas-droit visible ; tirer redimensionne, jusqu'à la dernière ligne et la dernière colonne, même à 800 × 600 avec un bandeau. Le bouton supprimer et l'ascenseur du corps réagissent normalement ; seuls les 14 × 14 px du coin bas-droit appartiennent à la poignée. Tab sur la poignée : flèches et `Maj+flèches`.
 - **M15 Recherche.** Depuis un tableau, chercher une note d'un autre tableau, Entrée : le tableau s'ouvre, la carte est focalisée et mise en évidence.
 - **M16 `Ctrl+K` et `/`.** Sur un tableau sans barre de recherche, puis depuis Réglages : `Ctrl+K` ouvre le tableau qui en a une et place le curseur dans le champ ; `/` ne fait rien. Sans aucune barre nulle part : rien.
-- **M17 Export et import.** Le fichier exporté a `"formatVersion": 3`, les icônes, les thèmes, et pas de `dashboard.last`. Modifier une icône et un thème, importer : ils reviennent, rechargement. Un ancien fichier v1 ou v2 : accepté ; l'aperçu annonce que les thèmes seront remis par défaut (et les icônes, pour v1). `"formatVersion": 4` : refusé. Pendant un import, barre et page figées sous le voile.
+- **M17 Export et import.** Le fichier exporté a `"formatVersion": 3`, les icônes, les thèmes, et pas de `dashboard.last`. Modifier une icône et un thème, importer : ils reviennent, rechargement. Un ancien fichier v1 ou v2 : refusé, rien ne change (depuis le 2026-12-31). `"formatVersion": 4` : refusé. Pendant un import, barre et page figées sous le voile.
 
 ---
 

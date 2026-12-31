@@ -15,7 +15,7 @@ Demande de Marius (décisions prises) :
 1. Un bouton dans la barre verticale, **au-dessus du `+` vert** d'ajout de widget, règle le thème du **tableau de bord courant** : couleur de **fond** et couleur du **haut (en-tête)** des cartes.
 2. Une **palette fermée d'une douzaine de teintes pastel**, chacune avec une variante claire et une variante sombre. La teinte du texte et des icônes posés dessus s'adapte pour rester lisible (contraste vérifié par `check-contrast`).
 3. **Deux choix** (fond, en-tête), chacun avec « Par défaut ». Fond « Par défaut » = rendu actuel de DESIGN.md. En-tête « Par défaut » = **suit le fond** : la variante un peu plus soutenue de la même teinte, ou le rendu actuel si le fond est par défaut.
-4. Le thème est stocké avec le tableau (migration **V5**) et part dans l'export de configuration (**format 3** ; formats 1 et 2 toujours acceptés).
+4. Le thème est stocké avec le tableau (migration **V5**) et part dans l'export de configuration (**format 3** ; formats 1 et 2 refusés depuis le 2026-12-31).
 5. **Extensible** : d'autres options viendront ; si possible sans migration à chaque option.
 6. Le tableau « (suite) » créé par le bandeau de débordement **hérite du thème**, comme de l'icône.
 7. Livraison **sur la branche `dashboards-sidebar`**, avant sa fusion (avec la phase 1 bis).
@@ -142,6 +142,8 @@ La zone de grille du tableau courant porte la classe `.card-theme`, qui déclare
 - Ouvrir le panneau pendant le V bleu (fin d'ajout de widget) termine d'abord l'ajout (V → `+`), comme un clic sur le V.
 
 ### D9. Export : `formatVersion` 3 ; 1 et 2 acceptés ; thème futur conservé
+> *Amendement (2026-12-31)* : les formats 1 et 2 ne sont plus lus ; un tel fichier est refusé (`old_version`) sans rien changer. Voir `backup-restore.md` §4.12.
+
 `dashboards[].theme = { version, data }` obligatoire en v3, interdit en v1 et v2 (qui donnent le thème par défaut, comme l'icône en v1 ; l'aperçu d'import l'annonce). Côté front : `resolveConfig` avec `DASHBOARD_THEME_SPEC` ; version future conservée telle quelle (comme une config de widget) ; autre invalide → refus ; tailles comptées en points de code. Côté Rust : `theme` (objet JSON sérialisé, ≤ 4 096 caractères) et `themeVersion` (1 à 10 000), `deny_unknown_fields` conservé, problème `invalid_theme`. Grâce à V21, le binaire actuel refuse proprement un fichier v3 (`unsupported_version`).
 
 ### D10. Livraison sur la branche `dashboards-sidebar` et gel de V5 (décision de Marius)
@@ -974,7 +976,7 @@ Acceptation :
 - **MT5 Session.** Panneau ouvert, `Alt+←` puis (après retour) `Alt+→` : le panneau se ferme, rien n'est enregistré ; revenir : thème enregistré. `Ctrl+K` dans le panneau : rien.
 - **MT6 Migration** (vraie base) : couverte par M10 amendé de dashboards-sidebar (une seule sauvegarde « Avant mise à jour », schéma 3, avant V4 et V5) ; vérifier en plus que tous les tableaux sont au rendu par défaut.
 - **MT7 Restaurations** (vraie base) : couvertes par M11 et M12 amendés ; vérifier en plus qu'un thème modifié revient après la restauration de la sauvegarde manuelle (schéma 6 après la spec todo-details).
-- **MT8 Export et import** (vraie base) : couvert par M17 amendé ; vérifier en plus qu'un fichier v2 montre, dans l'aperçu, la remise par défaut des thèmes.
+- **MT8 Export et import** (vraie base) : couvert par M17 amendé ; vérifier en plus qu'un fichier v2 est refusé (depuis le 2026-12-31).
 - **MT9 Bascule système.** Panneau ouvert, passer Windows en sombre : grille, mini-carte et pastilles suivent.
 
 ---

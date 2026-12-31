@@ -79,10 +79,13 @@ function sizeProblems(size: WidgetSizeConstraints): string[] {
 
 function configProblems(config: WidgetDefinition['config']): string[] {
   const problems: string[] = [];
+  const oldest = config.oldestVersion ?? 1;
   if (!isPositiveInt(config.version)) {
     problems.push('config.version must be an integer >= 1');
+  } else if (!isPositiveInt(oldest) || oldest > config.version) {
+    problems.push('config.oldestVersion must be an integer in 1..version');
   } else {
-    const expected = Array.from({ length: config.version - 1 }, (_, i) => String(i + 1));
+    const expected = Array.from({ length: config.version - oldest }, (_, i) => String(oldest + i));
     const actual = Object.keys(config.migrations);
     for (const key of expected) {
       if (!actual.includes(key)) problems.push(`config.migrations is missing key ${key}`);

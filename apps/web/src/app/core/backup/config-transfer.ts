@@ -1,5 +1,5 @@
 import * as v from 'valibot';
-import { DASHBOARD_ICON_PATTERN, DEFAULT_DASHBOARD_ICON } from '../../data';
+import { DASHBOARD_ICON_PATTERN } from '../../data';
 import type { JsonObject, JsonValue } from '../../data';
 import { isValidInstant } from '../time';
 import { DASHBOARD_THEME_SPEC } from '../dashboard/dashboard-theme';
@@ -23,9 +23,10 @@ import { codePointLength, hbTrim } from '../text';
  */
 
 export const CONFIG_FORMAT = 'homebase/dashboard-config';
+/** The only version this build reads. */
 export const CONFIG_FORMAT_VERSION = 3;
-/** Versions this build reads: 1 (no icon, no theme), 2 (no theme) and 3. */
-export const SUPPORTED_FORMAT_VERSIONS: readonly number[] = [1, 2, 3];
+/** Versions of earlier builds, no longer read: refused with their own message (`old_version`). */
+const OLD_FORMAT_VERSIONS: readonly unknown[] = [1, 2];
 
 /** Same pattern as the Rust `is_secret_setting_key` (data/validate.rs; data/ is not touched, so it is repeated here). */
 export const SECRET_KEY_PATTERN = /(secret|token|passw(or)?d|api[-_.]?key|credential)/i;
@@ -161,10 +162,6 @@ export interface ParsedConfigImport {
   readonly unknownTypes: readonly string[];
   /** Instances whose config version is newer than this build (kept as is). */
   readonly futureVersions: number;
-  /** The file predates themes (format 1 or 2). */
-  readonly resetsThemes: boolean;
-  /** The file predates dashboard icons (format 1). */
-  readonly resetsIcons: boolean;
 }
 
 export type ParseConfigImportResult =
@@ -185,8 +182,8 @@ const envelopeSchema = v.strictObject({
       id: v.string(),
       name: v.string(),
       sortOrder: v.number(),
-      icon: v.optional(v.string()),
-      theme: v.optional(v.strictObject({ version: v.number(), data: v.unknown() })),
+      icon: v.string(),
+      theme: v.strictObject({ version: v.number(), data: v.unknown() }),
       widgets: v.array(
         v.strictObject({
           id: v.string(),
@@ -341,7 +338,7 @@ interface ThemeOutcome {
   readonly themeVersion: number;
 }
 
-/** Resolves the theme of a format 3 dashboard; `null` when invalid. */
+/** Resolves the theme of a dashboard; `null` when invalid. */
 function resolveTheme(version: number, data: unknown): ThemeOutcome | null {
   if (!isPlainObject(data)) return null;
   const stored = data as JsonObject;
@@ -401,7 +398,11 @@ function analyse(
   lookup: WidgetLookup,
   issues: IssueCollector,
 ): ParseConfigImportResult {
-  // Read before the strict validation: a future format may add fields this build does not know.
+  // Read before the strict validation: other formats do not have the fields of this one.
+  if (isPlainObject(root) && OLD_FORMAT_VERSIONS.includes(root['formatVersion'])) {
+    issues.add('old_version', '');
+    return issues.failure();
+  }
   if (
     isPlainObject(root) &&
     typeof root['formatVersion'] === 'number' &&
@@ -423,7 +424,7 @@ function analyse(
   }
   const doc = parsed.output;
 
-  if (!SUPPORTED_FORMAT_VERSIONS.includes(doc.formatVersion)) {
+  if (doc.formatVersion !== CONFIG_FORMAT_VERSION) {
     issues.add('invalid_value', 'formatVersion');
   }
   if (!isValidInstant(doc.exportedAt)) issues.add('invalid_value', 'exportedAt');
@@ -458,25 +459,12 @@ function analyse(
     if (!isIntegerIn(dashboard.sortOrder, 0, CONFIG_LIMITS.maxSortOrder)) {
       issues.add('invalid_value', `${dPath}.sortOrder`);
     }
-    let icon = DEFAULT_DASHBOARD_ICON;
-    if (doc.formatVersion === 1) {
-      if (dashboard.icon !== undefined) issues.add('unknown_field', `${dPath}.icon`);
-    } else if (dashboard.icon === undefined) {
-      issues.add('missing_field', `${dPath}.icon`);
-    } else if (!DASHBOARD_ICON_PATTERN.test(dashboard.icon)) {
+    if (!DASHBOARD_ICON_PATTERN.test(dashboard.icon)) {
       issues.add('invalid_value', `${dPath}.icon`);
-    } else {
-      icon = dashboard.icon;
     }
     let theme = JSON.stringify(DASHBOARD_THEME_SPEC.defaults());
     let themeVersion = DASHBOARD_THEME_SPEC.version;
-    if (doc.formatVersion === 1 || doc.formatVersion === 2) {
-      if (dashboard.theme !== undefined) issues.add('unknown_field', `${dPath}.theme`);
-    } else if (doc.formatVersion !== 3) {
-      // Unsupported format version: already reported.
-    } else if (dashboard.theme === undefined) {
-      issues.add('missing_field', `${dPath}.theme`);
-    } else if (!isIntegerIn(dashboard.theme.version, 1, CONFIG_LIMITS.maxConfigVersion)) {
+    if (!isIntegerIn(dashboard.theme.version, 1, CONFIG_LIMITS.maxConfigVersion)) {
       issues.add('invalid_value', `${dPath}.theme.version`);
     } else {
       const outcome = resolveTheme(dashboard.theme.version, dashboard.theme.data);
@@ -551,7 +539,7 @@ function analyse(
       id: dashboard.id,
       name,
       sortOrder: dashboard.sortOrder,
-      icon,
+      icon: dashboard.icon,
       theme,
       themeVersion,
       widgets,
@@ -591,8 +579,6 @@ function analyse(
       plan: { dashboards, settings },
       unknownTypes: [...unknownTypes].sort(),
       futureVersions,
-      resetsThemes: doc.formatVersion === 1 || doc.formatVersion === 2,
-      resetsIcons: doc.formatVersion === 1,
     },
   };
 }
@@ -633,8 +619,6 @@ export function buildImportPreview(
     settings: parsed.plan.settings.length,
     unknownTypes: parsed.unknownTypes,
     futureVersions: parsed.futureVersions,
-    resetsThemes: parsed.resetsThemes,
-    resetsIcons: parsed.resetsIcons,
     removedDashboards: current.dashboards.filter((d) => !fileDashboards.has(d.id)).length,
     removedWidgets,
     replacedWidgets,

@@ -66,6 +66,23 @@ describe('validateDefinition', () => {
     expect(problemsOf({ config }).join()).toContain('unexpected key 1');
   });
 
+  it('accepts a definition that no longer reads its oldest versions', () => {
+    const base = { ...fixtureDefinition().config, version: 3 };
+    const step = (p: unknown) => p;
+    expect(problemsOf({ config: { ...base, oldestVersion: 3, migrations: {} } })).toEqual([]);
+    expect(problemsOf({ config: { ...base, oldestVersion: 2, migrations: { 2: step } } })).toEqual(
+      [],
+    );
+    expect(problemsOf({ config: { ...base, oldestVersion: 2, migrations: {} } }).join()).toContain(
+      'missing key 2',
+    );
+    for (const oldestVersion of [0, 1.5, 4]) {
+      expect(problemsOf({ config: { ...base, oldestVersion, migrations: {} } }).join()).toContain(
+        'config.oldestVersion',
+      );
+    }
+  });
+
   it('rejects invalid defaults', () => {
     const config = { ...fixtureDefinition().config, defaults: () => ({ label: '' }) };
     expect(problemsOf({ config }).join()).toContain('defaults() is invalid');

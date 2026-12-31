@@ -190,6 +190,7 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
   - [x] (S, revue O) C3 : import de configuration vers la corbeille (revu) ; le widget Notes retrouve sa note par son propriétaire (`note_for_widget` remplace `note_get`)
   - [x] (S, revue O) C4 : menu « ⋯ », bandeau « Annuler », Ctrl+Z (revu)
   - [x] (S, revue O) C5 : Réglages › Corbeille, restauration, choix du tableau (revu deux fois ; limites connues : `trash.md` §6.3)
+  - [x] (O) Retrait des formats d'export 1 et 2 et de la configuration v1 du Calendrier (refus clair, sans rien changer ; décision de Marius du 2026-12-31)
   - [ ] (Marius) Vérifications manuelles M-C-1 à M-C-5
 - [ ] **Lot 2 : rappels fiables** (O pour la spec, S ; `docs/specs/reliable-reminders.md`) : sonnerie jouée par l'application pour tous les rappels et le Pomodoro, sourdine générale avec icône sur toutes les pages, arrêt depuis n'importe quelle page, « Manqués » séparé de « Sonnés », avertissement à la fermeture
 - [ ] **Lot 3 : cartes** (S, revue O ; `docs/specs/widget-cards.md`, validée le 2026-12-31) : amender d'abord `DESIGN.md` (déplacement permanent, « + » vert, taille des décomptes), puis apparences, en-tête réduit, nom personnalisé, compteur, widget Heure

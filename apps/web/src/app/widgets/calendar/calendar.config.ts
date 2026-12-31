@@ -19,21 +19,10 @@ export const calendarConfigSchema = v.object({
   ),
 });
 export type CalendarConfig = v.InferOutput<typeof calendarConfigSchema>;
+/** Version 1 (no `hiddenSources`) is no longer read: the only version is the current one. */
 export const CALENDAR_CONFIG_VERSION = 2;
 export const calendarDefaults = (): CalendarConfig => ({
   view: 'agenda',
   agendaDays: 14,
   hiddenSources: [],
 });
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (value === null || typeof value !== 'object') return false;
-  const proto: unknown = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-}
-
-/** v1 -> v2: nothing is hidden. Anything but a plain object is left as is: the schema refuses it. */
-export const calendarMigrations = {
-  1: (previous: unknown): unknown =>
-    isPlainObject(previous) ? { ...previous, hiddenSources: [] } : previous,
-} as const;

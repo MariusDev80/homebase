@@ -791,7 +791,7 @@ fn a_concurrent_writer_makes_the_import_fail_busy_without_changes() {
 // ---- check_config_export / check_config_import_text / read_config_file ----
 
 fn doc(extra: serde_json::Value) -> String {
-    let mut v = json!({"format": "homebase/dashboard-config", "formatVersion": 1,
+    let mut v = json!({"format": "homebase/dashboard-config", "formatVersion": 3,
         "exportedAt": AT, "dashboards": [], "settings": {}});
     for (k, val) in extra.as_object().expect("object") {
         v[k] = val.clone();

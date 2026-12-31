@@ -306,7 +306,7 @@ export function habitEvents(
 ### 3.6 Filtre (lot CO4)
 - **`calendar.config.ts`** : version 2.
   - `hiddenSources: v.pipe(v.array(v.pipe(v.string(), v.regex(WIDGET_TYPE_ID_PATTERN))), v.maxLength(16))`, défaut `[]`.
-  - Migration `{ 1: (prev) => isPlainObject(prev) ? { ...prev, hiddenSources: [] } : prev }`.
+  - Migration depuis la version 1 retirée le 2026-12-31 : `oldestVersion: 2` (ADR-001).
   - Doublons retirés à l'écriture.
 - **`CalendarComponent`**
   - Signal `hiddenChoice`, gardé en mémoire.
@@ -503,7 +503,7 @@ Fichiers :
 
 Critères :
 - **CA-CO4-1** Configuration :
-  - une v1 `{ view: 'month', agendaDays: 7 }` migre avec `hiddenSources: []` ;
+  - une v1 `{ view: 'month', agendaDays: 7 }` est refusée (depuis le 2026-12-31) ;
   - le schéma refuse 17 entrées et `'Habits!'` ;
   - les valeurs par défaut sont valides.
 - **CA-CO4-2** Avec `exclude: ['habits']` :

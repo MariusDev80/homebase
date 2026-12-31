@@ -31,8 +31,11 @@ export type ConfigMigration = (previous: unknown) => unknown;
 
 export interface WidgetConfigSpec<TConfig extends JsonObject> {
   readonly version: number;
+  /** Oldest version still read (default 1); an older config is refused, never reset by itself. */
+  readonly oldestVersion?: number;
   readonly schema: StandardSchemaV1<unknown, TConfig>;
   readonly defaults: () => TConfig;
+  /** Keys: exactly `oldestVersion..version-1`. */
   readonly migrations: Readonly<Record<number, ConfigMigration>>;
 }
 

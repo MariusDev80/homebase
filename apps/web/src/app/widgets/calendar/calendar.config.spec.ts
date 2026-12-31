@@ -1,22 +1,16 @@
 import * as v from 'valibot';
-import { calendarConfigSchema, calendarDefaults, calendarMigrations } from './calendar.config';
+import { resolveConfig } from '../../core/widgets';
+import { calendarConfigSchema, calendarDefaults } from './calendar.config';
 import { calendarWidget } from './calendar.definition';
 
 describe('calendar configuration v2 (CA-CO4-1)', () => {
-  it('declares version 2 with the v1 migration', () => {
-    expect(calendarWidget.config.version).toBe(2);
-    expect(calendarWidget.config.migrations).toBe(calendarMigrations);
-  });
-
-  it('migrates a v1 configuration without losing anything', () => {
-    const migrated = calendarMigrations[1]({ view: 'month', agendaDays: 7 });
-    expect(migrated).toEqual({ view: 'month', agendaDays: 7, hiddenSources: [] });
-    expect(v.safeParse(calendarConfigSchema, migrated).success).toBe(true);
-  });
-
-  it('turns a non-object into something the schema refuses', () => {
-    expect(v.safeParse(calendarConfigSchema, calendarMigrations[1](null)).success).toBe(false);
-    expect(v.safeParse(calendarConfigSchema, calendarMigrations[1]([1])).success).toBe(false);
+  it('reads version 2 and refuses version 1', () => {
+    const v1 = { view: 'month', agendaDays: 7 };
+    expect(resolveConfig(calendarWidget.config, 2, { ...v1, hiddenSources: [] }).status).toBe('ok');
+    expect(resolveConfig(calendarWidget.config, 1, v1)).toMatchObject({
+      status: 'invalid',
+      reason: 'migration-failed',
+    });
   });
 
   it('refuses 17 entries and an invalid type id', () => {
