@@ -12,7 +12,7 @@ import {
 import { CalendarChanges } from '../calendar/calendar-changes';
 import { nextFreePosition } from '../widgets/grid';
 import { fallbackConstraints } from './grid-adapter';
-import { applyNudge, fitLayout, sameRect } from './grid-layout';
+import { applyNudge, fitLayout, sameRect, settledGrid } from './grid-layout';
 import type { FittedLayout, LayoutDelta } from './grid-layout';
 import type { WidgetConfigWriter } from '../widgets/widget-context';
 import type { WidgetSizeConstraints, WidgetTypeId } from '../widgets/widget-definition';
@@ -225,15 +225,40 @@ export class DashboardStore implements WidgetConfigWriter {
     return record;
   }
 
-  /** Drops the widget just moved to the trash; the others stay where they are displayed (D3). */
+  /**
+   * Drops the widget just moved to the trash; the others stay where they are displayed (D3), and
+   * those without room are parked first, so that none takes the place of a shown one.
+   */
   dropTrashed(id: string): void {
     // L20: a removed TODO widget takes its tasks with it (any type: the calendar reloads anyway).
     this.calendarChanges.notify('dashboard');
     if (!this.instancesState().some((i) => i.id === id)) return;
-    const displayed = new Map(this.layout().placed);
-    displayed.delete(id);
+    const { placed } = this.layout();
+    const settled = new Map(
+      this.instancesState()
+        .filter((i) => i.id !== id)
+        .map((i) => [i.id, settledGrid(i.grid, placed.get(i.id))]),
+    );
     this.dropMoved([id]);
-    this.applyDisplayed(displayed);
+    this.applyDisplayed(settled);
+  }
+
+  /** Takes rects already written to the database (ids of other dashboards match nothing). */
+  adoptLayout(items: readonly LayoutItem[]): void {
+    const grids = new Map(items.map((item) => [item.id, item.grid]));
+    for (const [id, grid] of grids) {
+      if (!this.persistedGrids.has(id)) continue;
+      this.persistedGrids.set(id, { ...grid });
+      this.layoutPending.delete(id);
+    }
+    this.instancesState.update((list) =>
+      list
+        .map((i) => {
+          const grid = grids.get(i.id);
+          return grid ? { ...i, grid: { ...grid } } : i;
+        })
+        .sort(compareInstances),
+    );
   }
 
   /** Shows again the restored widgets that belong to the open dashboard. */
@@ -409,7 +434,7 @@ export class DashboardStore implements WidgetConfigWriter {
 }
 
 /** Same order as WidgetInstanceRepository.listByDashboard. */
-function compareInstances(a: WidgetInstanceRecord, b: WidgetInstanceRecord): number {
+export function compareInstances(a: WidgetInstanceRecord, b: WidgetInstanceRecord): number {
   return (
     a.grid.y - b.grid.y ||
     a.grid.x - b.grid.x ||

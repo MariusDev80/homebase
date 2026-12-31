@@ -43,10 +43,10 @@
   </header>
 
   <div class="box-body">
-    @if (actionError(); as key) {
+    @if (actionError()) {
       <p role="alert" data-testid="widget-action-error" class="flash flash-danger mb-3">
         <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
-        {{ key | transloco }}
+        {{ 'widgetHost.actionError' | transloco }}
       </p>
     }
     @let s = state();

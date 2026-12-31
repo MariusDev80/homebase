@@ -1,4 +1,4 @@
-import { GRID_ROWS, clampGrid, nextFreePosition, rectsOverlap } from './grid';
+import { GRID_ROWS, clampGrid, nextFreePosition, parkedRect, rectsOverlap } from './grid';
 import type { WidgetSizeConstraints } from './widget-definition';
 
 const constraints: WidgetSizeConstraints = {
@@ -105,5 +105,13 @@ describe('nextFreePosition', () => {
     const existing = [{ x: 0, y: 0, w: 12, h: 8 }];
     expect(nextFreePosition(existing, { w: 2, h: 2 })).toBeNull();
     expect(nextFreePosition([{ x: 0, y: 0, w: 11, h: 8 }], { w: 2, h: 2 })).toBeNull();
+  });
+});
+
+describe('parkedRect', () => {
+  it('keeps x, w and h, and is out of the grid', () => {
+    const rect = parkedRect({ x: 4, y: 2, w: 3, h: 2 });
+    expect(rect).toEqual({ x: 4, y: GRID_ROWS, w: 3, h: 2 });
+    expect(clampGrid(rect, constraints).y).not.toBe(rect.y);
   });
 });

@@ -95,8 +95,7 @@ impl From<DataError> for NetCommandError {
             | DataError::CorruptData
             | DataError::Database
             | DataError::Storage
-            | DataError::LastDashboard
-            | DataError::TrashFull => Self::Storage,
+            | DataError::LastDashboard => Self::Storage,
         }
     }
 }

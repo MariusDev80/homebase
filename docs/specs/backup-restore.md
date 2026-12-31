@@ -626,7 +626,7 @@ interface ConfigImportPlan {
 
 **Amendement (spec dashboard-theme, 2026-11-09)** : `formatVersion` passe à 3. `dashboards[].theme = { version, data }` y est obligatoire ; absent en versions 1 et 2, où le plan reçoit le thème par défaut et l'aperçu l'annonce (`resetsThemes`). Analyse : `resolveConfig` avec `DASHBOARD_THEME_SPEC` ; `future-version` → objet brut conservé ; autre invalide → `invalid_value` ; objet sérialisé ≤ 4 096 points de code. `ConfigImportPlan.dashboards[]` porte toujours `theme` (objet JSON sérialisé) et `themeVersion` ; `validate_plan` contrôle objet, taille et version 1 à 10 000 (`invalid_theme`) ; `UPSERT_DASHBOARD` écrit `theme` et `theme_version`.
 
-**Amendement (spec trash §5.2, 2026-12-31)** : l'import n'efface plus ni tableau ni widget. Ce qu'il remplace part à la corbeille, en un seul groupe d'origine `import` ; l'ordre SQL de l'étape 3 ci-dessus est remplacé par celui de `trash.md` §5.2. `ImportOutcome` gagne `trashGroupId` (`null` si rien n'est remplacé) et `trashed`. Corbeille pleine : `trash_full`, avant toute archive.
+**Amendement (spec trash §5.2, 2026-12-31)** : l'import n'efface plus ni tableau ni widget. Ce qu'il remplace part à la corbeille, en un seul groupe d'origine `import` ; l'ordre SQL de l'étape 3 ci-dessus est remplacé par celui de `trash.md` §5.2. `ImportOutcome` gagne `trashGroupId` (`null` si rien n'est remplacé) et `trashed`. La corbeille n'a pas de limite de nombre.
 
 ### 4.13 Erreurs
 

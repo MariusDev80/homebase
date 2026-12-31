@@ -2,12 +2,7 @@ import { ApplicationInitStatus, Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
-import {
-  DASHBOARD_REPOSITORY,
-  DataError,
-  SETTINGS_REPOSITORY,
-  WIDGET_INSTANCE_REPOSITORY,
-} from '../../data';
+import { DASHBOARD_REPOSITORY, SETTINGS_REPOSITORY, WIDGET_INSTANCE_REPOSITORY } from '../../data';
 import { TRASH_REPOSITORY } from '../../data/trash.tokens';
 import type { WidgetInstanceRecord } from '../../data';
 import { DashboardStore } from '../dashboard/dashboard.store';
@@ -191,31 +186,33 @@ describe('WidgetHostComponent', () => {
     await vi.waitFor(() => expect(trash.size).toBe(1));
   });
 
-  it.each([
-    [new DataError('trash_full', 'full'), 'La corbeille est pleine'],
-    [new Error('db down'), "L'opération a échoué."],
-  ])('keeps the widget and says why on %s', async (error, text) => {
-    const { render, trash, store } = await setup();
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const focus = vi.fn();
-    TestBed.inject(WidgetAddFlow).registerTrigger(focus);
-    const { fixture, el } = await render({ config: { label: 'x' } });
-    document.body.appendChild(el);
-    trash.failNext(error);
-    chooseRemove(fixture, el);
-    await vi.waitFor(() => {
-      fixture.detectChanges();
-      expect(el.querySelector('[data-testid="widget-action-error"]')?.textContent).toContain(text);
-    });
-    expect(store.instances()).toHaveLength(1);
-    expect(TestBed.inject(UndoNotice).current()).toBeNull();
-    expect(focus).not.toHaveBeenCalled();
-    expect(el.querySelector('[data-testid="widget-card"]')?.hasAttribute('inert')).toBe(false);
-    await vi.waitFor(() =>
-      expect(document.activeElement).toBe(el.querySelector('[data-testid="widget-menu"]')),
-    );
-    el.remove();
-  });
+  it.each([[new Error('db down'), "L'opération a échoué."]])(
+    'keeps the widget and says why on %s',
+    async (error, text) => {
+      const { render, trash, store } = await setup();
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const focus = vi.fn();
+      TestBed.inject(WidgetAddFlow).registerTrigger(focus);
+      const { fixture, el } = await render({ config: { label: 'x' } });
+      document.body.appendChild(el);
+      trash.failNext(error);
+      chooseRemove(fixture, el);
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(el.querySelector('[data-testid="widget-action-error"]')?.textContent).toContain(
+          text,
+        );
+      });
+      expect(store.instances()).toHaveLength(1);
+      expect(TestBed.inject(UndoNotice).current()).toBeNull();
+      expect(focus).not.toHaveBeenCalled();
+      expect(el.querySelector('[data-testid="widget-card"]')?.hasAttribute('inert')).toBe(false);
+      await vi.waitFor(() =>
+        expect(document.activeElement).toBe(el.querySelector('[data-testid="widget-menu"]')),
+      );
+      el.remove();
+    },
+  );
 
   it('saves the displayed position when it differs from the stored one', async () => {
     const { render, instances } = await setup();

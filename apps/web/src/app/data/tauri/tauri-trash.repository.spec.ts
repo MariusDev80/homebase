@@ -78,10 +78,15 @@ describe('TauriTrashRepository', () => {
       widgets: [WIDGET],
       newDashboard: null,
     });
-    const result = await repo.restore('g1', [{ widgetId: 'w1', dashboardId: 'd1', grid: GRID }]);
+    const result = await repo.restore(
+      'g1',
+      [{ widgetId: 'w1', dashboardId: 'd1', grid: GRID }],
+      [{ id: 'w2', grid: GRID }],
+    );
     expect(invoke).toHaveBeenCalledWith('trash_restore', {
       groupId: 'g1',
       placements: [{ widgetId: 'w1', dashboardId: 'd1', grid: GRID }],
+      layout: [{ id: 'w2', grid: GRID }],
       newDashboard: null,
     });
     expect(result.widgets[0]?.config).toEqual({ k: 1 });
@@ -90,11 +95,29 @@ describe('TauriTrashRepository', () => {
   });
 
   it('rejects an unexpected restoration answer', async () => {
-    await expect(repo.restore('g1', [])).rejects.toMatchObject({ kind: 'corrupt_data' });
+    await expect(repo.restore('g1', [], [])).rejects.toMatchObject({ kind: 'corrupt_data' });
   });
 
-  it.each(['last_dashboard', 'trash_full'])('maps the %s refusal', async (kind) => {
+  it.each(['last_dashboard'])('maps the %s refusal', async (kind) => {
     vi.mocked(invoke).mockRejectedValueOnce({ kind });
     await expect(repo.trashDashboard('g', 'd')).rejects.toMatchObject({ kind });
+  });
+});
+
+describe('TauriTrashRepository.purge', () => {
+  it('sends the ids shown and returns how many were erased', async () => {
+    vi.mocked(invoke).mockResolvedValueOnce(2);
+    await expect(new TauriTrashRepository(() => 'id').purge(['a', 'b'])).resolves.toBe(2);
+    expect(invoke).toHaveBeenLastCalledWith('trash_purge', { groupIds: ['a', 'b'] });
+  });
+
+  it.each([
+    ['busy', 'busy'],
+    ['disk_full', 'storage'],
+  ])('maps the %s failure', async (kind, mapped) => {
+    vi.mocked(invoke).mockRejectedValueOnce({ kind });
+    await expect(new TauriTrashRepository(() => 'id').purge(['a'])).rejects.toMatchObject({
+      kind: mapped,
+    });
   });
 });

@@ -57,8 +57,7 @@ impl From<DataError> for AppLauncherError {
             | DataError::CorruptData
             | DataError::Database
             | DataError::Storage
-            | DataError::LastDashboard
-            | DataError::TrashFull => Self::Storage,
+            | DataError::LastDashboard => Self::Storage,
         }
     }
 }

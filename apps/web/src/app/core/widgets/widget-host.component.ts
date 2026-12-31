@@ -16,7 +16,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
-import { DataError, type WidgetInstanceRecord } from '../../data';
+import type { WidgetInstanceRecord } from '../../data';
 import { DashboardStore } from '../dashboard/dashboard.store';
 import { DRAG_HANDLE_CLASS } from '../dashboard/grid-adapter';
 import { WidgetAddFlow } from '../dashboard/widget-add-flow';
@@ -183,7 +183,7 @@ export class WidgetHostComponent {
   }
 
   /** i18n key of the failure of the last action of the card. */
-  protected readonly actionError = signal<string | null>(null);
+  protected readonly actionError = signal(false);
   /** Polite live-region text after a keyboard move/resize. */
   protected readonly announcement = signal('');
 
@@ -238,14 +238,13 @@ export class WidgetHostComponent {
   }
 
   private async runAction(action: () => Promise<void>): Promise<boolean> {
-    this.actionError.set(null);
+    this.actionError.set(false);
     try {
       await action();
       return true;
     } catch (error: unknown) {
       console.error('Widget action failed', error);
-      const full = error instanceof DataError && error.kind === 'trash_full';
-      this.actionError.set(full ? 'widgetHost.trashFull' : 'widgetHost.actionError');
+      this.actionError.set(true);
       return false;
     }
   }

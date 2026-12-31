@@ -1,5 +1,5 @@
 import type { IdGenerator } from '../clock';
-import type { NewDashboard } from '../models';
+import type { LayoutItem, NewDashboard } from '../models';
 import type { TrashGroup, TrashPlacement, TrashRepository, TrashRestoreResult } from '../trash';
 import { invokeCommand } from './invoke-command';
 import { wireNewDashboard } from './tauri-dashboard.repository';
@@ -25,6 +25,7 @@ export class TauriTrashRepository implements TrashRepository {
   async restore(
     groupId: string,
     placements: readonly TrashPlacement[],
+    layout: readonly LayoutItem[],
     newDashboard?: NewDashboard,
   ): Promise<TrashRestoreResult> {
     return parseTrashRestore(
@@ -35,9 +36,15 @@ export class TauriTrashRepository implements TrashRepository {
           dashboardId: p.dashboardId,
           grid: wireGrid(p.grid),
         })),
+        layout: layout.map((item) => ({ id: item.id, grid: wireGrid(item.grid) })),
         newDashboard:
           newDashboard === undefined ? null : wireNewDashboard(newDashboard, this.newId),
       }),
     );
+  }
+
+  async purge(groupIds: readonly string[]): Promise<number> {
+    const erased = await invokeCommand<unknown>('trash_purge', { groupIds });
+    return typeof erased === 'number' ? erased : 0;
   }
 }

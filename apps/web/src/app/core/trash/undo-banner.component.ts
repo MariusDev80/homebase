@@ -3,25 +3,45 @@ import {
   Component,
   DestroyRef,
   ElementRef,
+  Injector,
   effect,
   inject,
   linkedSignal,
   untracked,
   viewChild,
 } from '@angular/core';
-import { TranslocoPipe } from '@jsverse/transloco';
+import { RouterLink } from '@angular/router';
+import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { WidgetAddFlow } from '../dashboard/widget-add-flow';
 import { AppLock } from '../lock/app-lock';
+import {
+  DashboardAsker,
+  TrashChooserDialogComponent,
+  focusAfterDialog,
+} from './trash-chooser-dialog.component';
+import {
+  TooManyOfTypeError,
+  tooManyText,
+  TrashRestoreFlow,
+  restoreFailure,
+  type RestoreFailure,
+} from './trash-restore-flow';
 import { TrashService, type UndoFailure } from './trash.service';
 import { UndoNotice, type Notice } from './undo-notice';
 
 /** Time the banner stays when it has neither the focus nor the pointer. */
 export const UNDO_BANNER_MS = 10_000;
 
-const FAILURE_KEYS: Record<UndoFailure, string> = {
-  'no-room': 'trash.undo.noRoom',
+interface ErrorText {
+  readonly key: string;
+  readonly params?: Record<string, string>;
+}
+
+const FAILURE_KEYS: Record<UndoFailure | RestoreFailure, string> = {
   'home-missing': 'trash.undo.homeMissing',
   'max-instances': 'trash.undo.maxInstances',
+  'no-dashboard': 'trash.undo.noDashboard',
+  'too-many': 'trash.undo.tooMany',
   limit: 'trash.undo.limit',
   gone: 'trash.undo.gone',
   failed: 'trash.undo.failed',
@@ -46,9 +66,9 @@ const NON_TEXT_INPUTS = new Set([
  */
 @Component({
   selector: 'app-undo-banner',
-  imports: [TranslocoPipe],
+  imports: [TranslocoPipe, RouterLink, TrashChooserDialogComponent],
   template: `
-    @if (notices.current() || notices.failure()) {
+    @if (notices.current() || notices.failure() || notices.moved()) {
       <div
         #box
         class="pointer-events-auto flex max-w-full flex-wrap items-center gap-3 rounded-box border border-default bg-canvas px-4 py-2 text-fg shadow-floating"
@@ -62,19 +82,43 @@ const NON_TEXT_INPUTS = new Set([
           <!-- A new paragraph for each deletion: the same words are announced again. -->
           @for (groupId of [n.groupId]; track groupId) {
             <p class="min-w-0 break-words" data-testid="undo-message">
-              {{ 'trash.undo.' + n.kind | transloco: { name: n.name } }}
+              @if (n.kind === 'import') {
+                {{ 'trash.import.message' | transloco }}
+              } @else {
+                {{ 'trash.undo.' + n.kind | transloco: { name: n.name } }}
+              }
             </p>
           }
-          <button type="button" class="btn btn-compact" data-testid="undo-action" (click)="undo()">
-            {{ 'trash.undo.action' | transloco }}
+          <button
+            #actionButton
+            type="button"
+            class="btn btn-compact"
+            data-testid="undo-action"
+            (click)="undo()"
+          >
+            {{ (n.kind === 'import' ? 'trash.import.action' : 'trash.undo.action') | transloco }}
           </button>
-          <span class="text-xs text-fg-muted">{{ 'trash.undo.hint' | transloco }}</span>
-          @if (errorKey(); as key) {
+          @if (n.kind !== 'import') {
+            <span class="text-xs text-fg-muted">{{ 'trash.undo.hint' | transloco }}</span>
+          }
+          @if (error(); as e) {
             <p class="flash flash-danger basis-full" data-testid="undo-error">
               <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
-              {{ key | transloco }}
+              {{ e.key | transloco: e.params }}
+              <a
+                routerLink="/settings"
+                fragment="trash"
+                class="font-semibold underline"
+                data-testid="undo-trash-link"
+                >{{ 'trash.undo.openTrash' | transloco }}</a
+              >
             </p>
           }
+        }
+        @if (notices.moved(); as moved) {
+          <p class="min-w-0 break-words" data-testid="undo-moved">
+            {{ moved.key | transloco: { name: moved.name } }}
+          </p>
         }
         @if (notices.failure(); as key) {
           <p
@@ -99,6 +143,9 @@ const NON_TEXT_INPUTS = new Set([
         </button>
       </div>
     }
+    @if (asker.choice(); as choice) {
+      <app-trash-chooser-dialog [choice]="choice" (answered)="asker.answer($event)" />
+    }
   `,
   host: { class: 'contents' },
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -106,16 +153,22 @@ const NON_TEXT_INPUTS = new Set([
 export class UndoBannerComponent {
   protected readonly notices = inject(UndoNotice);
   private readonly trash = inject(TrashService);
+  private readonly flow = inject(TrashRestoreFlow);
+  protected readonly asker = new DashboardAsker();
+  private readonly actionButton = viewChild<ElementRef<HTMLButtonElement>>('actionButton');
   private readonly lock = inject(AppLock);
   private readonly addFlow = inject(WidgetAddFlow);
   private readonly closeButton = viewChild<ElementRef<HTMLButtonElement>>('closeButton');
 
   /** Reset by every new notice. */
-  protected readonly errorKey = linkedSignal<unknown, string | null>({
+  protected readonly error = linkedSignal<unknown, ErrorText | null>({
     source: () => this.notices.current(),
     computation: () => null,
   });
 
+  private readonly injector = inject(Injector);
+  private readonly transloco = inject(TranslocoService);
+  private tooMany: ErrorText | null = null;
   private hovered = false;
   private focused = false;
   private restoring = false;
@@ -138,10 +191,17 @@ export class UndoBannerComponent {
         this.resume();
       });
     });
+    // The place of a restored widget is said, then leaves like the undo does.
+    effect((onCleanup) => {
+      if (!this.notices.moved()) return;
+      const timer = setTimeout(() => this.notices.moved.set(null), UNDO_BANNER_MS);
+      onCleanup(() => clearTimeout(timer));
+    });
     const onKeydown = (event: KeyboardEvent): void => this.onKeydown(event);
     document.addEventListener('keydown', onKeydown);
     inject(DestroyRef).onDestroy(() => {
       document.removeEventListener('keydown', onKeydown);
+      this.asker.answer(null);
       this.pause();
     });
   }
@@ -166,6 +226,7 @@ export class UndoBannerComponent {
     this.hovered = this.focused = false;
     this.notices.current.set(null);
     this.notices.failure.set(null);
+    this.notices.moved.set(null);
     this.addFlow.focusTrigger();
   }
 
@@ -178,16 +239,54 @@ export class UndoBannerComponent {
   private async runUndo(notice: Notice): Promise<void> {
     this.restoring = true;
     this.pause();
-    this.errorKey.set(null);
-    const failure = await this.trash.undo(notice);
+    this.error.set(null);
+    let failure =
+      notice.kind === 'import' ? await this.choose(notice) : await this.trash.undo(notice);
+    let chosen = notice.kind === 'import';
+    // No dashboard can take it back by itself: the user chooses one.
+    if (failure === 'home-missing' || failure === 'max-instances') {
+      chosen = true;
+      failure = await this.choose(notice);
+    }
     this.restoring = false;
     // Replaced by another deletion meanwhile: that one keeps the banner.
     if (this.notices.current() !== notice) {
       this.resume();
       return;
     }
+    if (failure === 'cancelled') {
+      this.resume();
+      focusAfterDialog(this.injector, () => this.actionButton()?.nativeElement);
+      return;
+    }
     if (failure === null) this.notices.current.set(null);
-    else this.errorKey.set(FAILURE_KEYS[failure]);
+    else {
+      const text = failure === 'too-many' ? this.tooMany : null;
+      this.error.set(text ?? { key: FAILURE_KEYS[failure] });
+      // The choice of a dashboard took the focus with it.
+      if (chosen) focusAfterDialog(this.injector, () => this.actionButton()?.nativeElement);
+    }
+  }
+
+  /** Restores through the choice of a dashboard; 'cancelled' leaves the group in the trash. */
+  private async choose(notice: Notice): Promise<RestoreFailure | 'cancelled' | null> {
+    try {
+      const result = await this.flow.restore(notice.groupId, this.asker.ask);
+      if (!result) return 'cancelled';
+      const [first] = result.widgets;
+      if (notice.kind === 'widget' && first) {
+        await this.trash.followRestored(first, notice.dashboardId);
+      } else {
+        this.addFlow.focusTrigger();
+      }
+      return null;
+    } catch (error: unknown) {
+      console.error('Could not restore from the trash', error);
+      if (error instanceof TooManyOfTypeError) {
+        this.tooMany = tooManyText(error, this.transloco);
+      }
+      return restoreFailure(error);
+    }
   }
 
   private update(): void {
@@ -206,7 +305,7 @@ export class UndoBannerComponent {
   private resume(): void {
     const notice = this.notices.current();
     if (this.timer !== undefined || this.hovered || this.focused || this.restoring) return;
-    if (!notice || this.errorKey() !== null) return;
+    if (!notice || this.error() !== null) return;
     this.startedAt = performance.now();
     this.timer = setTimeout(() => {
       this.timer = undefined;
@@ -218,7 +317,9 @@ export class UndoBannerComponent {
   private onKeydown(event: KeyboardEvent): void {
     if (event.key.toLowerCase() !== 'z' || !(event.ctrlKey || event.metaKey)) return;
     if (event.shiftKey || event.altKey || event.repeat || event.defaultPrevented) return;
-    if (!this.notices.current()) return;
+    const notice = this.notices.current();
+    // Recovering what an import replaced is no undo: the button only.
+    if (!notice || notice.kind === 'import') return;
     if (this.lock.isLocked() || isTextEntry(event.target) || isInModal(event.target)) return;
     event.preventDefault();
     void this.undo();

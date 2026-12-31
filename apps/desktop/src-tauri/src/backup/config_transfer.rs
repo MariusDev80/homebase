@@ -10,7 +10,7 @@ use super::fsutil::rename_with_retry;
 use super::names::{hb_trim, is_uuid_shape, BackupKind};
 use super::paths::DataRoot;
 use super::MAX_CONFIG_FILE_BYTES;
-use crate::data::trash::{after_retention, TrashOrigin, MAX_TRASH_GROUPS};
+use crate::data::trash::{after_retention, TrashOrigin};
 pub use crate::data::validate::is_secret_setting_key;
 use crate::data::validate::{
     is_dashboard_icon_shape, is_setting_key_shape, is_widget_type_shape, MAX_CONFIG_VERSION,
@@ -243,7 +243,6 @@ const UPSERT_SETTING: &str =
     "INSERT INTO settings (key, value, created_at, updated_at) VALUES (?1, ?2, ?3, ?3) \
 ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at";
 
-const COUNT_TRASH_GROUPS: &str = "SELECT COUNT(*) FROM trash_groups";
 const INSERT_TRASH_GROUP: &str =
     "INSERT INTO trash_groups (id, origin, deleted_at, purge_after, created_at, updated_at) \
 VALUES (?1, ?2, ?3, ?4, ?3, ?3)";
@@ -380,16 +379,6 @@ async fn close(conn: SqliteConnection) {
     }
 }
 
-async fn refuse_full_trash(conn: &mut SqliteConnection) -> Result<(), BackupError> {
-    let groups: i64 = sqlx::query_scalar(COUNT_TRASH_GROUPS)
-        .fetch_one(conn)
-        .await?;
-    if groups >= MAX_TRASH_GROUPS {
-        return Err(BackupError::TrashFull);
-    }
-    Ok(())
-}
-
 /// Replaces the configuration inside one `BEGIN IMMEDIATE` transaction, in the order of spec
 /// trash 5.2. The plan is not re-validated here.
 pub async fn write_plan(
@@ -465,7 +454,6 @@ async fn run_statements(
     let widget_list = json_list(&widget_ids)?;
 
     // 1. The group of this import.
-    refuse_full_trash(conn).await?;
     let group = new_uuid()?;
     sqlx::query(INSERT_TRASH_GROUP)
         .bind(&group)
@@ -612,7 +600,7 @@ async fn run_statements(
     Ok(written)
 }
 
-/// The caller holds the backup lock. Validation and trash limit, then the `pre-import` backup
+/// The caller holds the backup lock. Validation, then the `pre-import` backup
 /// (database only; its failure cancels the import), then the transaction.
 pub async fn apply_config_import(
     root: &DataRoot,
@@ -629,14 +617,6 @@ pub async fn apply_config_import_with(
     busy_timeout: Duration,
 ) -> Result<ImportOutcome, BackupError> {
     validate_plan(plan)?;
-    // A full trash is refused before any archive is created. Without a database, `create_backup`
-    // reports it.
-    if root.db().try_exists()? {
-        let mut conn = connect(&root.db(), busy_timeout).await?;
-        let room = refuse_full_trash(&mut conn).await;
-        close(conn).await;
-        room?;
-    }
     create_backup(root, clock, BackupKind::PreImport, &[]).await?;
     write_plan(&root.db(), plan, clock.now(), busy_timeout).await
 }

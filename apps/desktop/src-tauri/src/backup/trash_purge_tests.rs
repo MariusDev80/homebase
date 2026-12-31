@@ -83,10 +83,9 @@ fn erases_after_a_database_only_archive() {
 #[test]
 fn refusals_make_no_archive_and_erase_nothing() {
     let (f, state) = setup();
-    let many: Vec<String> = (0..501).map(uid).collect();
     for bad in [
         Vec::new(),
-        many,
+        (0..100_001).map(uid).collect(),
         vec![uid(G1), uid(G1)],
         vec!["x".to_owned()],
         vec![uid(0xab).to_uppercase()],
@@ -99,6 +98,25 @@ fn refusals_make_no_archive_and_erase_nothing() {
     );
     assert_eq!(archives(&state), 0);
     assert_eq!(groups(&f), 2);
+}
+
+/// CA-23: the whole of a large trash is erased in one call, with one archive.
+#[test]
+fn more_than_500_groups_are_erased_at_once() {
+    let (f, state) = setup();
+    let extra: Vec<String> = (0..600).map(|i| uid(20_000 + i)).collect();
+    for id in &extra {
+        f.exec(&format!(
+            "INSERT INTO trash_groups (id, origin, deleted_at, purge_after, created_at, updated_at)
+             VALUES ('{id}', 'widget', '2026-01-01T00:00:00.000Z', '2026-01-31T00:00:00.000Z',
+                     '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')"
+        ));
+    }
+    let mut all = vec![uid(G1), uid(G2)];
+    all.extend(extra);
+    assert_eq!(run(purge_trash(&state, &all)), Ok(602));
+    assert_eq!(groups(&f), 0);
+    assert_eq!(archives(&state), 1);
 }
 
 /// CA-24.

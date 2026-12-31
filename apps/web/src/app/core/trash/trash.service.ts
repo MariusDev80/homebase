@@ -7,6 +7,7 @@ import {
   randomUuid,
   type Dashboard,
   type GridRect,
+  type LayoutItem,
   type NewDashboard,
   type WidgetInstanceRecord,
 } from '../../data';
@@ -14,23 +15,42 @@ import type { TrashPlacement, TrashRestoreResult } from '../../data/trash';
 import { TRASH_REPOSITORY } from '../../data/trash.tokens';
 import { CalendarChanges } from '../calendar/calendar-changes';
 import { DashboardListStore } from '../dashboard/dashboard-list.store';
-import { DashboardStore } from '../dashboard/dashboard.store';
+import { DashboardStore, compareInstances } from '../dashboard/dashboard.store';
 import { fallbackConstraints } from '../dashboard/grid-adapter';
-import { fitLayout, sameRect } from '../dashboard/grid-layout';
+import {
+  fitLayout,
+  sameRect,
+  settledGrid,
+  settledLayout,
+  type FittedLayout,
+} from '../dashboard/grid-layout';
+import { WidgetAddFlow } from '../dashboard/widget-add-flow';
 import { WidgetFocus } from '../dashboard/widget-focus';
 import { AppLock } from '../lock/app-lock';
-import { GRID_COLUMNS, GRID_ROWS, nextFreePosition, rectsOverlap } from '../widgets/grid';
+import {
+  GRID_ROWS,
+  clampGrid,
+  isFreeRect,
+  nextFreePosition,
+  parkedRect,
+  rectsOverlap,
+} from '../widgets/grid';
 import { PendingWrites } from '../widgets/pending-writes';
 import { WidgetRegistry } from '../widgets/widget-registry';
-import { UndoNotice, type Notice } from './undo-notice';
+import { UndoNotice, type DeletionNotice } from './undo-notice';
 
 /** Why a deletion could not be undone from the banner. */
-export type UndoFailure =
-  'no-room' | 'home-missing' | 'max-instances' | 'limit' | 'gone' | 'failed';
+export type UndoFailure = 'home-missing' | 'max-instances' | 'limit' | 'gone' | 'failed';
+
+/** Where an undone widget goes, and the other rects written with its restoration. */
+interface RestorePlan {
+  readonly placements: readonly TrashPlacement[];
+  readonly layout: readonly LayoutItem[];
+}
 
 /**
- * Deletion to the trash and restoration (spec trash 6). C5 builds the trash page and the choice
- * of a dashboard on `restore`, which takes any placements.
+ * Deletion to the trash and restoration (spec trash 6). `TrashRestoreFlow` chooses a dashboard on
+ * top of `restore`, which takes any placements.
  */
 @Injectable({ providedIn: 'root' })
 export class TrashService {
@@ -46,6 +66,7 @@ export class TrashService {
   private readonly lock = inject(AppLock);
   private readonly router = inject(Router);
   private readonly widgetFocus = inject(WidgetFocus);
+  private readonly addFlow = inject(WidgetAddFlow);
   private readonly injector = inject(Injector);
 
   private readonly trashingWidgets = new Set<string>();
@@ -63,6 +84,7 @@ export class TrashService {
       // A failed save never blocks the deletion (flushAll settles every flusher).
       await this.pendingWrites.flushAll();
       const grid = await this.saveShownPosition(instance);
+      const borrowers = this.borrowersOf(instance);
       const groupId = randomUuid();
       try {
         await this.repository.trashWidget(groupId, id);
@@ -77,6 +99,7 @@ export class TrashService {
       await this.opened();
       this.store.dropTrashed(id);
       this.notice.failure.set(null);
+      this.notice.moved.set(null);
       this.notice.current.set({
         kind: 'widget',
         groupId,
@@ -85,6 +108,7 @@ export class TrashService {
         widgetType: instance.widgetType,
         dashboardId: instance.dashboardId,
         grid,
+        borrowers,
       });
     } finally {
       this.trashingWidgets.delete(id);
@@ -130,6 +154,7 @@ export class TrashService {
         this.calendarChanges.notify('dashboard');
         this.notice.failure.set(null);
         if (!alreadyGone) {
+          this.notice.moved.set(null);
           this.notice.current.set({
             kind: 'dashboard',
             groupId,
@@ -150,9 +175,10 @@ export class TrashService {
   async restore(
     groupId: string,
     placements: readonly TrashPlacement[] = [],
+    layout: readonly LayoutItem[] = [],
     newDashboard?: NewDashboard,
   ): Promise<TrashRestoreResult> {
-    const result = await this.repository.restore(groupId, placements, newDashboard);
+    const result = await this.repository.restore(groupId, placements, layout, newDashboard);
     this.calendarChanges.notify('dashboard');
     try {
       await this.list.reload();
@@ -160,12 +186,13 @@ export class TrashService {
       console.error('Could not reread the dashboards after the restoration', error);
     }
     await this.opened();
+    this.store.adoptLayout(layout);
     this.store.restoreWidgets(result.widgets);
     return result;
   }
 
   /** The "Annuler" of the banner. null on success, else why it could not be done. */
-  async undo(notice: Notice): Promise<UndoFailure | null> {
+  async undo(notice: DeletionNotice): Promise<UndoFailure | null> {
     try {
       await this.pendingWrites.flushAll();
       if (notice.kind === 'dashboard') {
@@ -173,10 +200,11 @@ export class TrashService {
         await this.reopen(notice.dashboardId);
         return null;
       }
-      const placements = await this.placementsFor(notice);
-      if (typeof placements === 'string') return placements;
-      await this.restore(notice.groupId, placements);
-      await this.widgetFocus.focusInstance(notice.widgetId);
+      const plan = await this.planRestore(notice);
+      if (typeof plan === 'string') return plan;
+      const result = await this.restore(notice.groupId, plan.placements, plan.layout);
+      const [widget] = result.widgets;
+      if (widget) await this.followRestored(widget, notice.dashboardId);
       return null;
     } catch (error: unknown) {
       console.error('Could not undo the deletion', error);
@@ -185,11 +213,51 @@ export class TrashService {
     }
   }
 
-  /** Its place when free (no placement), else the first free area of the same dashboard. */
-  private async placementsFor(
-    notice: Extract<Notice, { readonly kind: 'widget' }>,
-  ): Promise<TrashPlacement[] | UndoFailure> {
-    const { dashboardId, widgetId, widgetType, grid } = notice;
+  /**
+   * Focuses a restored widget. When it came back on another dashboard than `from`, or without
+   * room, the focus goes to the add button and the banner says where the widget is.
+   */
+  async followRestored(widget: WidgetInstanceRecord, from: string): Promise<void> {
+    const elsewhere = widget.dashboardId !== from;
+    if (!elsewhere && (await this.widgetFocus.focusInstance(widget.id)) === 'focused') return;
+    const aside = elsewhere
+      ? widget.grid.y >= GRID_ROWS
+      : this.store.layout().unplaced.includes(widget.id);
+    const name = this.list.dashboards().find((d) => d.id === widget.dashboardId)?.name;
+    if (name !== undefined) {
+      this.notice.moved.set({ key: aside ? 'trash.moved.aside' : 'trash.moved.on', name });
+    }
+    this.addFlow.focusTrigger();
+  }
+
+  /** See UndoNotice: from the open dashboard as it is just before the deletion. */
+  private borrowersOf(instance: WidgetInstanceRecord): LayoutItem[] {
+    if (this.store.dashboard()?.id !== instance.dashboardId) return [];
+    const { placed, unplaced } = this.store.layout();
+    if (unplaced.length === 0) return [];
+    // As DashboardStore.dropTrashed will leave them.
+    const after = this.fit(
+      this.store
+        .instances()
+        .filter((i) => i.id !== instance.id)
+        .map((i) => ({ ...i, grid: settledGrid(i.grid, placed.get(i.id)) }))
+        .sort(compareInstances),
+    );
+    return unplaced.flatMap((id) => {
+      const grid = after.placed.get(id);
+      return grid ? [{ id, grid }] : [];
+    });
+  }
+
+  /**
+   * Spec trash 6.3, undo from the banner: a borrower still shown where the automatic layout put it
+   * yields, any other widget keeps its place. The widget goes back to its place when free (no
+   * placement), else to the first free area, else it is restored parked.
+   */
+  private async planRestore(
+    notice: Extract<DeletionNotice, { readonly kind: 'widget' }>,
+  ): Promise<RestorePlan | UndoFailure> {
+    const { dashboardId, widgetId, widgetType, grid, borrowers } = notice;
     if (!(await this.dashboards.list()).some((d) => d.id === dashboardId)) return 'home-missing';
     const others = await this.instances.listByDashboard(dashboardId);
     const definition = this.registry.get(widgetType);
@@ -197,23 +265,39 @@ export class TrashService {
     if (max !== undefined && others.filter((i) => i.widgetType === widgetType).length >= max) {
       return 'max-instances';
     }
-    const layout = fitLayout(
-      others.map((i) => ({
+    const { placed } = this.fit(others);
+    const yielding = new Set(
+      borrowers.flatMap((b) => {
+        const shown = placed.get(b.id);
+        return shown && sameRect(shown, b.grid) ? [b.id] : [];
+      }),
+    );
+    const kept = [...placed].flatMap(([id, rect]) => (yielding.has(id) ? [] : [rect]));
+    const own = clampGrid(grid, definition?.size ?? fallbackConstraints(grid));
+    const target = isFreeRect(own, kept)
+      ? own
+      : nextFreePosition([...placed.values()], own, definition?.size.min);
+    // The borrowers that give their place back are no longer shown.
+    const shown = new Map(
+      [...placed].filter(
+        ([id, rect]) => !(target && yielding.has(id) && rectsOverlap(rect, target)),
+      ),
+    );
+    const placements =
+      target && sameRect(target, grid)
+        ? []
+        : [{ widgetId, dashboardId, grid: target ?? parkedRect(grid) }];
+    return { placements, layout: settledLayout(others, shown) };
+  }
+
+  private fit(instances: readonly WidgetInstanceRecord[]): FittedLayout {
+    return fitLayout(
+      instances.map((i) => ({
         id: i.id,
         grid: i.grid,
         constraints: this.registry.get(i.widgetType)?.size ?? fallbackConstraints(i.grid),
       })),
     );
-    const occupied = [...layout.placed.values()];
-    // A widget shown elsewhere than where it is stored only borrows its spot (an unplaced one
-    // fills the hole): it does not take the old place, but a new one must avoid it.
-    const settled = others.flatMap((i) => {
-      const shown = layout.placed.get(i.id);
-      return shown && sameRect(shown, i.grid) ? [shown] : [];
-    });
-    if (isFree(grid, settled)) return [];
-    const free = nextFreePosition(occupied, grid, definition?.size.min);
-    return free ? [{ widgetId, dashboardId, grid: free }] : 'no-room';
   }
 
   /** Writes the displayed rect when it differs from the stored one; returns the stored one. */
@@ -285,8 +369,6 @@ function removalErrorKey(error: unknown): string {
   switch (error instanceof DataError ? error.kind : null) {
     case 'last_dashboard':
       return 'dashboards.remove.last';
-    case 'trash_full':
-      return 'dashboards.remove.trashFull';
     case 'busy':
       return 'dashboards.remove.busy';
     case 'unavailable':
@@ -294,12 +376,4 @@ function removalErrorKey(error: unknown): string {
     default:
       return 'dashboards.remove.error';
   }
-}
-
-function isFree(grid: GridRect, occupied: readonly GridRect[]): boolean {
-  return (
-    grid.x + grid.w <= GRID_COLUMNS &&
-    grid.y + grid.h <= GRID_ROWS &&
-    !occupied.some((other) => rectsOverlap(grid, other))
-  );
 }

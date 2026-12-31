@@ -18,6 +18,7 @@ import {
   toBackupError,
 } from '../../core/backup';
 import type { BackupErrorDto, ConfigImportAnalysis } from '../../core/backup';
+import { IMPORT_TRASH_KEY } from '../../core/trash/undo-notice';
 import { PendingWrites } from '../../core/widgets';
 
 type Operation = 'export' | 'pick' | 'apply';
@@ -302,7 +303,9 @@ export class ConfigTransferSettingsComponent {
     try {
       // No deferred write (notes, layout) may reach a row the import is about to delete.
       await this.pendingWrites.flushAll();
-      await this.transfer.apply(analysis.plan);
+      const { trashGroupId } = await this.transfer.apply(analysis.plan);
+      // The banner of the reloaded page offers to recover what was replaced.
+      if (trashGroupId !== null) sessionStorage.setItem(IMPORT_TRASH_KEY, trashGroupId);
     } catch (cause) {
       this.error.set(toBackupError(cause).dto);
       this.operation.set(null);

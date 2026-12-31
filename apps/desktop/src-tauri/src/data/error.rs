@@ -20,8 +20,6 @@ pub enum DataError {
     LimitReached,
     /// `trash_dashboard` refused: it is the only visible dashboard.
     LastDashboard,
-    /// The trash already holds as many groups as it can.
-    TrashFull,
     /// SQLITE_BUSY / SQLITE_LOCKED after the busy timeout.
     Busy,
     /// A stored row cannot be decoded.

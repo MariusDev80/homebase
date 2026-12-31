@@ -6,7 +6,6 @@ export type DataErrorKind =
   | 'corrupt_data'
   | 'forbidden'
   | 'last_dashboard'
-  | 'trash_full'
   | 'invalid_input'
   | 'unavailable'
   | 'storage'

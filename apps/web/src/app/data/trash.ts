@@ -1,4 +1,4 @@
-import type { Dashboard, GridRect, NewDashboard, WidgetInstanceRecord } from './models';
+import type { Dashboard, GridRect, LayoutItem, NewDashboard, WidgetInstanceRecord } from './models';
 
 export type TrashOrigin = 'widget' | 'dashboard' | 'import';
 
@@ -56,7 +56,7 @@ export interface TrashRestoreResult {
 export interface TrashRepository {
   /**
    * Moves a widget to the trash under the new group `groupId`. not_found when it is not visible,
-   * trash_full at 500 groups, conflict when the group id is used.
+   * conflict when the group id is used.
    */
   trashWidget(groupId: string, id: string): Promise<void>;
   /** Same for a dashboard; last_dashboard when it is the only visible one. */
@@ -64,13 +64,21 @@ export interface TrashRepository {
   /** Newest first. */
   list(): Promise<TrashGroup[]>;
   /**
-   * All or nothing. A widget without a placement comes back to its place. not_found when the
+   * All or nothing. A widget without a placement comes back to its place. `layout` are new rects
+   * of visible widgets, written with the restoration (hidden ids are ignored, ids of the group
+   * are invalid_input). not_found when the
    * group is gone, invalid_input for a placement outside the group, conflict when a target is not
    * visible, forbidden beyond a limit.
    */
   restore(
     groupId: string,
     placements: readonly TrashPlacement[],
+    layout: readonly LayoutItem[],
     newDashboard?: NewDashboard,
   ): Promise<TrashRestoreResult>;
+  /**
+   * Erases the named groups for good, after a backup; returns how many. Nothing is erased when it
+   * rejects: busy when a backup operation runs, storage when the disk is full.
+   */
+  purge(groupIds: readonly string[]): Promise<number>;
 }

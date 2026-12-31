@@ -165,11 +165,13 @@ impl Db {
             .collect();
         while !left.is_empty() {
             let before = left.len();
-            left.retain(|group| match run(restore_group(&ctx, group, &[], None)) {
-                Ok(_) => false,
-                Err(DataError::Conflict) => true,
-                Err(error) => panic!("restore: {error:?}"),
-            });
+            left.retain(
+                |group| match run(restore_group(&ctx, group, &[], &[], None)) {
+                    Ok(_) => false,
+                    Err(DataError::Conflict) => true,
+                    Err(error) => panic!("restore: {error:?}"),
+                },
+            );
             assert!(left.len() < before, "no group can be restored");
         }
     }
@@ -630,37 +632,22 @@ fn a_hidden_element_of_the_file_cancels_the_import() {
     assert_eq!(db.dump(), before);
 }
 
-/// CA-23, import part.
+/// CA-23, import part: no limit on the number of groups.
 #[test]
-fn a_full_trash_refuses_the_import_before_the_archive() {
+fn an_import_still_works_with_more_than_500_groups_in_the_trash() {
     let db = Db::new();
     db.notes_widget(1, D2);
-    let fill = |from: u32, to: u32| {
-        db.exec(
-            &format!(
-                "WITH RECURSIVE n(i) AS (SELECT {from} UNION ALL SELECT i + 1 FROM n WHERE i < {to}) \
+    db.exec(
+        &format!(
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 600) \
 INSERT INTO trash_groups (id, origin, deleted_at, purge_after, created_at, updated_at) \
 SELECT printf('f0000000-0000-4000-8000-%012d', i), 'widget', '{AT}', '2026-11-19T08:00:00.000Z', '{AT}', '{AT}' FROM n"
-            ),
-            &[],
-        );
-    };
-    fill(1, 500);
-    let before = db.dump();
-    let p = plan(&[(D1, "Home", vec![])]);
-    assert_eq!(db.apply(&p), Err(BackupError::TrashFull));
-    assert_eq!(db.archives(), 0);
-    assert_eq!(db.dump(), before);
-    // And inside the transaction.
-    assert_eq!(db.write(&p), Err(BackupError::TrashFull));
-    assert_eq!(db.dump(), before);
-
-    db.exec(
-        "DELETE FROM trash_groups WHERE id = 'f0000000-0000-4000-8000-000000000500'",
+        ),
         &[],
     );
-    assert_eq!(db.apply(&p).expect("499 groups").trashed, 1);
-    assert_eq!(db.count("trash_groups"), 500);
+    let p = plan(&[(D1, "Home", vec![])]);
+    assert_eq!(db.apply(&p).expect("import").trashed, 1);
+    assert_eq!(db.count("trash_groups"), 601);
     assert_eq!(db.archives(), 1);
 }
 
@@ -931,7 +918,7 @@ fn an_import_group_is_listed_and_restored_by_the_trash_commands() {
     kinds.sort_unstable();
     assert_eq!(kinds, ["notes", "notes"]);
 
-    let restored = run(restore_group(&ctx, &group, &[], None)).expect("restore");
+    let restored = run(restore_group(&ctx, &group, &[], &[], None)).expect("restore");
     assert_eq!((restored.dashboards.len(), restored.widgets.len()), (1, 2));
     db.assert_sound();
     let now = db.widgets_by_marker();
@@ -1003,7 +990,7 @@ fn erasing_an_import_group_keeps_a_widget_trashed_on_its_own() {
             h: 2,
         },
     };
-    run(restore_group(&ctx, &id('e', 1), &[placement], None)).expect("restore");
+    run(restore_group(&ctx, &id('e', 1), &[placement], &[], None)).expect("restore");
     assert_eq!(db.count("live_notes"), 1);
 }
 
@@ -1014,4 +1001,85 @@ fn an_import_group_can_be_purged() {
     let state = BackupState::new(root, Arc::new(clock()), None);
     assert_eq!(run(purge_trash(&state, &[group])), Ok(1));
     assert_only_the_trashed_widget_survived(&db);
+}
+
+/// Spec trash 6.3: a widget without room is stored just under the grid, and an import keeps it.
+#[test]
+fn a_rect_under_the_grid_passes_the_import() {
+    let db = Db::new();
+    let mut parked = item(WIDGET_UNDER_GRID, "notes", "parked");
+    parked["grid"] = json!({"x": 4, "y": 8, "w": 4, "h": 4});
+    db.apply(&plan(&[(D1, "Home", vec![parked])]))
+        .expect("import");
+    assert_eq!(db.number("SELECT grid_y FROM live_widgets"), 8);
+}
+
+const WIDGET_UNDER_GRID: &str = "aaaaaaaa-0000-4000-8000-000000000001";
+
+/// CA-21: a file replaces a Notes widget by another one naming the same note.
+#[test]
+fn a_replaced_notes_widget_keeps_its_note_once_restored() {
+    let db = Db::new();
+    db.notes_widget(1, D1);
+    let note = id('a', 1);
+    let notes_before = db.count("notes");
+    let mut replacement = item(&w(9), "notes", "n9");
+    replacement["config"] = json!(format!("{{\"noteId\":\"{note}\"}}"));
+
+    let out = db
+        .apply(&plan(&[
+            (D1, "Home", vec![replacement]),
+            (D2, "Second", vec![]),
+        ]))
+        .expect("apply");
+    assert_eq!(out.trashed, 1);
+    db.restore_all();
+    db.assert_sound();
+
+    let ctx = db.ctx();
+    let found = |widget: String| {
+        tauri::async_runtime::block_on(get_note_for_widget(&ctx, &widget)).expect("read")
+    };
+    assert_eq!(db.visible_widgets(), [w(1), w(9)]);
+    assert_eq!(found(w(1)).map(|n| n.body), Some("body 1".to_owned()));
+    assert!(found(w(9)).is_none());
+    assert_eq!(db.count("notes"), notes_before);
+    assert_eq!(db.count("live_notes"), notes_before);
+}
+
+/// CA-21, the exact path: delete the widget, import the file that holds it, restore.
+#[test]
+fn a_deleted_notes_widget_imported_again_shows_its_note_once_restored() {
+    let db = Db::new();
+    db.notes_widget(1, D1);
+    let note = id('a', 1);
+    let mut same = item(&w(1), "notes", "x");
+    same["config"] = json!(format!("{{\"noteId\":\"{note}\"}}"));
+    db.exec(
+        "UPDATE widget_instances SET config = ?1",
+        &[same["config"].as_str().unwrap()],
+    );
+    let notes_before = db.rows("notes")[&note]["body"].clone();
+    db.trash(1, "widget_instances", &w(1));
+    let out = db
+        .apply(&plan(&[(D1, "Home", vec![same]), (D2, "Second", vec![])]))
+        .expect("apply");
+    assert_eq!(out.trashed, 0);
+    db.restore_all();
+    db.assert_sound();
+    let ctx = db.ctx();
+    let visible = db.visible_widgets();
+    assert_eq!(visible.len(), 2);
+    let shown: Vec<_> = visible
+        .iter()
+        .filter_map(|v| tauri::async_runtime::block_on(get_note_for_widget(&ctx, v)).expect("read"))
+        .collect();
+    assert_eq!(shown.len(), 1);
+    assert_eq!(json!(shown[0].body), notes_before);
+    assert!(
+        tauri::async_runtime::block_on(get_note_for_widget(&ctx, &w(1)))
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(db.count("live_notes"), 1);
 }

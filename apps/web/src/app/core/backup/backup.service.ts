@@ -23,7 +23,6 @@ const rustErrorSchema = v.variant('kind', [
   v.object({ kind: v.literal('busy') }),
   v.object({ kind: v.literal('restart_pending') }),
   v.object({ kind: v.literal('not_found') }),
-  v.object({ kind: v.literal('trash_full') }),
   v.object({ kind: v.literal('invalid_id') }),
   v.object({ kind: v.literal('no_database') }),
   v.object({ kind: v.literal('too_large') }),

@@ -14,17 +14,11 @@ async function setup() {
 const GRID = { x: 0, y: 0, w: 1, h: 1 };
 
 describe('FakeTrashRepository (refusals of data/trash.rs)', () => {
-  it('refuses an absent element, the last dashboard and a full trash', async () => {
-    const { trash, instances, home, widget } = await setup();
+  it('refuses an absent element, and the last dashboard', async () => {
+    const { trash, home } = await setup();
     await expect(trash.trashWidget('g', 'nope')).rejects.toMatchObject({ kind: 'not_found' });
     await expect(trash.trashDashboard('g', home.id)).rejects.toMatchObject({
       kind: 'last_dashboard',
-    });
-    for (let i = 0; i < 500; i++) {
-      await trash.trashWidget(`g${i}`, instances.seed({ dashboardId: home.id }).id);
-    }
-    await expect(trash.trashWidget('more', widget.id)).rejects.toMatchObject({
-      kind: 'trash_full',
     });
   });
 
@@ -33,17 +27,17 @@ describe('FakeTrashRepository (refusals of data/trash.rs)', () => {
     await dashboards.create({ name: 'Work' });
     await trash.trashWidget('g1', widget.id);
     await expect(
-      trash.restore('g1', [{ widgetId: 'other', dashboardId: home.id, grid: GRID }]),
+      trash.restore('g1', [{ widgetId: 'other', dashboardId: home.id, grid: GRID }], []),
     ).rejects.toMatchObject({ kind: 'invalid_input' });
     await expect(
-      trash.restore('g1', [{ widgetId: widget.id, dashboardId: 'gone', grid: GRID }]),
+      trash.restore('g1', [{ widgetId: widget.id, dashboardId: 'gone', grid: GRID }], []),
     ).rejects.toMatchObject({ kind: 'conflict' });
     await trash.trashDashboard('g2', home.id);
-    await expect(trash.restore('g1', [])).rejects.toMatchObject({ kind: 'conflict' });
-    await trash.restore('g2', []);
+    await expect(trash.restore('g1', [], [])).rejects.toMatchObject({ kind: 'conflict' });
+    await trash.restore('g2', [], []);
     trash.markDetached(widget.id);
-    await expect(trash.restore('g1', [])).rejects.toMatchObject({ kind: 'conflict' });
-    await expect(trash.restore('unknown', [])).rejects.toMatchObject({ kind: 'not_found' });
+    await expect(trash.restore('g1', [], [])).rejects.toMatchObject({ kind: 'conflict' });
+    await expect(trash.restore('unknown', [], [])).rejects.toMatchObject({ kind: 'not_found' });
     expect(trash.size).toBe(1);
   });
 
@@ -51,7 +45,7 @@ describe('FakeTrashRepository (refusals of data/trash.rs)', () => {
     const { trash, instances, home, widget } = await setup();
     await trash.trashWidget('g1', widget.id);
     for (let i = 0; i < 200; i++) instances.seed({ dashboardId: home.id });
-    await expect(trash.restore('g1', [])).rejects.toMatchObject({ kind: 'forbidden' });
+    await expect(trash.restore('g1', [], [])).rejects.toMatchObject({ kind: 'forbidden' });
     expect(trash.size).toBe(1);
   });
 });

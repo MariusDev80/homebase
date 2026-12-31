@@ -160,7 +160,7 @@ fn restore(
     placements: &[TrashPlacementDto],
     new: Option<&DashboardNewDto>,
 ) -> Result<TrashRestoreResult, DataError> {
-    run(restore_group(&f.ctx, &uid(group), placements, new))
+    run(restore_group(&f.ctx, &uid(group), placements, &[], new))
 }
 
 /// The refusal, after checking that not a byte nor a row changed.
@@ -273,27 +273,19 @@ fn trashing_is_refused_without_changing_anything() {
     assert_eq!(rows(&f), before);
 }
 
+/// CA-23: no limit on the number of groups.
 #[test]
-fn a_full_trash_refuses_one_more_group() {
+fn more_than_500_groups_still_take_one_more_and_are_listed() {
     let f = fixture();
     f.exec(&format!(
-        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {})
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 600)
          INSERT INTO trash_groups (id, origin, deleted_at, purge_after, created_at, updated_at)
          SELECT printf('00000000-0000-4000-8000-%012x', 10000 + i), 'widget', '{T0}',
-                '2026-01-31T00:00:00.000Z', '{T0}', '{T0}' FROM n",
-        MAX_TRASH_GROUPS - 1
+                '2026-01-31T00:00:00.000Z', '{T0}', '{T0}' FROM n"
     ));
-    trash_w(&f, G1, HOME_NOTES);
-    let before = rows(&f);
-    assert_eq!(
-        run(trash_one_widget(&f.ctx, &uid(G2), &uid(HOME_TODO))),
-        Err(DataError::TrashFull)
-    );
-    assert_eq!(
-        run(trash_one_dashboard(&f.ctx, &uid(G2), &uid(WORK))),
-        Err(DataError::TrashFull)
-    );
-    assert_eq!(rows(&f), before);
+    run(trash_one_widget(&f.ctx, &uid(G1), &uid(HOME_NOTES))).expect("widget");
+    run(trash_one_dashboard(&f.ctx, &uid(G2), &uid(WORK))).expect("dashboard");
+    assert_eq!(run(list_trash(&f.ctx)).expect("list").len(), 602);
 }
 
 #[test]
@@ -311,7 +303,7 @@ fn nothing_is_written_while_a_restoration_is_staged() {
         Err(DataError::Unavailable)
     );
     assert_eq!(
-        run(restore_group(&ctx, &uid(G1), &[], None)),
+        run(restore_group(&ctx, &uid(G1), &[], &[], None)),
         Err(DataError::Unavailable)
     );
     assert_eq!(
@@ -1005,4 +997,95 @@ fn a_reminder_stays_due_after_its_widget_and_dashboard_are_trashed() {
     assert_eq!(due(&f), std::slice::from_ref(&row));
     trash_d(&f, G2, WORK);
     assert_eq!(due(&f), [row]);
+}
+
+// ---- the layout written with a restoration -----------------------------------------------------
+
+fn item(widget: u32, x: i64, y: i64) -> LayoutItemDto {
+    LayoutItemDto {
+        id: uid(widget),
+        grid: grid(x, y),
+    }
+}
+
+fn restore_with(
+    f: &Fixture,
+    placements: &[TrashPlacementDto],
+    layout: &[LayoutItemDto],
+) -> Result<TrashRestoreResult, DataError> {
+    run(restore_group(&f.ctx, &uid(G1), placements, layout, None))
+}
+
+fn position(f: &Fixture, widget: u32) -> String {
+    f.text(&format!(
+        "SELECT grid_x || ',' || grid_y FROM widget_instances WHERE id = '{}'",
+        uid(widget)
+    ))
+}
+
+#[test]
+fn a_restoration_writes_the_layout_of_visible_widgets_only() {
+    let f = fixture();
+    trash_w(&f, G1, HOME_NOTES);
+    trash_w(&f, G2, WORK_TODO);
+    let hidden = position(&f, WORK_TODO);
+    restore_with(
+        &f,
+        &[],
+        &[
+            item(HOME_TODO, 4, 8),
+            item(WORK_NOTES, 6, 2),
+            item(WORK_TODO, 8, 4),
+            item(NEW, 0, 0),
+        ],
+    )
+    .expect("restore");
+    assert_eq!(position(&f, HOME_TODO), "4,8");
+    assert_eq!(position(&f, WORK_NOTES), "6,2");
+    // In another group of the trash: ignored.
+    assert_eq!(position(&f, WORK_TODO), hidden);
+}
+
+#[test]
+fn a_refused_restoration_leaves_the_layout_as_it_was() {
+    let f = fixture();
+    trash_w(&f, G1, HOME_NOTES);
+    let before = rows(&f);
+    // A placement on a dashboard that is not visible: refused after the layout was written.
+    assert_eq!(
+        restore_with(&f, &[place(HOME_NOTES, NEW)], &[item(HOME_TODO, 4, 8)]),
+        Err(DataError::Conflict)
+    );
+    assert_eq!(rows(&f), before);
+}
+
+#[test]
+fn an_invalid_layout_is_refused_and_nothing_changes() {
+    let f = fixture();
+    trash_w(&f, G1, HOME_NOTES);
+    let before = rows(&f);
+    for bad in [
+        vec![item(HOME_NOTES, 0, 0)],
+        vec![item(HOME_TODO, 0, 0), item(HOME_TODO, 1, 1)],
+        vec![item(HOME_TODO, -1, 0)],
+        (0..1_001).map(|i| item(10_000 + i, 0, 0)).collect(),
+    ] {
+        assert_eq!(
+            restore_with(&f, &[], &bad),
+            Err(DataError::invalid("layout"))
+        );
+    }
+    assert_eq!(rows(&f), before);
+}
+
+#[test]
+fn a_widget_inside_a_restored_dashboard_is_not_a_layout_item() {
+    let f = fixture();
+    trash_d(&f, G1, WORK);
+    let before = rows(&f);
+    assert_eq!(
+        restore_with(&f, &[], &[item(WORK_NOTES, 0, 0)]),
+        Err(DataError::invalid("layout"))
+    );
+    assert_eq!(rows(&f), before);
 }

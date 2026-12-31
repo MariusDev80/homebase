@@ -1,5 +1,5 @@
 import type { GridRect, LayoutItem } from '../../data';
-import { GRID_ROWS, clampGrid, nextFreePosition, rectsOverlap } from '../widgets/grid';
+import { GRID_ROWS, clampGrid, nextFreePosition, parkedRect, rectsOverlap } from '../widgets/grid';
 import type { WidgetSizeConstraints } from '../widgets/widget-definition';
 
 export interface LayoutDelta {
@@ -85,6 +85,25 @@ export function applyNudge(
   return entries
     .filter((e) => !sameRect(rects.get(e.id) as GridRect, e.grid))
     .map((e) => ({ id: e.id, grid: rects.get(e.id) as GridRect }));
+}
+
+/** The rect a widget is shown at, else parked under the grid. */
+export function settledGrid(grid: GridRect, shown: GridRect | undefined): GridRect {
+  return shown ?? parkedRect(grid);
+}
+
+/**
+ * The stored rects to change so that every widget is stored as shown in `placed`, those without
+ * room parked: the result no longer depends on the order in which they are laid out.
+ */
+export function settledLayout(
+  entries: readonly { readonly id: string; readonly grid: GridRect }[],
+  placed: ReadonlyMap<string, GridRect>,
+): LayoutItem[] {
+  return entries.flatMap(({ id, grid }) => {
+    const next = settledGrid(grid, placed.get(id));
+    return sameRect(next, grid) ? [] : [{ id, grid: next }];
+  });
 }
 
 export interface FittedLayout {

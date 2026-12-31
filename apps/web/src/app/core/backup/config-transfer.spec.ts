@@ -286,6 +286,27 @@ describe('parseConfigImport: accepted files', () => {
     expect(first.plan.settings).toEqual([{ key: 'theme', value: '"dark"' }]);
   });
 
+  it('round-trips a widget stored without room, just under the grid', () => {
+    const grid = { x: 4, y: 8, w: 4, h: 4 };
+    const exported = buildConfigExport({
+      exportedAt: '2026-10-22T08:00:00.000Z',
+      dashboards: [
+        {
+          id: DASH,
+          name: 'Accueil',
+          sortOrder: 0,
+          icon: 'star',
+          theme: { cardBody: 'default', cardHeader: 'default' },
+          themeVersion: 1,
+          widgets: [{ ...widget(1), grid, config: { label: 'x' }, configVersion: 1 }],
+        },
+      ],
+      settings: new Map<string, JsonValue>(),
+    });
+    const parsed = expectOk(parseConfigImport(serializeConfigExport(exported), lookup));
+    expect(parsed.plan.dashboards[0].widgets[0].grid).toEqual(grid);
+  });
+
   it('accepts an unknown widget type and keeps its config raw', () => {
     const result = expectOk(
       mutated((d) => d.dashboards[0].widgets.push(widget(3, 'mystery', { whatever: [1, 2] }))),

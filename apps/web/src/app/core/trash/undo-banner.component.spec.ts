@@ -25,7 +25,7 @@ import type { WidgetDefinition } from '../widgets/widget-definition';
 import { provideWidget } from '../widgets/widget-registry';
 import { TrashService } from './trash.service';
 import { UNDO_BANNER_MS, UndoBannerComponent } from './undo-banner.component';
-import { UndoNotice } from './undo-notice';
+import { IMPORT_TRASH_KEY, UndoNotice } from './undo-notice';
 
 const rect = (x: number, y: number, w = 2, h = 2): GridRect => ({ x, y, w, h });
 
@@ -137,7 +137,7 @@ describe('UndoBannerComponent', () => {
     const version = TestBed.inject(CalendarChanges).version();
     click('undo-action');
     await restored();
-    expect(restore).toHaveBeenCalledWith(expect.any(String), [], undefined);
+    expect(restore).toHaveBeenCalledWith(expect.any(String), [], [], undefined);
     expect(stored(record.id)).toEqual(record);
     expect(store.instances()).toEqual([record]);
     expect(TestBed.inject(CalendarChanges).version()).toBe(version + 1);
@@ -175,29 +175,131 @@ describe('UndoBannerComponent', () => {
     expect(store.layout().unplaced).toEqual([unplaced.id]);
   });
 
-  it.each([
-    ['no room', 'plus de place'],
-    ['no home', "n'existe plus"],
-    ['limit of instances', 'nombre maximal'],
-  ])('stays with a message when there is %s', async (reason, text) => {
-    const { seed, remove, click, failedWith, trash, dashboards, notices, home } = await setup();
-    const record = seed(rect(0, 0), reason === 'limit of instances' ? 'single' : 'fixture');
+  describe('choice of a dashboard', () => {
+    const chooser = (id: string) =>
+      document.body.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`);
+    const asked = () =>
+      vi.waitFor(() => {
+        TestBed.tick();
+        expect(chooser('trash-chooser-cancel')).not.toBeNull();
+      });
+    afterEach(() => (document.body.innerHTML = ''));
+
+    it('keeps the focus on the opener when closed before its initial focus', async () => {
+      const { seed, remove, q, trash, home } = await setup();
+      await remove(seed(rect(0, 0)));
+      await trash.trashDashboard('group-home', home.id);
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const opener = q<HTMLButtonElement>('undo-action')!;
+      opener.focus();
+      opener.click();
+      // The fakes answer on microtasks: no timer has to run for the question to be asked.
+      for (let i = 0; i < 200 && !chooser('trash-chooser-cancel'); i++) {
+        await Promise.resolve();
+        TestBed.tick();
+      }
+      expect(chooser('trash-chooser-cancel')).not.toBeNull();
+      expect(document.activeElement).not.toBe(chooser('trash-chooser-cancel'));
+      chooser('trash-chooser-cancel')!.click();
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+      // The pending focus runs before the dialog has left the DOM.
+      await vi.advanceTimersByTimeAsync(1_000);
+      TestBed.tick();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(chooser('trash-chooser-cancel')).toBeNull();
+      expect(document.activeElement).toBe(q('undo-action'));
+    });
+
+    it('gives the focus back when the restoration fails after the choice', async () => {
+      const { seed, remove, click, failedWith, q, trash, home } = await setup();
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      await remove(seed(rect(0, 0)));
+      await trash.trashDashboard('group-home', home.id);
+      click('undo-action');
+      await asked();
+      vi.spyOn(trash, 'restore').mockRejectedValue(new DataError('busy', 'x'));
+      chooser('trash-chooser-option')?.click();
+      await failedWith("Impossible d'annuler");
+      await vi.waitFor(() => expect(document.activeElement).toBe(q('undo-action')));
+    });
+
+    it.each(['no home', 'limit of instances'])('is asked when there is %s', async (reason) => {
+      const context = await setup();
+      const { seed, remove, click, restored, trash, notices, home, work, stored, q } = context;
+      const focus = vi.fn();
+      TestBed.inject(WidgetAddFlow).registerTrigger(focus);
+      const record = seed(rect(0, 0), reason === 'no home' ? 'fixture' : 'single');
+      await remove(record);
+      const notice = notices.current();
+      if (reason === 'no home') await trash.trashDashboard('group-home', home.id);
+      else seed(rect(5, 5), 'single');
+      const size = trash.size;
+
+      click('undo-action');
+      await asked();
+      const options = document.body.querySelectorAll('[data-testid="trash-chooser-option"]');
+      expect(Array.from(options, (o) => o.textContent?.trim())).toEqual(['Pro']);
+      // Cancelling changes nothing and keeps the group in the trash.
+      chooser('trash-chooser-cancel')?.click();
+      await vi.waitFor(() => expect(document.activeElement).toBe(q('undo-action')));
+      expect(trash.size).toBe(size);
+      expect(notices.current()).toBe(notice);
+      expect(q('undo-error')).toBeNull();
+
+      click('undo-action');
+      await asked();
+      chooser('trash-chooser-option')?.click();
+      await restored();
+      expect(stored(record.id)?.dashboardId).toBe(work.id);
+      TestBed.tick();
+      expect(q('undo-moved')?.textContent).toContain('Pro');
+      expect(focus).toHaveBeenCalled();
+    });
+  });
+
+  it('says that a widget came back without room, and focuses the add button', async () => {
+    const { seed, remove, click, restored, store, home, q } = await setup();
+    const focus = vi.fn();
+    TestBed.inject(WidgetAddFlow).registerTrigger(focus);
+    const record = seed(rect(0, 0));
     await remove(record);
-    const notice = notices.current();
-    if (reason === 'no room') {
-      // Six 4 x 4 widgets fill the 12 x 8 grid.
-      for (const x of [0, 4, 8]) for (const y of [0, 4]) seed(rect(x, y, 4, 4));
-    }
-    if (reason === 'no home') await trash.trashDashboard('group-home', home.id);
-    if (reason === 'limit of instances') seed(rect(5, 5), 'single');
-    const restore = vi.spyOn(trash, 'restore');
-    const size = trash.size;
+    for (const x of [0, 4, 8]) for (const y of [0, 4]) seed(rect(x, y, 4, 4));
+    store.close();
+    await store.open(home.id, 'Accueil');
     click('undo-action');
-    await failedWith(text);
-    expect(restore).not.toHaveBeenCalled();
-    expect(trash.size).toBe(size);
-    expect(notices.current()).toBe(notice);
-    expect(dashboards.items.length).toBeGreaterThan(0);
+    await restored();
+    await vi.waitFor(() => {
+      TestBed.tick();
+      expect(q('undo-moved')?.textContent).toContain('sans place');
+    });
+    expect(focus).toHaveBeenCalled();
+    click('undo-close');
+    TestBed.tick();
+    expect(q('undo-moved')).toBeNull();
+  });
+
+  it('links to the trash page when the undo fails', async () => {
+    const { seed, remove, click, failedWith, trash, q } = await setup();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await remove(seed(rect(0, 0)));
+    trash.failNext(new DataError('unknown', 'x'));
+    click('undo-action');
+    await failedWith("Impossible d'annuler");
+    expect(q('undo-trash-link')?.getAttribute('href')).toBe('/settings#trash');
+  });
+
+  it('offers to recover what an import replaced, by its button only', async () => {
+    const { seed, trash, notices, q, click, ctrlZ, restored, stored } = await setup();
+    const record = seed(rect(0, 0));
+    await trash.trashWidget('import-group', record.id);
+    notices.current.set({ kind: 'import', groupId: 'import-group' });
+    TestBed.tick();
+    expect(q('undo-action')?.textContent).toContain('Récupérer les éléments remplacés');
+    expect(q('undo-banner')?.textContent).not.toContain('Ctrl+Z');
+    expect(ctrlZ().defaultPrevented).toBe(false);
+    click('undo-action');
+    await restored();
+    expect(stored(record.id)).toEqual(record);
   });
 
   it.each([
@@ -449,5 +551,22 @@ describe('UndoBannerComponent', () => {
       notices.current.set(null);
       expect(ctrlZ().defaultPrevented).toBe(false);
     });
+  });
+});
+
+describe('UndoBannerComponent after the reload of an import', () => {
+  afterEach(() => sessionStorage.clear());
+
+  it.each([
+    ['00000000-0000-4000-8000-000000000001', true],
+    [null, false],
+  ])('shows the banner for the stored group %s', async (groupId, shown) => {
+    if (groupId) sessionStorage.setItem(IMPORT_TRASH_KEY, groupId);
+    const { q } = await setup();
+    TestBed.tick();
+    expect(q('undo-banner') !== null).toBe(shown);
+    expect(
+      q('undo-action')?.textContent?.includes('Récupérer les éléments remplacés') ?? false,
+    ).toBe(shown);
   });
 });

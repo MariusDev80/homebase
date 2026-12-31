@@ -266,7 +266,7 @@ La carte montre d’abord ce qui tourne. Le formulaire complet n’apparaît que
 - Un minuteur qui sonne passe en haut, avec son bouton d’arrêt toujours visible.
 - Les trois onglets Minuteur, Chrono et Alarme existent déjà et restent. Ils passent en texte souligné, sur une ligne.
 - L’historique est secondaire et replié.
-- Pomodoro : décompte de 48 px, barre de progression et points du cycle. Le nom de la phase est toujours écrit. Les boutons des autres phases passent dans le menu.
+- Pomodoro : décompte de 48 px, barre de progression et points du cycle. Le nom de la phase est toujours écrit. Les boutons des autres phases passent dans le menu. « Démarrer » reste l’action la plus visible de la carte, sans être vert (décision de Marius, 31 décembre 2026) : la place, la taille ou la graisse le distinguent, pas la couleur d’action principale.
 - La taille du décompte suit la largeur de la carte (`@container`) : 24, 32 ou 48 px. Au minimum restent le nom, le décompte et la pause.
 
 **C’est fini quand**

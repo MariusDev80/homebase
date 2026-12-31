@@ -408,19 +408,19 @@ describe('SidebarComponent', () => {
       expect(lock.isLocked()).toBe(false);
     });
 
-    it.each([
-      [new DataError('trash_full', 'full'), 'dashboards.remove.trashFull'],
-      [new DataError('unknown', 'x'), 'dashboards.remove.error'],
-    ])('keeps the dashboard and reports the failure %s', async (error, messageKey) => {
-      vi.spyOn(console, 'error').mockImplementation(() => undefined);
-      trash.failNext(error);
-      await choose(1);
-      await vi.waitFor(() => expect(TestBed.inject(UndoNotice).failure()).toBe(messageKey));
-      expect(notice()).toBeNull();
-      expect(bubbles()).toHaveLength(2);
-      expect(TestBed.inject(AppLock).isLocked()).toBe(false);
-      await vi.waitFor(() => expect(document.activeElement).toBe(bubbles()[1]));
-    });
+    it.each([[new DataError('unknown', 'x'), 'dashboards.remove.error']])(
+      'keeps the dashboard and reports the failure %s',
+      async (error, messageKey) => {
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        trash.failNext(error);
+        await choose(1);
+        await vi.waitFor(() => expect(TestBed.inject(UndoNotice).failure()).toBe(messageKey));
+        expect(notice()).toBeNull();
+        expect(bubbles()).toHaveLength(2);
+        expect(TestBed.inject(AppLock).isLocked()).toBe(false);
+        await vi.waitFor(() => expect(document.activeElement).toBe(bubbles()[1]));
+      },
+    );
 
     it('labels the removal as impossible for the last dashboard', async () => {
       repository.items.splice(1, 1);

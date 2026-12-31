@@ -6,7 +6,7 @@ use super::error::BackupError;
 use super::names::{is_uuid_shape, BackupKind};
 use super::BackupState;
 use crate::data::error::DataError;
-use crate::data::trash::{check_erasable, erase_groups, EraseError, Selection, MAX_TRASH_GROUPS};
+use crate::data::trash::{check_erasable, erase_groups, EraseError, Selection};
 use crate::data::DataCtx;
 use std::collections::HashSet;
 
@@ -25,12 +25,15 @@ impl From<EraseError> for BackupError {
     }
 }
 
-/// 1 to 500 distinct well-formed ids.
+/// A bound on the input of the command, far above what the list can show: not a limit of the
+/// trash, which has none.
+const MAX_PURGE_IDS: usize = 100_000;
+
+/// 1 to `MAX_PURGE_IDS` distinct well-formed ids.
 fn check_ids(ids: &[String]) -> Result<(), BackupError> {
-    let max = usize::try_from(MAX_TRASH_GROUPS).unwrap_or(500);
     let mut seen = HashSet::new();
-    let valid =
-        (1..=max).contains(&ids.len()) && ids.iter().all(|id| is_uuid_shape(id) && seen.insert(id));
+    let valid = (1..=MAX_PURGE_IDS).contains(&ids.len())
+        && ids.iter().all(|id| is_uuid_shape(id) && seen.insert(id));
     if valid {
         Ok(())
     } else {

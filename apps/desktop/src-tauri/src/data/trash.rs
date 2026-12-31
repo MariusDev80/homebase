@@ -6,7 +6,7 @@
 
 use super::dashboards::{self, DashboardDto, DashboardNewDto};
 use super::error::DataError;
-use super::widgets::{self, GridDto, WidgetDto};
+use super::widgets::{self, GridDto, LayoutItemDto, WidgetDto};
 use super::{validate, DataCtx, MAX_BATCH, MAX_DASHBOARDS, MAX_WIDGETS, MAX_WIDGETS_PER_DASHBOARD};
 use crate::backup::names::is_uuid_shape;
 use crate::backup::paths::DataRoot;
@@ -20,14 +20,11 @@ use sqlx::{Connection, SqliteConnection};
 use std::collections::{HashMap, HashSet};
 use tauri::{AppHandle, Manager, Runtime, State};
 
-/// Groups the trash holds at most (T-D7).
-pub const MAX_TRASH_GROUPS: i64 = 500;
 /// Time spent in the trash before the automatic erasure: 30 days of 24 h.
 pub const TRASH_RETENTION: SignedDuration = SignedDuration::from_hours(30 * 24);
 /// Characters of a note label taken from its body.
 const LABEL_CHARS: usize = 80;
 
-const COUNT_GROUPS_SQL: &str = "SELECT COUNT(*) FROM trash_groups";
 const INSERT_GROUP_SQL: &str = "INSERT INTO trash_groups
          (id, origin, deleted_at, purge_after, created_at, updated_at)
        VALUES (?1, ?2, ?3, ?4, ?3, ?3)";
@@ -270,16 +267,14 @@ async fn flag(
         .await?)
 }
 
-/// Creates the group of a trashing: refused when the trash is full, a used id is a `Conflict`.
+/// Creates the group of a trashing: a used id is a `Conflict`. The number of groups has no limit
+/// (T-D7).
 async fn insert_group(
     conn: &mut SqliteConnection,
     group_id: &str,
     origin: TrashOrigin,
     now: Timestamp,
 ) -> Result<(), DataError> {
-    if scalar_i64(&mut *conn, COUNT_GROUPS_SQL, None).await? >= MAX_TRASH_GROUPS {
-        return Err(DataError::TrashFull);
-    }
     sqlx::query(INSERT_GROUP_SQL)
         .bind(group_id)
         .bind(origin.as_str())
@@ -461,16 +456,39 @@ fn check_placements(placements: &[TrashPlacementDto]) -> Result<(), DataError> {
     )
 }
 
-/// All or nothing: any refusal drops the transaction.
+/// Ids of a layout that are in the group: marked with it, or inside one of its dashboards.
+const LAYOUT_IN_GROUP_SQL: &str = "SELECT COUNT(*) FROM widget_instances
+       WHERE id IN (SELECT json_extract(value, '$.id') FROM json_each(?2))
+         AND (trash_group_id = ?1
+              OR dashboard_id IN (SELECT id FROM dashboards WHERE trash_group_id = ?1))";
+/// Same semantics as `widget_update_layout`, on any dashboard: an id not visible is ignored.
+const RESTORE_LAYOUT_SQL: &str = "UPDATE widget_instances
+SET grid_x = j.x, grid_y = j.y, grid_w = j.w, grid_h = j.h, updated_at = ?2
+FROM (
+  SELECT json_extract(value, '$.id') AS id,
+         json_extract(value, '$.x')  AS x,
+         json_extract(value, '$.y')  AS y,
+         json_extract(value, '$.w')  AS w,
+         json_extract(value, '$.h')  AS h
+  FROM json_each(?1)
+) AS j
+WHERE widget_instances.id = j.id
+  AND widget_instances.id IN (SELECT id FROM live_widgets)";
+
+/// All or nothing: any refusal drops the transaction. `layout` are the rects of the widgets
+/// already there, written with the restoration.
 pub(crate) async fn restore_group(
     ctx: &DataCtx,
     group_id: &str,
     placements: &[TrashPlacementDto],
+    layout: &[LayoutItemDto],
     new_dashboard: Option<&DashboardNewDto>,
 ) -> Result<TrashRestoreResult, DataError> {
     ctx.ensure_writable()?;
     shaped(group_id, "groupId")?;
     check_placements(placements)?;
+    validate::check_items(layout, MAX_BATCH).map_err(|_| DataError::invalid("layout"))?;
+    let layout_payload = widgets::layout_payload(layout)?;
     let new_checked = new_dashboard.map(dashboards::check_new).transpose()?;
     if let Some(new) = new_dashboard {
         if !placements.iter().any(|p| p.dashboard_id == new.id) {
@@ -505,6 +523,23 @@ pub(crate) async fn restore_group(
             .any(|(id, _, detached)| *detached && !placed.contains_key(id.as_str()))
         {
             return Err(DataError::Conflict);
+        }
+
+        // Before the marks are cleared: what comes back is still hidden.
+        if !layout.is_empty() {
+            let inside = sqlx::query_scalar::<_, i64>(LAYOUT_IN_GROUP_SQL)
+                .bind(group_id)
+                .bind(&layout_payload)
+                .fetch_one(&mut *tx)
+                .await?;
+            if inside > 0 {
+                return Err(DataError::invalid("layout"));
+            }
+            sqlx::query(RESTORE_LAYOUT_SQL)
+                .bind(&layout_payload)
+                .bind(&now)
+                .execute(&mut *tx)
+                .await?;
         }
 
         for sql in [UNMARK_DASHBOARDS_SQL, UNMARK_WIDGETS_SQL] {
@@ -775,12 +810,14 @@ pub async fn trash_restore(
     backup: State<'_, BackupState>,
     group_id: String,
     placements: Vec<TrashPlacementDto>,
+    layout: Vec<LayoutItemDto>,
     new_dashboard: Option<DashboardNewDto>,
 ) -> Result<TrashRestoreResult, DataError> {
     restore_group(
         &DataCtx::from_backup(&backup),
         &group_id,
         &placements,
+        &layout,
         new_dashboard.as_ref(),
     )
     .await

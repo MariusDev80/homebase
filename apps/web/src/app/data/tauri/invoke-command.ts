@@ -11,13 +11,13 @@ const KIND_MAP: Readonly<Record<string, DataErrorKind>> = {
   already_running: 'conflict',
   limit_reached: 'forbidden',
   last_dashboard: 'last_dashboard',
-  trash_full: 'trash_full',
   busy: 'busy',
   constraint: 'constraint',
   forbidden: 'forbidden',
   corrupt_data: 'corrupt_data',
   unavailable: 'unavailable',
   storage: 'storage',
+  disk_full: 'storage',
 };
 
 // Tauri rejects with a plain string when an argument cannot be deserialized (wrong type,
