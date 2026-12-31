@@ -81,7 +81,7 @@
 }
 .btn-danger:hover:not(:disabled) {
   border-color: transparent;
-  background: var(--hb-danger);
+  background: var(--hb-danger-emphasis);
   color: var(--hb-fg-on-emphasis);
 }
 .btn-invisible {
@@ -95,7 +95,7 @@
   background: transparent;
 }
 .btn-invisible.btn-danger:hover:not(:disabled) {
-  background: var(--hb-danger);
+  background: var(--hb-danger-emphasis);
 }
 
 /* Fields: 32 px, radius 6 px; focus = accent border + 2 px ring. */
@@ -224,6 +224,10 @@
   --hb-card-header-bg: var(--hb-bg-subtle);
   --hb-card-header-muted: var(--hb-fg-muted);
   --hb-card-header-border: var(--hb-border);
+  --hb-card-header-accent: var(--hb-accent);
+  --hb-card-header-danger: var(--hb-danger);
+  --hb-card-header-success: var(--hb-success);
+  --hb-card-header-attention: var(--hb-attention);
 }
 .card-theme .box {
   --hb-bg: var(--hb-card-body-bg);
@@ -239,6 +243,10 @@
   --hb-bg-subtle: var(--hb-card-header-bg);
   --hb-fg-muted: var(--hb-card-header-muted);
   --hb-border: var(--hb-card-header-border);
+  --hb-accent: var(--hb-card-header-accent);
+  --hb-danger: var(--hb-card-header-danger);
+  --hb-success: var(--hb-card-header-success);
+  --hb-attention: var(--hb-card-header-attention);
 }
 
 /* Vertical bar (3, 4.5 of the dashboards spec). No background nor border of its own: the bar is

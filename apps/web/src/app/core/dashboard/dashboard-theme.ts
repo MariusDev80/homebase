@@ -97,6 +97,9 @@ export function cardThemeStyle(theme: CardTheme | null): Readonly<Record<string,
     style['--hb-card-header-bg'] = `var(--hb-tint-${header}-header)`;
     style['--hb-card-header-muted'] = `var(--hb-tint-${header}-muted)`;
     style['--hb-card-header-border'] = `var(--hb-tint-${header}-border)`;
+    for (const color of MEANING_COLORS) {
+      style[`--hb-card-header-${color}`] = `var(--hb-on-tint-${color})`;
+    }
   }
   const frame = body ?? header;
   if (frame) style['--hb-card-body-border'] = `var(--hb-tint-${frame}-border)`;

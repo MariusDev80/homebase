@@ -196,7 +196,7 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
 - [ ] **Lot 3 : cartes** (S, revue O ; `docs/specs/widget-cards.md`, validée le 2026-12-31) : amender d'abord `DESIGN.md` (déplacement permanent, « + » vert, taille des décomptes), puis apparences, en-tête réduit, nom personnalisé, compteur, widget Heure
 - [ ] **Lot 4 : barre de tableau et mode « Modifier la disposition »** (S, revue O) ; dépend du lot 3
 - [ ] **Lot 5 : widget Tâches** (S) : actions au survol, ordre au clavier, « Annuler » pour une tâche et pour les terminées (sur le mécanisme du lot 1)
-- [ ] **Lot 6 : couleurs et teintes** (S ; `docs/specs/tint-contrast.md`, validée le 2026-12-31 ; avancé, sur sa propre branche, avant les lots 2 et 3) : fond et en-tête restent deux choix ; étendre `check-contrast.mjs` au texte des 12 teintes d'en-tête (4,5:1, deux modes, cas mixtes) ; éclaircir le rouge en sombre sur les en-têtes Lagon (4,36:1) et Ciel (4,47:1) ; fond de page sombre `#010409`
+- [x] **Lot 6 : couleurs et teintes** (S ; `docs/specs/tint-contrast.md`, validée le 2026-12-31 ; avancé, sur sa propre branche, avant les lots 2 et 3) : fond et en-tête restent deux choix ; étendre `check-contrast.mjs` au texte des 12 teintes d'en-tête (4,5:1, deux modes, cas mixtes) ; éclaircir le rouge en sombre sur les en-têtes Lagon (4,36:1) et Ciel (4,47:1) ; fond de page sombre `#010409`
 - [ ] **Lot 7 : page d'accueil** (O pour la spec, S) ; dépend des lots 2 et 4
 - [ ] **Lot 8 : recherche Ctrl+K partout** (S)
 - [ ] **Lot 9 : Minuteurs et Pomodoro** (S) ; « Démarrer » du Pomodoro reste l'action la plus visible de la carte, sans être vert

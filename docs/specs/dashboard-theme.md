@@ -187,6 +187,8 @@ Couleurs de sens sur un corps teinté :
 | `--hb-on-tint-success` | `#116329` | `#3fb950` |
 | `--hb-on-tint-attention` | `#7d4e00` | `#d29922` |
 
+> *Amendement (spec tint-contrast, refonte lot 6)* : `--hb-on-tint-danger` vaut `#fa5e55` en sombre ; quatre créneaux `--hb-card-header-{accent,danger,success,attention}` donnent à l'en-tête teinté les couleurs `--hb-on-tint-*`.
+
 Marges les plus serrées (exactes, V32) : bordure `lavender` contre son en-tête 1,33:1 ; focus sombre sur l'en-tête `lagoon` 3,15:1 ; focus clair sur l'en-tête `periwinkle` 3,48:1 ; texte secondaire minimal 5,4:1.
 
 À ajouter à la fin de `tokens.css` (deux nouveaux blocs, après les blocs existants ; noms exacts, **ids en minuscules ASCII sans tiret**, ordre du tableau) :
@@ -518,6 +520,8 @@ create(input: {
 updateTheme(id: string, theme: JsonObject, themeVersion: number): Promise<Dashboard>;
 ```
 Pas d'import d'exécution de `dashboard-theme.ts` ni de `core/backup` dans ce fichier.
+
+> *Amendement (spec tint-contrast, refonte lot 6)* : `--hb-on-tint-danger` vaut `#fa5e55` en sombre ; quatre créneaux `--hb-card-header-{accent,danger,success,attention}` donnent à l'en-tête teinté les couleurs `--hb-on-tint-*`.
 
 ### 4.6 Flux, barre et panneau
 

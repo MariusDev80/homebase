@@ -426,7 +426,7 @@ Critères :
   - Chaque `h3` d'en-tête de jour porte `box-subheader`, en plus de `bg-canvas-subtle` et `border-default`.
   - `components.css` contient `.card-theme .box-subheader` dans le même bloc que `.card-theme .box-header`.
   - `check-design-tokens` est vert.
-  - `check-contrast.mjs` contient les paires `accent` et `on-tint-accent` sur `tint-${t}-header`, et `npm run test` est vert dans les deux thèmes. En cas d'échec, appliquer le repli du §3.3 et le rapporter, sans changer de token.
+  - `check-contrast.mjs` contient les paires `accent` et `on-tint-accent` sur `tint-${t}-header`, et `npm run test` est vert dans les deux thèmes. En cas d'échec, appliquer le repli du §3.3 et le rapporter, sans changer de token. *Amendement (spec tint-contrast)* : la paire `accent` par défaut disparaît ; `on-tint-accent` y est vérifiée à 4,5:1.
 
 ### Lot CO2 : tâches répétées
 Fichiers :
