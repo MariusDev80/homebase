@@ -268,3 +268,25 @@ fn archive_snapshot_still_holds_the_deleted_rows() {
     });
     assert_eq!(found, (1, 1));
 }
+
+/// The statement alone, without the checks of `delete_dashboard` before it.
+#[test]
+fn delete_row_ignores_the_trash_and_keeps_the_last_visible_dashboard() {
+    let (_dir, state, _clock) = setup(true);
+    let group = "77777777-8f0b-4c55-9a43-0d2a1d6c9b11";
+    exec(
+        &state.root,
+        &[
+            format!("INSERT INTO trash_groups (id, origin, deleted_at, purge_after, created_at, updated_at) VALUES ('{group}', 'dashboard', '{AT}', '2026-11-20T08:15:00.123Z', '{AT}', '{AT}')"),
+            format!("UPDATE dashboards SET trash_group_id = '{group}' WHERE id = '{OTHER}'"),
+        ],
+    );
+    let db = state.root.db();
+    assert_eq!(run(delete_row(&db, OTHER)).expect("in the trash"), 0);
+    assert_eq!(run(delete_row(&db, HOME)).expect("last visible"), 0);
+    exec(
+        &state.root,
+        &["UPDATE dashboards SET trash_group_id = NULL".to_owned()],
+    );
+    assert_eq!(run(delete_row(&db, OTHER)).expect("visible again"), 1);
+}

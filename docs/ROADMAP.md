@@ -184,8 +184,8 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
 - [ ] **Lot 1 : corbeille et annulation** (`docs/specs/trash.md`, acceptée le 2026-12-31)
   - [x] (Marius) Valider la spec (T-Q1 à T-Q4, précisions T-P1 à T-P4)
   - [x] (O, `architect`) Relire la spec avant C1 (2026-12-31 : OK avec corrections, intégrées)
-  - [ ] (Marius) Feu vert sur la version corrigée
-  - [ ] (S, revue O) C1 : migration V15, vues `live_*`, lectures et écritures de `src/data/`, gardes
+  - [x] (Marius) Feu vert sur la version corrigée (2026-12-31)
+  - [x] (S, revue O) C1 : migration V15, vues `live_*`, lectures et écritures de `src/data/`, gardes (revu ; texte de V15 figé le 2026-12-31)
   - [ ] (S, revue O) C2 : commandes `trash_*`, effacement après 30 jours, archive avant effacement
   - [ ] (S, revue O) C3 : import de configuration vers la corbeille
   - [ ] (S, revue O) C4 : menu « ⋯ », bandeau « Annuler », Ctrl+Z

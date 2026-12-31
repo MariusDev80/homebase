@@ -25,11 +25,12 @@ fn options(db: &Path) -> SqliteConnectOptions {
         .foreign_keys(true)
 }
 
-/// Counts `(rows with this id, all rows)` of `dashboards`.
+/// Counts `(visible rows with this id, all visible rows)` of the dashboards.
 async fn count_dashboards(db: &Path, id: &str) -> Result<(i64, i64), BackupError> {
     let mut conn = SqliteConnection::connect_with(&read_options(db)).await?;
     let result = sqlx::query_as::<_, (i64, i64)>(
-        "SELECT (SELECT COUNT(*) FROM dashboards WHERE id = ?1), (SELECT COUNT(*) FROM dashboards)",
+        "SELECT (SELECT COUNT(*) FROM live_dashboards WHERE id = ?1),
+                (SELECT COUNT(*) FROM live_dashboards)",
     )
     .bind(id)
     .fetch_one(&mut conn)
@@ -43,7 +44,9 @@ async fn count_dashboards(db: &Path, id: &str) -> Result<(i64, i64), BackupError
 pub(super) async fn delete_row(db: &Path, id: &str) -> Result<u64, BackupError> {
     let mut conn = SqliteConnection::connect_with(&options(db)).await?;
     let result = sqlx::query(
-        "DELETE FROM dashboards WHERE id = ?1 AND EXISTS (SELECT 1 FROM dashboards WHERE id <> ?1)",
+        "DELETE FROM dashboards WHERE id = ?1
+           AND EXISTS (SELECT 1 FROM live_dashboards WHERE id = ?1)
+           AND EXISTS (SELECT 1 FROM live_dashboards WHERE id <> ?1)",
     )
     .bind(id)
     .execute(&mut conn)
@@ -55,8 +58,9 @@ pub(super) async fn delete_row(db: &Path, id: &str) -> Result<u64, BackupError> 
     Ok(result?.rows_affected())
 }
 
-/// Takes the backup lock, checks the dashboard exists and is not the last one, saves a
-/// `pre-delete` backup (database only; failure cancels the deletion), then deletes.
+/// Takes the backup lock, checks the dashboard is visible (in the trash: `NotFound`) and is not
+/// the last visible one, saves a `pre-delete` backup (database only; failure cancels the
+/// deletion), then deletes.
 pub async fn delete_dashboard(state: &BackupState, id: &str) -> Result<(), BackupError> {
     if !is_uuid_shape(id) {
         return Err(BackupError::InvalidId);

@@ -72,7 +72,7 @@ fn seeded() -> (TempDir, DataRoot) {
         "INSERT INTO dashboards (id, name, sort_order, created_at, updated_at) VALUES (?1, 'Second', 1, ?2, ?2)",
         &[D2, AT],
     );
-    let w = "INSERT INTO widget_instances VALUES (?1, ?2, ?3, 0, 0, 3, 3, '{}', 1, ?4, ?4)";
+    let w = "INSERT INTO widget_instances (id, dashboard_id, widget_type, grid_x, grid_y, grid_w, grid_h, config, config_version, created_at, updated_at) VALUES (?1, ?2, ?3, 0, 0, 3, 3, '{}', 1, ?4, ?4)";
     exec(&mut c, w, &[W1, D1, "notes", AT]);
     exec(&mut c, w, &[W2, D2, "todo", AT]);
     exec(&mut c, "INSERT INTO notes VALUES ('a0000000-0000-4000-8000-000000000001', ?1, 'T', 'body', ?2, ?2)", &[W1, AT]);

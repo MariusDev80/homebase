@@ -87,8 +87,9 @@ export interface DashboardRepository {
    * instances of `sourceDashboardId` to it with their new rectangles. Ids that are not instances of
    * the source are ignored. invalid_input when `items` is empty, has duplicate ids or a rectangle
    * outside the grid bounds (x, y in 0..=10 000; w, h in 1..=10 000), or when the new id or `sourceDashboardId` is malformed;
-   * conflict when no instance could be moved (nothing is created); forbidden when the dashboard
-   * limit (100) is reached. Returns the created dashboard and the number of instances moved.
+   * constraint when the source dashboard does not exist or is in the trash; conflict when no
+   * instance could be moved; forbidden when the dashboard limit (100) is reached. Nothing is created
+   * on any of these. Returns the created dashboard and the number of instances moved.
    */
   createWithWidgets(
     input: NewDashboard,

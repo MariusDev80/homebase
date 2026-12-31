@@ -4,7 +4,7 @@
 
 use super::error::DataError;
 use super::search::{like_contains, valid_search};
-use super::{validate, DataCtx};
+use super::{require_live, validate, DataCtx};
 use crate::backup::BackupState;
 use serde::{Deserialize, Deserializer, Serialize};
 use sqlx::{Connection, SqliteConnection};
@@ -12,25 +12,25 @@ use tauri::State;
 
 const LIST_COLUMNS_FOR_WIDGET_SQL: &str =
     "SELECT id, widget_instance_id, name, created_at, updated_at
-       FROM todo_lists WHERE widget_instance_id = ?1";
+       FROM live_todo_lists WHERE widget_instance_id = ?1";
 const LIST_SELECT_ONE_SQL: &str = "SELECT id, widget_instance_id, name, created_at, updated_at
-       FROM todo_lists WHERE id = ?1";
+       FROM live_todo_lists WHERE id = ?1";
 const LIST_INSERT_SQL: &str =
     "INSERT INTO todo_lists (id, widget_instance_id, name, created_at, updated_at)
        VALUES (?1, ?2, ?3, ?4, ?4)";
 const ITEMS_SQL: &str = "SELECT id, list_id, title, description, due_on, rrule, important,
        completed_at, sort_order, created_at, updated_at
-       FROM todos WHERE list_id = ?1
+       FROM live_todos WHERE list_id = ?1
        ORDER BY (completed_at IS NOT NULL),
                 CASE WHEN completed_at IS NULL THEN sort_order END,
                 completed_at DESC, created_at, id";
 const SELECT_ONE_SQL: &str = "SELECT id, list_id, title, description, due_on, rrule, important,
        completed_at, sort_order, created_at, updated_at
-       FROM todos WHERE id = ?1";
+       FROM live_todos WHERE id = ?1";
 const INSERT_SQL: &str =
     "INSERT INTO todos (id, list_id, title, due_on, completed_at, sort_order, created_at, updated_at)
        SELECT ?1, ?2, ?3, ?4, NULL, COALESCE(MAX(sort_order) + 1, 0), ?5, ?5
-       FROM todos WHERE list_id = ?2";
+       FROM live_todos WHERE list_id = ?2";
 /// One statement. `?3` and `?6` say whether `due_on` / `rrule` are written (an explicit `null`
 /// clears them); clearing the date without a new rule clears the rule too.
 const UPDATE_SQL: &str = "UPDATE todos
@@ -42,43 +42,49 @@ const UPDATE_SQL: &str = "UPDATE todos
                         ELSE rrule END,
            important = COALESCE(?8, important),
            updated_at = ?9
-       WHERE id = ?1";
+       WHERE id = ?1 AND EXISTS (SELECT 1 FROM live_todos WHERE id = ?1)";
 /// Compare-and-write: the date, the rule and the open state must still be those the caller read.
 const SHIFT_SQL: &str = "UPDATE todos SET due_on = ?3, updated_at = ?4
-       WHERE id = ?1 AND due_on = ?2 AND rrule IS NOT NULL AND completed_at IS NULL";
-const EXISTS_SQL: &str = "SELECT EXISTS (SELECT 1 FROM todos WHERE id = ?1)";
+       WHERE id = ?1 AND due_on = ?2 AND rrule IS NOT NULL AND completed_at IS NULL
+         AND EXISTS (SELECT 1 FROM live_todos WHERE id = ?1)";
+const EXISTS_SQL: &str = "SELECT EXISTS (SELECT 1 FROM live_todos WHERE id = ?1)";
+const WIDGET_IS_LIVE_SQL: &str = "SELECT EXISTS (SELECT 1 FROM live_widgets WHERE id = ?1)";
+const LIST_IS_LIVE_SQL: &str = "SELECT EXISTS (SELECT 1 FROM live_todo_lists WHERE id = ?1)";
 const COMPLETE_SQL: &str = "UPDATE todos
        SET sort_order = CASE
              WHEN ?2 = 0 AND completed_at IS NOT NULL THEN
-               (SELECT COALESCE(MAX(t.sort_order) + 1, 0) FROM todos AS t WHERE t.list_id = todos.list_id)
+               (SELECT COALESCE(MAX(t.sort_order) + 1, 0) FROM live_todos AS t WHERE t.list_id = todos.list_id)
              ELSE sort_order END,
            completed_at = CASE WHEN ?2 = 1 THEN COALESCE(completed_at, ?3) ELSE NULL END,
            updated_at = ?3
-       WHERE id = ?1";
-const DELETE_SQL: &str = "DELETE FROM todos WHERE id = ?1";
+       WHERE id = ?1 AND EXISTS (SELECT 1 FROM live_todos WHERE id = ?1)";
+const DELETE_SQL: &str = "DELETE FROM todos
+       WHERE id = ?1 AND EXISTS (SELECT 1 FROM live_todos WHERE id = ?1)";
 const REORDER_SQL: &str = "UPDATE todos
 SET sort_order = j.pos, updated_at = ?3
 FROM (SELECT CAST(key AS INTEGER) AS pos, value AS id FROM json_each(?1)) AS j
-WHERE todos.id = j.id AND todos.list_id = ?2 AND todos.sort_order <> j.pos";
-const CLEAR_COMPLETED_SQL: &str =
-    "DELETE FROM todos WHERE list_id = ?1 AND completed_at IS NOT NULL";
+WHERE todos.id = j.id AND todos.list_id = ?2 AND todos.sort_order <> j.pos
+  AND todos.id IN (SELECT id FROM live_todos)";
+const CLEAR_COMPLETED_SQL: &str = "DELETE FROM todos
+       WHERE list_id = ?1 AND completed_at IS NOT NULL
+         AND todos.id IN (SELECT id FROM live_todos)";
 const DUE_SQL: &str = "SELECT id, list_id, title, description, due_on, rrule, important,
-       completed_at, sort_order, created_at, updated_at FROM todos
+       completed_at, sort_order, created_at, updated_at FROM live_todos
        WHERE completed_at IS NULL AND due_on >= ?1 AND due_on <= ?2
        ORDER BY due_on, sort_order, id LIMIT ?3";
 /// A NULL `due_on` never satisfies `due_on < ?1`.
 const OVERDUE_SQL: &str = "SELECT id, list_id, title, description, due_on, rrule, important,
-       completed_at, sort_order, created_at, updated_at FROM todos
+       completed_at, sort_order, created_at, updated_at FROM live_todos
        WHERE completed_at IS NULL AND due_on < ?1
        ORDER BY due_on, sort_order, id LIMIT ?2";
 /// A NULL `due_on` never satisfies `due_on <= ?1`.
 const REPEATING_DUE_SQL: &str = "SELECT id, list_id, title, description, due_on, rrule, important,
-       completed_at, sort_order, created_at, updated_at FROM todos
+       completed_at, sort_order, created_at, updated_at FROM live_todos
        WHERE completed_at IS NULL AND rrule IS NOT NULL AND due_on <= ?1
        ORDER BY due_on, sort_order, id LIMIT ?2";
 const SEARCH_SQL: &str = "SELECT t.id, t.title, t.description, t.list_id, l.widget_instance_id,
        t.completed_at
-       FROM todos AS t JOIN todo_lists AS l ON l.id = t.list_id
+       FROM live_todos AS t JOIN live_todo_lists AS l ON l.id = t.list_id
        WHERE t.title LIKE ?1 ESCAPE '\\' OR t.description LIKE ?1 ESCAPE '\\'
        ORDER BY (t.completed_at IS NOT NULL), (t.title LIKE ?1 ESCAPE '\\') DESC,
                 t.updated_at DESC, t.id
@@ -241,8 +247,8 @@ pub(crate) async fn get_list_for_widget(
     })
 }
 
-/// A missing owning instance is a `Constraint`, a second list for the same instance or an id
-/// already used a `Conflict`. The name is stored trimmed.
+/// An owning instance that is missing or in the trash is a `Constraint`, a second list for the
+/// same instance or an id already used a `Conflict`. The name is stored trimmed.
 pub(crate) async fn create_list(
     ctx: &DataCtx,
     input: &TodoListNewDto,
@@ -252,13 +258,18 @@ pub(crate) async fn create_list(
     let name = validate::list_name(&input.name)?;
     let now = ctx.now();
     with_conn!(ctx, conn => {
+        let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
+        if let Some(widget) = input.widget_instance_id.as_deref() {
+            require_live(&mut tx, WIDGET_IS_LIVE_SQL, widget).await?;
+        }
         sqlx::query(LIST_INSERT_SQL)
             .bind(&input.id)
             .bind(input.widget_instance_id.as_deref())
             .bind(name)
             .bind(&now)
-            .execute(&mut conn)
+            .execute(&mut *tx)
             .await?;
+        tx.commit().await?;
         let row = sqlx::query_as::<_, ListRow>(LIST_SELECT_ONE_SQL)
             .bind(&input.id)
             .fetch_optional(&mut conn)
@@ -278,8 +289,8 @@ pub(crate) async fn list_todos(ctx: &DataCtx, list_id: &str) -> Result<Vec<TodoD
     })
 }
 
-/// Appended at the end of the active ones; the title is stored trimmed. A missing list is a
-/// `Constraint`.
+/// Appended at the end of the active ones; the title is stored trimmed. A list that is missing or
+/// in the trash is a `Constraint`.
 pub(crate) async fn create_todo(ctx: &DataCtx, input: &TodoNewDto) -> Result<TodoDto, DataError> {
     ctx.ensure_writable()?;
     validate::new_id(&input.id)?;
@@ -289,14 +300,17 @@ pub(crate) async fn create_todo(ctx: &DataCtx, input: &TodoNewDto) -> Result<Tod
     }
     let now = ctx.now();
     with_conn!(ctx, conn => {
+        let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
+        require_live(&mut tx, LIST_IS_LIVE_SQL, &input.list_id).await?;
         sqlx::query(INSERT_SQL)
             .bind(&input.id)
             .bind(&input.list_id)
             .bind(title)
             .bind(input.due_on.as_deref())
             .bind(&now)
-            .execute(&mut conn)
+            .execute(&mut *tx)
             .await?;
+        tx.commit().await?;
         must_fetch(&mut conn, &input.id).await
     })
 }

@@ -894,14 +894,15 @@ fn theme_version_is_bounded_to_10_000() {
     assert_eq!(top.theme_version, 10_000);
 }
 
-/// A well formed source id that designates nothing moves nothing: `Conflict`, no dashboard.
+/// A well formed source id that designates nothing is a missing parent: `Constraint`, no
+/// dashboard.
 #[test]
-fn create_with_widgets_with_an_unknown_source_is_a_conflict() {
+fn create_with_widgets_with_an_unknown_source_is_a_constraint() {
     let f = Fixture::create();
     let input = overflow_input(2, &uid(MISSING), &[(uid(11), grid(0, 0, 2, 2))]);
     assert_eq!(
         run(create_with_widgets(&f.ctx, &input)),
-        Err(DataError::Conflict)
+        Err(DataError::Constraint)
     );
     assert_eq!(f.scalar("SELECT COUNT(*) FROM dashboards"), 0);
 }

@@ -4,20 +4,24 @@
 
 use super::error::DataError;
 use super::search::{like_contains, valid_search};
-use super::{validate, DataCtx};
+use super::{require_live, validate, DataCtx};
 use crate::backup::BackupState;
 use serde::{Deserialize, Serialize};
-use sqlx::SqliteConnection;
+use sqlx::{Connection, SqliteConnection};
 use tauri::State;
 
 const SELECT_ONE_SQL: &str =
-    "SELECT id, widget_instance_id, title, body, created_at, updated_at FROM notes WHERE id = ?1";
+    "SELECT id, widget_instance_id, title, body, created_at, updated_at FROM live_notes
+       WHERE id = ?1";
 const INSERT_SQL: &str =
     "INSERT INTO notes (id, widget_instance_id, title, body, created_at, updated_at)
        VALUES (?1, ?2, ?3, ?4, ?5, ?5)";
-const UPDATE_SQL: &str = "UPDATE notes SET title = ?2, body = ?3, updated_at = ?4 WHERE id = ?1";
-const DELETE_SQL: &str = "DELETE FROM notes WHERE id = ?1";
-const SEARCH_SQL: &str = "SELECT id, title, body, widget_instance_id FROM notes
+const UPDATE_SQL: &str = "UPDATE notes SET title = ?2, body = ?3, updated_at = ?4
+       WHERE id = ?1 AND EXISTS (SELECT 1 FROM live_notes WHERE id = ?1)";
+const DELETE_SQL: &str = "DELETE FROM notes
+       WHERE id = ?1 AND EXISTS (SELECT 1 FROM live_notes WHERE id = ?1)";
+const WIDGET_IS_LIVE_SQL: &str = "SELECT EXISTS (SELECT 1 FROM live_widgets WHERE id = ?1)";
+const SEARCH_SQL: &str = "SELECT id, title, body, widget_instance_id FROM live_notes
        WHERE title LIKE ?1 ESCAPE '\\' OR body LIKE ?1 ESCAPE '\\'
        ORDER BY (title LIKE ?1 ESCAPE '\\') DESC, updated_at DESC, id
        LIMIT ?2";
@@ -78,8 +82,8 @@ pub(crate) async fn get_note(ctx: &DataCtx, id: &str) -> Result<Option<NoteDto>,
     with_conn!(ctx, conn => fetch(&mut conn, id).await)
 }
 
-/// A missing owning instance is a `Constraint`, a second note for the same instance or an id
-/// already used a `Conflict`.
+/// An owning instance that is missing or in the trash is a `Constraint`, a second note for the
+/// same instance or an id already used a `Conflict`.
 pub(crate) async fn create_note(ctx: &DataCtx, input: &NoteNewDto) -> Result<NoteDto, DataError> {
     ctx.ensure_writable()?;
     validate::new_id(&input.id)?;
@@ -87,14 +91,19 @@ pub(crate) async fn create_note(ctx: &DataCtx, input: &NoteNewDto) -> Result<Not
     validate::note_body(&input.body)?;
     let now = ctx.now();
     with_conn!(ctx, conn => {
+        let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
+        if let Some(widget) = input.widget_instance_id.as_deref() {
+            require_live(&mut tx, WIDGET_IS_LIVE_SQL, widget).await?;
+        }
         sqlx::query(INSERT_SQL)
             .bind(&input.id)
             .bind(input.widget_instance_id.as_deref())
             .bind(&input.title)
             .bind(&input.body)
             .bind(&now)
-            .execute(&mut conn)
+            .execute(&mut *tx)
             .await?;
+        tx.commit().await?;
         fetch(&mut conn, &input.id).await?.ok_or(DataError::NotFound)
     })
 }

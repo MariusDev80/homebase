@@ -1,6 +1,6 @@
 # Spec : corbeille et annulation (refonte, lot 1)
 
-- **Statut** : acceptée par Marius le 2026-12-31 (T-Q1 à T-Q4 validées, précisions T-P1 à T-P4) ; relue par l'architecte le 2026-12-31 (« OK avec corrections »), corrections intégrées ; feu vert de Marius attendu avant C1
+- **Statut** : acceptée par Marius le 2026-12-31 (T-Q1 à T-Q4 validées, précisions T-P1 à T-P4) ; relue par l'architecte le 2026-12-31 (« OK avec corrections »), corrections intégrées ; feu vert de Marius le 2026-12-31 ; C1 fait et revu, texte de V15 figé
 - **Source** : `docs/specs/redesign.md`, « Lot 1 : corbeille et annulation »
 - **Amende, une fois acceptée** : ADR-001 (`removeConfirmKey`), ADR-002 (« Suppression : dure »), `backup-restore.md` §4.12 (import), `dashboards-sidebar.md` D10 et §4.8, `SECURITY-NOTES.md`, `DESIGN.md` §3 et §4
 - **Lots** : C1 à C5 (§9)
@@ -101,6 +101,8 @@ Lecture du code : à la restauration, `validate.rs` compare le schéma à celui 
 ### 3.4 Préparé pour le lot 5
 Une migration ultérieure ajoutera `trash_group_id` à `todos` et recréera la seule vue `live_todos`. `trash_groups` ne sera pas reconstruite.
 
+Reconstruire une des cinq tables filtrées (`DROP` puis `RENAME`) échoue tant que les vues existent : les supprimer d'abord, puis les recréer (vérifié à la revue de C1).
+
 ## 4. Écrans et fonctions concernés
 
 Un élément en corbeille disparaît de chaque ligne ci-dessous. « Filtré par » indique la vue qui s'en charge ; aucun de ces écrans n'ajoute de test.
@@ -145,6 +147,8 @@ Un élément en corbeille disparaît de chaque ligne ci-dessous. « Filtré par 
 | `trash_purge { groupIds }` | effacement définitif des groupes nommés, après l'archive (T-Q2) |
 
 - `groupId` vient du front, comme les autres identifiants créés.
+- `trash_widget` écrit `trash_detached = 0` explicitement (revue de C1).
+- Un test compare les commandes `dashboard_*`, `widget_*`, `note_*`, `todo_*` et `trash_*` de `lib.rs` à la liste couverte par `trash_visibility_tests.rs`, pour qu'aucune ne soit oubliée (C2, revue de C1).
 - `trash_widget` et `trash_dashboard` remplacent `widget_delete` et `dashboard_delete`, qui sont **retirées** avec leurs permissions. `BackupKind::PreDelete` reste, pour l'archive de `trash_purge` et les archives existantes.
 - `trash_list` rend, pour chaque widget : identifiant, type, grille, identifiant, nom et visibilité du tableau d'origine (aucun si `trash_detached`), et de quoi le reconnaître (titre ou 80 premiers caractères d'une note, nombre de tâches, nombre de widgets). Texte brut, borné par Rust.
 - `placements` : `{ widgetId, dashboardId, grid }[]`, calculé par le front, qui connaît les tailles et `maxInstances`. Rust vérifie que chaque widget appartient au groupe, que le tableau est visible, la forme de la grille et les limites. Un widget sans `placement` revient à sa place.
