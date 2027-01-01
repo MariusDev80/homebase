@@ -26,13 +26,16 @@ export class FakeNoteRepository implements NoteRepository {
     return full;
   }
 
-  async get(id: string): Promise<Note | null> {
-    this.record(`get:${id}`);
-    return this.notes.get(id) ?? null;
+  async getForInstance(widgetInstanceId: string): Promise<Note | null> {
+    this.record(`getForInstance:${widgetInstanceId}`);
+    return this.ownedBy(widgetInstanceId);
   }
 
   async create(input: NewNote = {}): Promise<Note> {
     this.record('create');
+    if (input.widgetInstanceId && this.ownedBy(input.widgetInstanceId)) {
+      throw new DataError('conflict', 'This widget already has a note');
+    }
     this.counter++;
     return this.seed({
       id: input.id ?? `note-${this.counter}`,
@@ -70,6 +73,10 @@ export class FakeNoteRepository implements NoteRepository {
         widgetInstanceId: n.widgetInstanceId,
         excerpt: n.body.slice(0, 100),
       }));
+  }
+
+  private ownedBy(widgetInstanceId: string): Note | null {
+    return [...this.notes.values()].find((n) => n.widgetInstanceId === widgetInstanceId) ?? null;
   }
 
   private record(call: string): void {

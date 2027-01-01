@@ -166,6 +166,8 @@ La liste défile (jusqu'à 100 tableaux) ; une bulle CSS interne serait coupée.
 Clic droit, `Maj+F10` ou touche Menu sur la bulle : menu « Modifier… » (nom + icône, même formulaire que la création) et « Supprimer… ». `aria-describedby` annonce ces raccourcis. Dernier tableau : « Supprimer (impossible : dernier tableau) », désactivé. *Rejeté* : bouton ⋯ par bulle.
 
 ### D10. Suppression d'un tableau : confirmation forte, **sauvegarde `pre-delete`**, application figée (sauvegarde décidée par Marius)
+> **Remplacé par la spec trash (C4, 2026-12-31)** : le tableau part à la corbeille sans confirmation ni archive, avec « Annuler ». Restent vrais : jamais le dernier tableau, et l'application figée par `AppLock` (`delete`).
+
 Dialogue : nombre de widgets, notes et tâches supprimées, raccourcis conservés, case « Je comprends que cette suppression est définitive » qui seule active le bouton danger, focus initial sur Annuler. Tableau vide : pas de case. Dernier tableau jamais supprimable.
 
 Juste avant la suppression : **sauvegarde de sécurité de la base seule**, type `pre-delete`, dans la réserve de sécurité (5, partagée avec `pre-restore` et `pre-import`). **Son échec annule la suppression.** Sauvegarde et suppression sont faites par **une commande Rust unique** `dashboard_delete(id)`, sous le verrou de sauvegarde, comme `config_import_apply` : aucune fenêtre entre les deux, et le front ne peut pas supprimer sans sauvegarde. La commande vérifie **avant** la sauvegarde que le tableau existe et qu'il n'est pas le dernier : une suppression vouée à l'échec n'évince pas une sauvegarde de la réserve.
@@ -197,6 +199,8 @@ Voir §4.9. Échap sur le V : même effet que le clic, seulement quand le focus 
 Déplacement : bouton toujours dans le DOM, superposé à l'icône du widget, visible au survol ou au focus de l'en-tête, sans décalage de mise en page. Redimensionnement : poignée `se` seule (V11), visible au survol de la carte ; au clavier, `Maj+flèches`.
 
 ### D16. Export : `formatVersion` passe à 2, lu avant la validation stricte
+> *Amendement (2026-12-31)* : les formats 1 et 2 ne sont plus lus ; un tel fichier est refusé (`old_version`) sans rien changer. Voir `backup-restore.md` §4.12.
+
 `icon` est obligatoire en version 2 et absent en version 1. Les fichiers v1 restent acceptés, avec l'icône par défaut (y compris pour un tableau existant personnalisé : l'import remplace par identifiant).
 
 Limite connue (V33) : le binaire actuel, en lisant un fichier v2, répond `unknown_field@dashboards[0].icon` et non `unsupported_version`. Le refus est correct, le message moins clair ; on ne peut pas corriger un binaire déjà livré. **Le nouveau code lit `formatVersion` avant la validation stricte** : un futur format 3, même avec des champs inconnus, donnera bien `unsupported_version`. Le plan envoyé à Rust porte toujours `icon` (`deny_unknown_fields` conservé).
@@ -627,6 +631,8 @@ Radio d'icône : `<label class="icon-choice" [attr.title]="nom"><input class="sr
 
 Après création : `router.navigate(['/dashboards', id])`, fermeture, focus sur `[data-dashboard-id]`. Après modification : focus rendu à la bulle.
 
+> **Remplacé par la spec trash (C4, 2026-12-31, §6.1)** : la suppression ci-dessous et la commande `dashboard_delete` n'existent plus.
+
 **Suppression** (seul `dashboard-delete-dialog`, chargé à la demande, importe `core/backup`) :
 1. si c'est le tableau courant : `await router.navigate` vers le voisin suivant, sinon le précédent ; échec → message, arrêt ;
 2. `appLock.lock('delete')` ; dans un `try … finally { appLock.unlock() }`, étapes 3 à 5 ;
@@ -790,8 +796,8 @@ Une requête d'une session dépassée n'est jamais consommée : changer de table
 **Lot F** (*Note* : `formatVersion` 3 depuis la spec dashboard-theme) :
 - `CONFIG_FORMAT_VERSION = 2`, `SUPPORTED_FORMAT_VERSIONS = [1, 2]`, `ConfigExportDashboard.icon: string`, `ConfigExportInput` idem.
 - **Avant** le `safeParse` strict : si la racine est un objet dont `formatVersion` est un nombre `> 2` → `unsupported_version@formatVersion`, seul problème rapporté (D16, V33).
-- `envelopeSchema` : `icon: v.optional(v.string())` dans le dashboard. Après le parse : `formatVersion` différent de 1 et 2 → `invalid_value` (0, 1,5). Version 1 avec `icon` → `unknown_field` sur `${dPath}.icon` ; version 2 sans `icon` → `missing_field` ; `icon` hors `DASHBOARD_ICON_PATTERN` → `invalid_value`. Icône valide hors liste : acceptée (D11).
-- `ConfigImportPlanDashboard.icon: string` ; version 1 → `DEFAULT_DASHBOARD_ICON`.
+- `envelopeSchema` : `icon: v.optional(v.string())` dans le dashboard. Après le parse : `formatVersion` différent de 1 et 2 → `invalid_value` (0, 1,5). Version 1 avec `icon` → `unknown_field` sur `${dPath}.icon` ; version 2 sans `icon` → `missing_field` ; `icon` hors `DASHBOARD_ICON_PATTERN` → `invalid_value`. Icône valide hors liste : acceptée (D11). *(Formats 1 et 2 refusés depuis le 2026-12-31.)*
+- `ConfigImportPlanDashboard.icon: string` ; version 1 → `DEFAULT_DASHBOARD_ICON`. *(Formats 1 et 2 refusés depuis le 2026-12-31.)*
 - `ConfigTransferService.exportToFile` transmet `dashboard.icon`.
 - `backup.types.ts` : `IMPORT_PROBLEMS` gagne `'invalid_icon'`.
 - Rust : `PlanDashboard.icon: String` (`deny_unknown_fields` conservé) ; `validate_plan` : `is_dashboard_icon_shape` (1 à 32 caractères, `a-z` puis `a-z0-9-`, écrit à la main) sinon `ImportProblem::InvalidIcon` ;
@@ -944,7 +950,7 @@ Autres : `backup.kind.pre-delete` = « Avant suppression d'un tableau » ; `back
 | C41 | Pop-up ouverte puis `Alt+←` | Session changée : pop-up fermée, rien n'est rouvert ensuite |
 | C42 | État V puis suppression du widget | `+` vert, focus sur le bouton |
 | C43 | Fermeture de l'application pendant le V | Le widget est enregistré |
-| C44 | Fichier d'export v1 | Accepté, icône par défaut |
+| C44 | Fichier d'export v1 | Refusé, `old_version` (depuis le 2026-12-31 ; accepté avant) |
 | C45 | Fichier v3 avec champs inconnus | `unsupported_version` seul (nouveau code) |
 | C46 | Fichier v2 lu par l'ancien binaire | Refusé (`unknown_field`) ; message moins clair, assumé (D16) |
 | C47 | Icône valide mais inconnue | Conservée, icône par défaut à l'affichage |
@@ -1263,7 +1269,7 @@ Tests : `validDoc()` en v2 avec `icon` ; v1 sans `icon` → `th-large` ; v1 avec
 
 Acceptation :
 - F1 Aller-retour : nom, icône et grille restitués exactement.
-- F2 Un fichier v1 (fixture littérale) s'importe.
+- F2 Un fichier v1 (fixture littérale) s'importe. *(Formats 1 et 2 refusés depuis le 2026-12-31.)*
 - F3 `deny_unknown_fields` conservé.
 - F4 Ni `dashboard.last` ni clé secrète dans un export.
 
@@ -1308,7 +1314,7 @@ Acceptation :
 - **M14 Poignées.** Survol de l'en-tête : l'icône devient la poignée, sans décalage ; glisser déplace. Survol de la carte : coin bas-droit visible ; tirer redimensionne, jusqu'à la dernière ligne et la dernière colonne, même à 800 × 600 avec un bandeau. Le bouton supprimer et l'ascenseur du corps réagissent normalement ; seuls les 14 × 14 px du coin bas-droit appartiennent à la poignée. Tab sur la poignée : flèches et `Maj+flèches`.
 - **M15 Recherche.** Depuis un tableau, chercher une note d'un autre tableau, Entrée : le tableau s'ouvre, la carte est focalisée et mise en évidence.
 - **M16 `Ctrl+K` et `/`.** Sur un tableau sans barre de recherche, puis depuis Réglages : `Ctrl+K` ouvre le tableau qui en a une et place le curseur dans le champ ; `/` ne fait rien. Sans aucune barre nulle part : rien.
-- **M17 Export et import.** Le fichier exporté a `"formatVersion": 3`, les icônes, les thèmes, et pas de `dashboard.last`. Modifier une icône et un thème, importer : ils reviennent, rechargement. Un ancien fichier v1 ou v2 : accepté ; l'aperçu annonce que les thèmes seront remis par défaut (et les icônes, pour v1). `"formatVersion": 4` : refusé. Pendant un import, barre et page figées sous le voile.
+- **M17 Export et import.** Le fichier exporté a `"formatVersion": 3`, les icônes, les thèmes, et pas de `dashboard.last`. Modifier une icône et un thème, importer : ils reviennent, rechargement. Un ancien fichier v1 ou v2 : refusé, rien ne change (depuis le 2026-12-31). `"formatVersion": 4` : refusé. Pendant un import, barre et page figées sous le voile.
 
 ---
 

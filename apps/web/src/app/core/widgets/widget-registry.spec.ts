@@ -37,11 +37,6 @@ describe('validateDefinition', () => {
     expect(problemsOf({ titleKey: '', descriptionKey: '' })).toHaveLength(2);
   });
 
-  it('rejects an empty removeConfirmKey but accepts an absent or filled one', () => {
-    expect(problemsOf({ removeConfirmKey: '' }).join()).toContain('removeConfirmKey');
-    expect(problemsOf({ removeConfirmKey: 'widgets.notes.removeConfirm' })).toEqual([]);
-  });
-
   it('rejects min > default', () => {
     const size = { min: { w: 3, h: 1 }, default: { w: 2, h: 2 }, max: { w: 4, h: 4 } };
     expect(problemsOf({ size }).join()).toContain('size.w');
@@ -69,6 +64,23 @@ describe('validateDefinition', () => {
   it('rejects an extra migration key', () => {
     const config = { ...fixtureDefinition().config, migrations: { 1: (p: unknown) => p } };
     expect(problemsOf({ config }).join()).toContain('unexpected key 1');
+  });
+
+  it('accepts a definition that no longer reads its oldest versions', () => {
+    const base = { ...fixtureDefinition().config, version: 3 };
+    const step = (p: unknown) => p;
+    expect(problemsOf({ config: { ...base, oldestVersion: 3, migrations: {} } })).toEqual([]);
+    expect(problemsOf({ config: { ...base, oldestVersion: 2, migrations: { 2: step } } })).toEqual(
+      [],
+    );
+    expect(problemsOf({ config: { ...base, oldestVersion: 2, migrations: {} } }).join()).toContain(
+      'missing key 2',
+    );
+    for (const oldestVersion of [0, 1.5, 4]) {
+      expect(problemsOf({ config: { ...base, oldestVersion, migrations: {} } }).join()).toContain(
+        'config.oldestVersion',
+      );
+    }
   });
 
   it('rejects invalid defaults', () => {

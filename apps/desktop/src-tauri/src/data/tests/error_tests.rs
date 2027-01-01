@@ -62,6 +62,7 @@ fn serializes_with_a_snake_case_kind() {
         (DataError::Constraint, "constraint"),
         (DataError::Forbidden, "forbidden"),
         (DataError::LimitReached, "limit_reached"),
+        (DataError::LastDashboard, "last_dashboard"),
         (DataError::Busy, "busy"),
         (DataError::CorruptData, "corrupt_data"),
         (DataError::Unavailable, "unavailable"),

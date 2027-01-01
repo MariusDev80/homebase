@@ -1,10 +1,10 @@
-//! Dashboard commands (spec typed-data-commands 4.5.2). `dashboard_delete` stays in `backup/`
-//! (the only user-requested deletion, with its `pre-delete` archive): there is no `DELETE` here.
+//! Dashboard commands (spec typed-data-commands 4.5.2). There is no `DELETE` here: a dashboard is
+//! deleted by `trash_dashboard` (`data/trash.rs`).
 //! The overflow of a dashboard goes through [`create_with_widgets`], one transaction.
 
 use super::error::DataError;
 use super::widgets::{layout_payload, LayoutItemDto};
-use super::{validate, DataCtx, MAX_DASHBOARDS, MAX_WIDGETS_PER_DASHBOARD};
+use super::{require_live, validate, DataCtx, MAX_DASHBOARDS, MAX_WIDGETS_PER_DASHBOARD};
 use crate::backup::names::is_uuid_shape;
 use crate::backup::BackupState;
 use serde::{Deserialize, Serialize};
@@ -13,21 +13,23 @@ use tauri::State;
 
 const SELECT_ONE_SQL: &str =
     "SELECT id, name, sort_order, icon, theme, theme_version, created_at, updated_at
-       FROM dashboards WHERE id = ?1";
+       FROM live_dashboards WHERE id = ?1";
 const SELECT_ALL_SQL: &str =
     "SELECT id, name, sort_order, icon, theme, theme_version, created_at, updated_at
-       FROM dashboards ORDER BY sort_order, created_at, id";
-const COUNT_SQL: &str = "SELECT COUNT(*) FROM dashboards";
-const INSERT_SQL: &str =
+       FROM live_dashboards ORDER BY sort_order, created_at, id";
+const COUNT_SQL: &str = "SELECT COUNT(*) FROM live_dashboards";
+pub(super) const INSERT_SQL: &str =
     "INSERT INTO dashboards (id, name, sort_order, icon, theme, theme_version, created_at, updated_at)
-       SELECT ?1, ?2, COALESCE(MAX(sort_order) + 1, 0), ?3, ?4, ?5, ?6, ?6 FROM dashboards";
+       SELECT ?1, ?2, COALESCE(MAX(sort_order) + 1, 0), ?3, ?4, ?5, ?6, ?6 FROM live_dashboards";
 const INSERT_IF_NONE_SQL: &str =
     "INSERT INTO dashboards (id, name, sort_order, icon, theme, theme_version, created_at, updated_at)
-       SELECT ?1, ?2, 0, ?3, ?4, ?5, ?6, ?6 WHERE NOT EXISTS (SELECT 1 FROM dashboards)";
-const UPDATE_SQL: &str =
-    "UPDATE dashboards SET name = ?2, icon = ?3, updated_at = ?4 WHERE id = ?1";
+       SELECT ?1, ?2, 0, ?3, ?4, ?5, ?6, ?6 WHERE NOT EXISTS (SELECT 1 FROM live_dashboards)";
+const UPDATE_SQL: &str = "UPDATE dashboards SET name = ?2, icon = ?3, updated_at = ?4
+       WHERE id = ?1 AND EXISTS (SELECT 1 FROM live_dashboards WHERE id = ?1)";
 const UPDATE_THEME_SQL: &str =
-    "UPDATE dashboards SET theme = ?2, theme_version = ?3, updated_at = ?4 WHERE id = ?1";
+    "UPDATE dashboards SET theme = ?2, theme_version = ?3, updated_at = ?4
+       WHERE id = ?1 AND EXISTS (SELECT 1 FROM live_dashboards WHERE id = ?1)";
+const SOURCE_IS_LIVE_SQL: &str = "SELECT EXISTS (SELECT 1 FROM live_dashboards WHERE id = ?1)";
 /// Moves the instances of the source dashboard (`?4`) to the new one (`?1`). The JSON payload is
 /// built by Rust from validated items, never copied from the input.
 pub(crate) const MOVE_TO_NEW_SQL: &str = "UPDATE widget_instances
@@ -40,7 +42,8 @@ FROM (
          json_extract(value, '$.h')  AS h
   FROM json_each(?2)
 ) AS j
-WHERE widget_instances.id = j.id AND widget_instances.dashboard_id = ?4";
+WHERE widget_instances.id = j.id AND widget_instances.dashboard_id = ?4
+  AND widget_instances.id IN (SELECT id FROM live_widgets)";
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -103,12 +106,15 @@ async fn fetch(conn: &mut SqliteConnection, id: &str) -> Result<Option<Dashboard
     Ok(row.map(to_dto))
 }
 
-async fn must_fetch(conn: &mut SqliteConnection, id: &str) -> Result<DashboardDto, DataError> {
+pub(super) async fn must_fetch(
+    conn: &mut SqliteConnection,
+    id: &str,
+) -> Result<DashboardDto, DataError> {
     fetch(conn, id).await?.ok_or(DataError::NotFound)
 }
 
 /// A creation, once checked: id, name (trimmed), icon, theme text and version, in that order.
-struct Checked<'a> {
+pub(super) struct Checked<'a> {
     id: &'a str,
     name: &'a str,
     icon: &'a str,
@@ -116,7 +122,7 @@ struct Checked<'a> {
     theme_version: i64,
 }
 
-fn check_new(input: &DashboardNewDto) -> Result<Checked<'_>, DataError> {
+pub(super) fn check_new(input: &DashboardNewDto) -> Result<Checked<'_>, DataError> {
     validate::new_id(&input.id)?;
     let name = validate::dashboard_name(&input.name)?;
     let icon = input.icon.as_deref().unwrap_or(validate::DEFAULT_ICON);
@@ -131,7 +137,7 @@ fn check_new(input: &DashboardNewDto) -> Result<Checked<'_>, DataError> {
     })
 }
 
-fn bind_insert<'q>(
+pub(super) fn bind_insert<'q>(
     sql: &'static str,
     c: &'q Checked<'q>,
     now: &'q str,
@@ -252,7 +258,8 @@ pub(crate) async fn update_dashboard_theme(
 }
 
 /// T3: creates the "(next)" dashboard and moves the widgets of the source dashboard into it in
-/// one transaction. Nothing is created when anything fails.
+/// one transaction. Nothing is created when anything fails. A source that is missing or in the
+/// trash is a `Constraint`; a source from which nothing moves is a `Conflict`.
 pub(crate) async fn create_with_widgets(
     ctx: &DataCtx,
     input: &DashboardWithWidgetsDto,
@@ -282,6 +289,7 @@ async fn write_with_widgets(
     let now = ctx.now();
     with_conn!(ctx, conn => {
         let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
+        require_live(&mut tx, SOURCE_IS_LIVE_SQL, source).await?;
         bind_insert(INSERT_SQL, checked, &now).execute(&mut *tx).await?;
         let count = sqlx::query_scalar::<_, i64>(COUNT_SQL)
             .fetch_one(&mut *tx)

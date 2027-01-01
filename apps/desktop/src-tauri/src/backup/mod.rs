@@ -11,13 +11,12 @@ pub mod config_transfer;
 mod config_transfer_tests;
 pub mod create;
 pub mod daily;
-pub mod dashboard_delete;
-#[cfg(test)]
-mod dashboard_delete_tests;
 pub mod dialogs;
 pub mod error;
 pub mod external;
 pub mod fsutil;
+#[cfg(test)]
+mod import_trash_tests;
 pub mod list;
 pub mod lock;
 pub mod manifest;
@@ -38,6 +37,9 @@ pub mod startup;
 pub mod status;
 #[cfg(test)]
 pub mod test_support;
+pub mod trash_purge;
+#[cfg(test)]
+mod trash_purge_tests;
 pub mod validate;
 #[cfg(test)]
 mod validate_tests;

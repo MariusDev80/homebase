@@ -286,6 +286,27 @@ describe('parseConfigImport: accepted files', () => {
     expect(first.plan.settings).toEqual([{ key: 'theme', value: '"dark"' }]);
   });
 
+  it('round-trips a widget stored without room, just under the grid', () => {
+    const grid = { x: 4, y: 8, w: 4, h: 4 };
+    const exported = buildConfigExport({
+      exportedAt: '2026-10-22T08:00:00.000Z',
+      dashboards: [
+        {
+          id: DASH,
+          name: 'Accueil',
+          sortOrder: 0,
+          icon: 'star',
+          theme: { cardBody: 'default', cardHeader: 'default' },
+          themeVersion: 1,
+          widgets: [{ ...widget(1), grid, config: { label: 'x' }, configVersion: 1 }],
+        },
+      ],
+      settings: new Map<string, JsonValue>(),
+    });
+    const parsed = expectOk(parseConfigImport(serializeConfigExport(exported), lookup));
+    expect(parsed.plan.dashboards[0].widgets[0].grid).toEqual(grid);
+  });
+
   it('accepts an unknown widget type and keeps its config raw', () => {
     const result = expectOk(
       mutated((d) => d.dashboards[0].widgets.push(widget(3, 'mystery', { whatever: [1, 2] }))),
@@ -393,21 +414,19 @@ describe('parseConfigImport: names (HB_TRIM and code points)', () => {
   });
 });
 
-describe('parseConfigImport: dashboard themes (format 3)', () => {
+describe('parseConfigImport: dashboard themes', () => {
   const setTheme = (d: TestDoc, theme: unknown): void => {
     d.dashboards[0].theme = theme as TestDashboard['theme'];
   };
   const themed = (theme: unknown) => mutated((d) => setTheme(d, theme));
   const DEFAULTS = '{"cardBody":"default","cardHeader":"default"}';
 
-  it('keeps a valid theme and its version, and does not reset themes', () => {
+  it('keeps a valid theme and its version', () => {
     const value = expectOk(
       themed({ version: 1, data: { cardBody: 'lavender', cardHeader: 'default' } }),
     );
     expect(value.plan.dashboards[0].theme).toBe('{"cardBody":"lavender","cardHeader":"default"}');
     expect(value.plan.dashboards[0].themeVersion).toBe(1);
-    expect(value.resetsThemes).toBe(false);
-    expect(value.resetsIcons).toBe(false);
   });
 
   it('normalizes an empty object and keeps an unknown tint as is', () => {
@@ -422,33 +441,7 @@ describe('parseConfigImport: dashboard themes (format 3)', () => {
     expect(value.plan.dashboards[0].themeVersion).toBe(2);
   });
 
-  it('gives formats 1 and 2 the default theme and announces it', () => {
-    for (const format of [1, 2]) {
-      const value = expectOk(
-        mutated((d) => {
-          d.formatVersion = format;
-          Reflect.deleteProperty(d.dashboards[0], 'theme');
-          if (format === 1) Reflect.deleteProperty(d.dashboards[0], 'icon');
-        }),
-      );
-      expect(value.plan.dashboards[0].theme, String(format)).toBe(DEFAULTS);
-      expect(value.plan.dashboards[0].themeVersion).toBe(1);
-      expect(value.resetsThemes).toBe(true);
-      expect(value.resetsIcons).toBe(format === 1);
-    }
-  });
-
-  it('refuses a theme in formats 1 and 2', () => {
-    expect(
-      issuesOf(
-        mutated((d) => {
-          d.formatVersion = 2;
-        }),
-      ),
-    ).toEqual(['unknown_field@dashboards[0].theme']);
-  });
-
-  it('refuses a missing theme in format 3', () => {
+  it('refuses a missing theme', () => {
     expect(issuesOf(mutated((d) => Reflect.deleteProperty(d.dashboards[0], 'theme')))).toEqual([
       'missing_field@dashboards[0].theme',
     ]);
@@ -513,6 +506,19 @@ describe('parseConfigImport: refused files', () => {
     ).toEqual(['unsupported_version@formatVersion']);
   });
 
+  it('refuses formats 1 and 2, and only reports that', () => {
+    for (const format of [1, 2]) {
+      const old = mutated((d) => {
+        d.formatVersion = format;
+        Reflect.deleteProperty(d.dashboards[0], 'theme');
+        if (format === 1) Reflect.deleteProperty(d.dashboards[0], 'icon');
+      });
+      expect(issuesOf(old), String(format)).toEqual(['old_version@']);
+      // Also when the content is the one of the current format.
+      expect(issuesOf(mutated((d) => (d.formatVersion = format)))).toEqual(['old_version@']);
+    }
+  });
+
   it('refuses other invalid versions and a wrong format', () => {
     expect(issuesOf(mutated((d) => (d.formatVersion = 0)))).toEqual([
       'invalid_value@formatVersion',
@@ -566,18 +572,7 @@ describe('parseConfigImport: refused files', () => {
     ).toEqual(['unknown_field@dashboards[0].widgets[0].config.x']);
   });
 
-  it('reads icons by format version', () => {
-    const v1 = (change: (d: TestDoc) => void = () => undefined) =>
-      mutated((d) => {
-        d.formatVersion = 1;
-        Reflect.deleteProperty(d.dashboards[0], 'icon');
-        Reflect.deleteProperty(d.dashboards[0], 'theme');
-        change(d);
-      });
-    expect(expectOk(v1()).plan.dashboards[0].icon).toBe('th-large');
-    expect(issuesOf(v1((d) => (d.dashboards[0].icon = 'star')))).toEqual([
-      'unknown_field@dashboards[0].icon',
-    ]);
+  it('refuses a missing or malformed icon', () => {
     expect(issuesOf(mutated((d) => Reflect.deleteProperty(d.dashboards[0], 'icon')))).toEqual([
       'missing_field@dashboards[0].icon',
     ]);
@@ -981,8 +976,6 @@ describe('buildImportPreview', () => {
       },
       unknownTypes: ['mystery'],
       futureVersions: 2,
-      resetsThemes: true,
-      resetsIcons: true,
     };
   }
 
@@ -1014,8 +1007,6 @@ describe('buildImportPreview', () => {
       settings: 3,
       unknownTypes: ['mystery'],
       futureVersions: 2,
-      resetsThemes: true,
-      resetsIcons: true,
       removedDashboards: 0,
       removedWidgets: 0,
       replacedWidgets: 0,

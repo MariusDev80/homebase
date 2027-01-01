@@ -1,6 +1,7 @@
 import { InjectionToken, Signal, inject, signal } from '@angular/core';
 import { DataError } from '../../data';
 import type { JsonObject, WidgetInstanceRecord } from '../../data';
+import type { PendingWrites } from './pending-writes';
 import { serializeConfig } from './widget-config';
 import type { ConfigErrorReason } from './widget-config';
 import type {
@@ -77,6 +78,8 @@ export function createWidgetContext<TConfig extends JsonObject>(params: {
   readonly initialConfig: TConfig;
   readonly size: Signal<GridSize>;
   readonly writer: WidgetConfigWriter;
+  /** A write in progress is awaited by `flushAll`. */
+  readonly pendingWrites: Pick<PendingWrites, 'register'>;
 }): WidgetContext<TConfig> {
   const { record, definition, writer } = params;
   const config = signal<TConfig>(params.initialConfig);
@@ -109,6 +112,16 @@ export function createWidgetContext<TConfig extends JsonObject>(params: {
     writing = false;
   }
 
+  /**
+   * Registered only while the chain runs: nothing is left behind, and a write made while the
+   * widget is destroyed is covered too.
+   */
+  function start(job: WriteJob<TConfig>): void {
+    const chain = drain(job);
+    const unregister = params.pendingWrites.register(() => chain);
+    void chain.finally(unregister);
+  }
+
   return {
     instanceId: record.id,
     type: definition.type,
@@ -130,7 +143,7 @@ export function createWidgetContext<TConfig extends JsonObject>(params: {
             waiters: [...(pending?.waiters ?? []), waiter],
           };
         } else {
-          void drain({
+          start({
             config: serialized.config,
             version: serialized.version,
             waiters: [waiter],

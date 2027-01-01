@@ -14,7 +14,6 @@ describe('goalsWidget', () => {
     expect(goalsWidget.permissions).toEqual([]);
     expect(goalsWidget.config.version).toBe(1);
     expect(goalsWidget.maxInstances).toBeUndefined();
-    expect(goalsWidget.removeConfirmKey).toBeUndefined();
   });
 
   it('has defaults that validate', () => {

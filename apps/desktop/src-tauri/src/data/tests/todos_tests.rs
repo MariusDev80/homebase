@@ -12,7 +12,7 @@ use crate::data::todos::{
     shift_repeat_due, update_todo, TodoChangesDto, TodoDto, TodoHitDto, TodoListDto,
     TodoListNewDto, TodoNewDto,
 };
-use crate::data::widgets::delete_widget;
+use crate::data::trash::{erase_groups, trash_one_widget, Selection};
 use crate::data::DataCtx;
 
 const MISSING: u32 = 0xff;
@@ -1044,6 +1044,13 @@ fn overdue_refuses_invalid_arguments_before_the_disk() {
     assert!(run(list_overdue(&f.ctx, "2026-11-20", 1000)).is_ok());
 }
 
+/// Removes a widget for good the way the application does: trash, then erasure of the group.
+fn erase_widget(f: &Fixture, group: u32, widget: u32) {
+    run(trash_one_widget(&f.ctx, &uid(group), &uid(widget))).expect("trash");
+    let groups = [uid(group)];
+    assert_eq!(run(erase_groups(&f.ctx, Selection::Ids(&groups))), Ok(1));
+}
+
 /// TS: "cascades: instance deletion removes its list and todos, keeping others".
 #[test]
 fn instance_deletion_removes_its_list_and_todos_keeping_others() {
@@ -1052,7 +1059,7 @@ fn instance_deletion_removes_its_list_and_todos_keeping_others() {
     owned_list(&f, OTHER_LIST, 11);
     add(&f, 1, LIST, "A");
     add(&f, 2, OTHER_LIST, "B");
-    assert_eq!(run(delete_widget(&f.ctx, &uid(10))), Ok(true));
+    erase_widget(&f, 990, 10);
     assert_eq!(run(get_list_for_widget(&f.ctx, &uid(10))), Ok(None));
     assert!(items(&f, LIST).is_empty());
     assert_eq!(items(&f, OTHER_LIST).len(), 1);

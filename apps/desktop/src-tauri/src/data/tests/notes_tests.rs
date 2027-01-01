@@ -8,7 +8,7 @@ use crate::data::error::DataError;
 use crate::data::notes::{
     create_note, delete_note, get_note, search_notes, update_note, NoteDto, NoteHitDto, NoteNewDto,
 };
-use crate::data::widgets::delete_widget;
+use crate::data::trash::{erase_groups, trash_one_widget, Selection};
 
 const MISSING: u32 = 0xff;
 
@@ -239,13 +239,20 @@ fn stores_the_owning_instance_id() {
     assert_eq!(read.widget_instance_id, Some(uid(10)));
 }
 
+/// Removes a widget for good the way the application does: trash, then erasure of the group.
+fn erase_widget(f: &Fixture, group: u32, widget: u32) {
+    run(trash_one_widget(&f.ctx, &uid(group), &uid(widget))).expect("trash");
+    let groups = [uid(group)];
+    assert_eq!(run(erase_groups(&f.ctx, Selection::Ids(&groups))), Ok(1));
+}
+
 /// TS: "deletes the note with its widget instance".
 #[test]
 fn deletes_the_note_with_its_widget_instance() {
     let f = Fixture::create();
     owned(&f, 1, 10);
     owned(&f, 2, 11);
-    assert_eq!(run(delete_widget(&f.ctx, &uid(10))), Ok(true));
+    erase_widget(&f, 990, 10);
     assert_eq!(run(get_note(&f.ctx, &uid(1))), Ok(None));
     assert!(run(get_note(&f.ctx, &uid(2))).expect("get").is_some());
 }
@@ -266,7 +273,7 @@ fn keeps_standalone_notes_when_an_instance_is_deleted() {
     let f = Fixture::create();
     add(&f, 1, "", "");
     owned(&f, 2, 10);
-    assert_eq!(run(delete_widget(&f.ctx, &uid(10))), Ok(true));
+    erase_widget(&f, 990, 10);
     assert!(run(get_note(&f.ctx, &uid(1))).expect("get").is_some());
 }
 

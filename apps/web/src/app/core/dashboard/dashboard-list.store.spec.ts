@@ -8,7 +8,6 @@ import {
 import { FakeDashboardRepository } from '../testing/fake-dashboard.repository';
 import { FakeSettingsRepository } from '../testing/fake-settings.repository';
 import { FakeWidgetInstanceRepository } from '../testing/fake-widget-instance.repository';
-import { PendingWrites } from '../widgets/pending-writes';
 import {
   DashboardLimitError,
   DashboardListStore,
@@ -96,7 +95,7 @@ describe('DashboardListStore', () => {
       await expect(store.defaultTargetId()).resolves.toBeNull();
       await store.load('Accueil');
       dashboards.items.length = 0;
-      await store.afterRemoval();
+      await store.reload();
       await expect(store.defaultTargetId()).resolves.toBeNull();
     });
   });
@@ -105,7 +104,7 @@ describe('DashboardListStore', () => {
     const { store, dashboards } = setup();
     await store.load('Accueil');
     for (let i = 1; i < MAX_DASHBOARDS; i++) await dashboards.create({ name: `T${i}` });
-    await store.afterRemoval();
+    await store.reload();
     expect(store.dashboards()).toHaveLength(MAX_DASHBOARDS);
     expect(store.canCreate()).toBe(false);
     await expect(store.create({ name: 'Trop', icon: 'home' })).rejects.toBeInstanceOf(
@@ -124,21 +123,6 @@ describe('DashboardListStore', () => {
       ['Accueil', 'th-large'],
       ['Travail', 'code'],
     ]);
-  });
-
-  it('counts the widgets of a dashboard', async () => {
-    const { store, instances, dashboards } = setup();
-    await store.load('Accueil');
-    instances.seed({ dashboardId: dashboards.items[0].id });
-    instances.seed({ dashboardId: dashboards.items[0].id });
-    await expect(store.countWidgets(dashboards.items[0].id)).resolves.toBe(2);
-  });
-
-  it('prepareRemoval flushes the pending writes', async () => {
-    const { store } = setup();
-    const flush = vi.spyOn(TestBed.inject(PendingWrites), 'flushAll');
-    await store.prepareRemoval();
-    expect(flush).toHaveBeenCalledTimes(1);
   });
 
   it('rememberOpened writes the setting and never rejects', async () => {
@@ -183,7 +167,7 @@ describe('DashboardListStore', () => {
     const { store, dashboards } = setup();
     await store.load('Accueil');
     for (let i = 1; i < MAX_DASHBOARDS; i++) await dashboards.create({ name: `T${i}` });
-    await store.afterRemoval();
+    await store.reload();
     const spy = vi.spyOn(dashboards, 'createWithWidgets');
     await expect(
       store.createWithWidgets({ name: 'x', icon: 'home' }, 's', [

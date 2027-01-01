@@ -20,6 +20,4 @@ export const notesWidget = defineWidget<NotesConfig>({
     migrations: {},
   },
   permissions: [],
-  // The note is deleted with the widget (ADR-001 amendment: removeConfirmKey).
-  removeConfirmKey: 'widgets.notes.removeConfirm',
 });

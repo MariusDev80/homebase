@@ -185,7 +185,7 @@ On reprend exactement les formes de l'ADR-003 §8.9 : `src/time/{clock,formats,e
 |---|---|
 | `pre-migration` (base seule) | Base présente, avec une version ≥ 1 et inférieure à celle du binaire. **Base absente : rien, pas de marqueur.** En cas d'échec, le démarrage continue et le marqueur `pre-migration-failed` est posé |
 | `pre-restore` (complète), `pre-import` (base seule) | Avant les deux opérations destructrices |
-| `pre-delete` (base seule) | Juste avant la suppression d'un tableau de bord (commande `dashboard_delete`), après contrôle que le tableau existe et n'est pas le dernier ; son échec annule la suppression |
+| `pre-delete` (base seule) | Juste avant un effacement définitif de la corbeille (commande `trash_purge`, spec trash) ; son échec annule l'effacement. La mise en corbeille et l'effacement automatique après 30 jours n'en prennent pas |
 | `daily` (complète, décision de Marius) | Fil Rust : 2 min après le démarrage, puis toutes les heures. Une sauvegarde est faite si aucune archive complète **non endommagée** n'a moins de 24 h. Un échec est enregistré dans `lastAutoError` |
 
 ### D8. R6 : base absente alors que des sauvegardes existent
@@ -195,7 +195,7 @@ Détecté avant le plugin SQL : marqueur `db-missing.json`, bandeau d'alerte et 
 ### D9. Export et import JSON de la configuration (décisions de Marius)
 
 - **Périmètre** : dashboards, widgets (format de l'ADR-001 §3.5) et `settings`. Les notes, tâches et raccourcis sont exclus.
-- **Champs obligatoires** : `format`, `formatVersion` (3 ; 1 et 2 acceptés en lecture), `exportedAt`, `dashboards` et `settings` (objet, éventuellement vide). L'enveloppe est stricte.
+- **Champs obligatoires** : `format`, `formatVersion` (3, seule version lue), `exportedAt`, `dashboards` et `settings` (objet, éventuellement vide). L'enveloppe est stricte.
 - **Import par remplacement par identifiant** :
   - les lignes existantes sont mises à jour en place, y compris une instance qui change de dashboard ;
   - un `widgetType` différent entraîne la suppression puis la recréation de l'instance ;
@@ -556,7 +556,7 @@ Les nombres de suppressions viennent de l'aperçu côté front (§4.12), pas de 
 
 **Analyse** (`parseConfigImport(text, lookup)`, front) :
 - `JSON.parse`, sinon `invalid_json`.
-- Enveloppe en `v.strictObject` : `format` (littéral) ; `formatVersion`, lu avant la validation stricte (supérieur à 3 → `unsupported_version` ; autre valeur que 1, 2 ou 3 → `invalid_value`) ; `exportedAt` obligatoire, au format `InstantIso` ; `dashboards` et `settings` obligatoires. Champ manquant → `missing_field` ; champ inconnu → `unknown_field`. Les dashboards et les widgets sont eux aussi validés en `v.strictObject`.
+- Enveloppe en `v.strictObject` : `format` (littéral) ; `formatVersion`, lu avant la validation stricte (supérieur à 3 → `unsupported_version` ; 1 ou 2 → `old_version`, seul problème rapporté ; autre valeur que 3 → `invalid_value`) ; `exportedAt` obligatoire, au format `InstantIso` ; `dashboards` et `settings` obligatoires. Champ manquant → `missing_field` ; champ inconnu → `unknown_field`. Les dashboards et les widgets sont eux aussi validés en `v.strictObject`.
 - Contrôles du §4.3 ; UUID en minuscules, uniques ; `name` passé par `hbTrim` avant le contrôle de longueur.
 - Type de widget connu, selon le résultat de `resolveConfig` :
   - `ok` → `serializeConfig` ;
@@ -626,6 +626,10 @@ interface ConfigImportPlan {
 
 **Amendement (spec dashboard-theme, 2026-11-09)** : `formatVersion` passe à 3. `dashboards[].theme = { version, data }` y est obligatoire ; absent en versions 1 et 2, où le plan reçoit le thème par défaut et l'aperçu l'annonce (`resetsThemes`). Analyse : `resolveConfig` avec `DASHBOARD_THEME_SPEC` ; `future-version` → objet brut conservé ; autre invalide → `invalid_value` ; objet sérialisé ≤ 4 096 points de code. `ConfigImportPlan.dashboards[]` porte toujours `theme` (objet JSON sérialisé) et `themeVersion` ; `validate_plan` contrôle objet, taille et version 1 à 10 000 (`invalid_theme`) ; `UPSERT_DASHBOARD` écrit `theme` et `theme_version`.
 
+**Amendement (2026-12-31)** : les formats 1 et 2 ne sont plus lus (Marius, 2026-12-31 : aucune donnée à reprendre avant la fin de la phase 6). L'analyse les refuse en `old_version`, avant la validation stricte et avant toute lecture des données. `resetsThemes`, `resetsIcons` et leurs lignes d'aperçu disparaissent. Restent le numéro de format, le refus d'un format plus récent, et la conservation des configs et thèmes de version future. Limite : un Calendrier resté en version 1 (« Configuration invalide ») est exporté tel quel, et le fichier est alors refusé à l'import (`invalid_config`) ; le réinitialiser, puis exporter de nouveau.
+
+**Amendement (spec trash §5.2, 2026-12-31)** : l'import n'efface plus ni tableau ni widget. Ce qu'il remplace part à la corbeille, en un seul groupe d'origine `import` ; l'ordre SQL de l'étape 3 ci-dessus est remplacé par celui de `trash.md` §5.2. `ImportOutcome` gagne `trashGroupId` (`null` si rien n'est remplacé) et `trashed`. La corbeille n'a pas de limite de nombre.
+
 ### 4.13 Erreurs
 
 ```rust
@@ -656,7 +660,7 @@ pub enum ImportProblem { NotConfig, NotUtf8, NoDashboard, TooManyDashboards, Too
     InvalidConfigVersion, InvalidIcon, InvalidTheme, InvalidSettingKey, SecretSetting, InvalidSettingValue, Constraint }
 ```
 
-- `BackupError::LastDashboard` (`last_dashboard`), renvoyé par `dashboard_delete`.
+- ~~`BackupError::LastDashboard`~~ : retiré avec `dashboard_delete` (spec trash, C4).
 - `ImportProblem::InvalidTheme` (`invalid_theme`), renvoyé par `validate_plan` pour un thème de tableau qui n'est pas un objet, trop long ou de version hors 1 à 10 000 (spec dashboard-theme).
 - `StorageFull` → `DiskFull` (S6) ; `sqlx::Error` → `Database`.
 - Messages bruts : seulement dans `eprintln!`.
@@ -741,7 +745,7 @@ backup.kind.daily               Quotidienne
 backup.kind.pre-migration       Avant mise à jour
 backup.kind.pre-restore         Avant restauration
 backup.kind.pre-import          Avant import
-backup.kind.pre-delete          Avant suppression d'un tableau
+backup.kind.pre-delete          Avant une suppression définitive
 backup.label.dbOnly             Base seulement
 backup.label.damaged            Endommagée
 backup.label.tooNew             Version plus récente
@@ -887,7 +891,7 @@ configTransfer.issues.<chaque code d'issue>      message court
 - **M6** (*Amendement (spec restore-native-confirm, 2026-12-29)* : voir aussi M-RN-1 à M-RN-4 de `docs/specs/restore-native-confirm.md`) « Restaurer depuis un fichier… » avec ce fichier : le résumé s'affiche, puis la restauration fonctionne. Avec un `.zip` quelconque : message d'archive invalide.
 - **M7** Après M3, un seul processus Homebase (Gestionnaire des tâches) et une seule icône dans la zone de notification. Refaire M3 après avoir masqué la fenêtre dans la zone de notification puis l'avoir rouverte : le comportement est identique.
 - **M8** Quitter, renommer `homebase.db` en `homebase.db.bak`, relancer : le bandeau « Aucune base… » s'affiche, et le lien mène à la carte. Restaurer la dernière sauvegarde.
-- **M9** Exporter la configuration (le JSON ne contient aucune clé de jeton), déplacer un widget, puis importer : la position d'origine revient et les tâches sont conservées. `"formatVersion": 4` est refusé. Un `.json` quelconque est refusé (`not_config`) et son contenu n'est pas affiché.
+- **M9** Exporter la configuration (le JSON ne contient aucune clé de jeton), déplacer un widget, puis importer : la position d'origine revient et les tâches sont conservées. `"formatVersion": 4` est refusé, et 1 ou 2 aussi, avec un message sur l'ancienne version. Un `.json` quelconque est refusé (`not_config`) et son contenu n'est pas affiché.
 - **M10** À la migration V4 : une sauvegarde « Avant mise à jour » (base seule) est créée au premier lancement. Exécutée avec la spec dashboards-sidebar (M10 de cette spec).
 - **M11** Application quittée : créer `<racine>\restore-rollback\` contenant un fichier `x.txt` (sans `restore-info.json`), puis lancer. Un message natif s'affiche, l'application ne démarre pas, et aucune base n'est créée ni modifiée. Supprimer le dossier et relancer : l'application démarre normalement, et `startup-blocked.json` a disparu (S14).
 
@@ -1213,7 +1217,7 @@ core/backup/index.ts
 **Tests** :
 - Export : ordre, forme, clé secrète écartée.
 - Aller-retour avec les fixtures du registre.
-- Refus : `formatVersion: 4` ; champ inconnu ; `settings` ou `exportedAt` absent (`missing_field`) ; `exportedAt` mal formé ; id en majuscules ; doublon ; 0 ou 101 dashboards ; `w = 0` ; `x = 1.5` ; config invalide (chemin `dashboards[0].widgets[1].config`) ; `maxInstances` dépassé ; clé secrète ; `Bad Key`.
+- Refus : `formatVersion: 4` ; `formatVersion` 1 ou 2 (`old_version`, rien ne change) ; champ inconnu ; `settings` ou `exportedAt` absent (`missing_field`) ; `exportedAt` mal formé ; id en majuscules ; doublon ; 0 ou 101 dashboards ; `w = 0` ; `x = 1.5` ; config invalide (chemin `dashboards[0].widgets[1].config`) ; `maxInstances` dépassé ; clé secrète ; `Bad Key`.
 - Cas acceptés : type inconnu ; `future-version` ; migration v1 → v3.
 - `hbTrim` (U+00A0, U+FEFF, U+0085), y compris la normalisation unique d'un nom stocké avec des espaces de bord.
 - `__proto__` à la racine, dans `data` (type connu et type inconnu) et dans `settings` : `({} as Record<string, unknown>)['polluted'] === undefined`.

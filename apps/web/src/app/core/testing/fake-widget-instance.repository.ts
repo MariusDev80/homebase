@@ -146,12 +146,4 @@ export class FakeWidgetInstanceRepository implements WidgetInstanceRepository {
       );
     return matches[0] ?? null;
   }
-
-  async remove(id: string): Promise<boolean> {
-    await this.check();
-    const index = this.items.findIndex((i) => i.id === id);
-    if (index < 0) return false;
-    this.items.splice(index, 1);
-    return true;
-  }
 }

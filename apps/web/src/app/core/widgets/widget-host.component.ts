@@ -16,17 +16,18 @@ import {
   viewChild,
 } from '@angular/core';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
-import { ConfirmationService } from 'primeng/api';
-import { ConfirmDialog } from 'primeng/confirmdialog';
 import type { WidgetInstanceRecord } from '../../data';
 import { DashboardStore } from '../dashboard/dashboard.store';
 import { DRAG_HANDLE_CLASS } from '../dashboard/grid-adapter';
 import { WidgetAddFlow } from '../dashboard/widget-add-flow';
 import { WidgetFocus } from '../dashboard/widget-focus';
+import { TrashService } from '../trash/trash.service';
 import { clampGrid } from './grid';
+import { PendingWrites } from './pending-writes';
 import { resolveConfig } from './widget-config';
 import type { ConfigErrorReason } from './widget-config';
 import { WIDGET_CONTEXT, createWidgetContext } from './widget-context';
+import { WidgetMenuComponent, type WidgetMenuItem } from './widget-menu.component';
 import { WidgetRegistry } from './widget-registry';
 
 type WidgetHostState =
@@ -42,9 +43,7 @@ type WidgetHostState =
 
 @Component({
   selector: 'app-widget-host',
-  imports: [NgComponentOutlet, TranslocoPipe, ConfirmDialog],
-  // Own service instance: the dialog below only reacts to this host's confirmations.
-  providers: [ConfirmationService],
+  imports: [NgComponentOutlet, TranslocoPipe, WidgetMenuComponent],
   templateUrl: './widget-host.component.html',
   host: { class: 'block h-full min-h-0' },
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -56,8 +55,9 @@ export class WidgetHostComponent {
   private readonly registry = inject(WidgetRegistry);
   private readonly store = inject(DashboardStore);
   private readonly parentInjector = inject(Injector);
-  private readonly removeButton = viewChild<ElementRef<HTMLButtonElement>>('removeButton');
-  private readonly confirmation = inject(ConfirmationService);
+  private readonly menuButton = viewChild<ElementRef<HTMLButtonElement>>('menuButton');
+  private readonly trash = inject(TrashService);
+  private readonly pendingWrites = inject(PendingWrites);
   private readonly transloco = inject(TranslocoService);
   private readonly widgetFocus = inject(WidgetFocus);
   private readonly addFlow = inject(WidgetAddFlow);
@@ -74,6 +74,26 @@ export class WidgetHostComponent {
   private buildToken = 0;
 
   protected readonly definition = computed(() => this.registry.get(this.instance().widgetType));
+  /** Name of the widget (title bar, menu label, undo banner). */
+  protected readonly name = computed(() => {
+    const key = this.definition()?.titleKey;
+    return key ? this.transloco.translate(key) : this.instance().widgetType;
+  });
+  protected readonly menuLabel = computed(() =>
+    this.transloco.translate('widgetHost.menu.label', { name: this.name() }),
+  );
+  protected readonly menuItems = computed<readonly WidgetMenuItem[]>(() => [
+    {
+      id: 'remove',
+      label: this.transloco.translate('widgetHost.menu.remove'),
+      icon: 'pi pi-trash',
+      role: 'menuitem',
+    },
+  ]);
+  /** Rectangle of the menu button while the menu is open, else null. */
+  protected readonly menuAnchor = signal<DOMRect | null>(null);
+  /** The card is frozen while it is being deleted, so that no keystroke is lost. */
+  protected readonly deleting = signal(false);
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {
@@ -147,6 +167,7 @@ export class WidgetHostComponent {
       initialConfig: resolved.config,
       size,
       writer: this.store,
+      pendingWrites: this.pendingWrites,
     });
     const injector = Injector.create({
       providers: [{ provide: WIDGET_CONTEXT, useValue: context }],
@@ -161,7 +182,8 @@ export class WidgetHostComponent {
     this.attempt.update((n) => n + 1);
   }
 
-  protected readonly actionFailed = signal(false);
+  /** i18n key of the failure of the last action of the card. */
+  protected readonly actionError = signal(false);
   /** Polite live-region text after a keyboard move/resize. */
   protected readonly announcement = signal('');
 
@@ -184,45 +206,45 @@ export class WidgetHostComponent {
     );
   }
 
-  /** Asks for confirmation first; cancelling (button or Escape) changes nothing. */
-  protected remove(): void {
-    const t = (key: string): string => this.transloco.translate(key);
-    this.confirmation.confirm({
-      header: t('widgetHost.confirmRemove.header'),
-      message: t(this.definition()?.removeConfirmKey ?? 'widgetHost.confirmRemove.message'),
-      icon: 'pi pi-exclamation-triangle',
-      acceptLabel: t('widgetHost.confirmRemove.accept'),
-      rejectLabel: t('widgetHost.confirmRemove.reject'),
-      acceptButtonProps: { severity: 'danger' },
-      rejectButtonProps: { severity: 'secondary', outlined: true },
-      defaultFocus: 'reject',
-      // Cancel button + Escape are enough: no unlabeled close icon.
-      closable: false,
-      // Cancel/Escape: focus goes back to the trash button. On accept the host is destroyed;
-      // the focus then goes to the add-widget button of the sidebar.
-      reject: () => this.removeButton()?.nativeElement.focus(),
-      accept: () => void this.removeInstance(),
-    });
+  protected toggleMenu(): void {
+    const button = this.menuButton()?.nativeElement;
+    this.menuAnchor.set(this.menuAnchor() || !button ? null : button.getBoundingClientRect());
+  }
+
+  protected onMenuChoice(id: string): void {
+    if (id === 'remove') void this.deleteWidget();
   }
 
   protected async reset(): Promise<void> {
     await this.runAction(() => this.store.resetConfig(this.instance().id));
   }
 
-  /** Removes the widget, then hands the focus to the add-widget button of the sidebar. */
-  private async removeInstance(): Promise<void> {
-    const removed = await this.runAction(() => this.store.remove(this.instance().id));
-    if (removed) this.addFlow.focusTrigger();
+  /** Moves the widget to the trash, then hands the focus to the add-widget button. */
+  private async deleteWidget(): Promise<void> {
+    if (this.deleting()) return;
+    this.deleting.set(true);
+    const deleted = await this.runAction(() =>
+      this.trash.trashWidget(this.instance(), this.name()),
+    );
+    this.deleting.set(false);
+    if (deleted) {
+      this.addFlow.focusTrigger();
+    } else {
+      // Once the card is no longer inert.
+      afterNextRender(() => this.menuButton()?.nativeElement.focus(), {
+        injector: this.parentInjector,
+      });
+    }
   }
 
   private async runAction(action: () => Promise<void>): Promise<boolean> {
-    this.actionFailed.set(false);
+    this.actionError.set(false);
     try {
       await action();
       return true;
     } catch (error: unknown) {
       console.error('Widget action failed', error);
-      this.actionFailed.set(true);
+      this.actionError.set(true);
       return false;
     }
   }

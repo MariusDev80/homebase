@@ -1,7 +1,11 @@
 import { provideRouter } from '@angular/router';
 import { TestBed } from '@angular/core/testing';
 import { ApplicationInitStatus } from '@angular/core';
-import { SETTINGS_REPOSITORY } from '../../data';
+import { DASHBOARD_REPOSITORY, SETTINGS_REPOSITORY, WIDGET_INSTANCE_REPOSITORY } from '../../data';
+import { TRASH_REPOSITORY } from '../../data/trash.tokens';
+import { FakeDashboardRepository } from '../../core/testing/fake-dashboard.repository';
+import { FakeTrashRepository } from '../../core/testing/fake-trash.repository';
+import { FakeWidgetInstanceRepository } from '../../core/testing/fake-widget-instance.repository';
 import { NET_ACCESS_REPOSITORY } from '../../data/net.tokens';
 import { FakeNetAccessRepository } from '../../core/testing/fake-net-access.repository';
 import { provideAppI18n } from '../../core/i18n';
@@ -11,6 +15,16 @@ import { SPIKE_TOOLS_ENABLED, SystemService } from '../../core/system';
 import { UserTimeZone } from '../../core/time';
 import { BackupService, ConfigTransferService } from '../../core/backup';
 import { SettingsPage } from './settings.page';
+
+function trashProviders() {
+  const dashboards = new FakeDashboardRepository();
+  const instances = new FakeWidgetInstanceRepository();
+  return [
+    { provide: DASHBOARD_REPOSITORY, useValue: dashboards },
+    { provide: WIDGET_INSTANCE_REPOSITORY, useValue: instances },
+    { provide: TRASH_REPOSITORY, useValue: new FakeTrashRepository(dashboards, instances) },
+  ];
+}
 
 describe('SettingsPage system section', () => {
   function setup(opts: { available: boolean; autostart?: boolean; spikeTools?: boolean }) {
@@ -27,6 +41,7 @@ describe('SettingsPage system section', () => {
         { provide: BackupService, useValue: { isAvailable: () => false } },
         { provide: ConfigTransferService, useValue: { isAvailable: () => false } },
         { provide: SETTINGS_REPOSITORY, useValue: new FakeSettingsRepository() },
+        ...trashProviders(),
         { provide: NET_ACCESS_REPOSITORY, useValue: new FakeNetAccessRepository() },
         { provide: SYSTEM_TIME_ZONE_READER, useValue: () => 'Europe/Paris' },
         { provide: SystemService, useValue: system },
@@ -123,6 +138,7 @@ describe('SettingsPage time zone section', () => {
         { provide: BackupService, useValue: { isAvailable: () => false } },
         { provide: ConfigTransferService, useValue: { isAvailable: () => false } },
         { provide: SETTINGS_REPOSITORY, useValue: repo },
+        ...trashProviders(),
         { provide: SYSTEM_TIME_ZONE_READER, useValue: () => system },
         {
           provide: SUPPORTED_TIME_ZONES_READER,

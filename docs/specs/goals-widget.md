@@ -153,7 +153,7 @@ CREATE TABLE goals (
 ```
 - La contrainte de `id` est exactement la forme `8-4-4-4-12` minuscule (`is_uuid_shape`, regex UUID du front).
 - `src/db.rs` : `version: 11, description: "goals"` ; `checksums.json` : SHA-256 du fichier.
-- Pas de clé étrangère : la table est indépendante des widgets (GD4) et des tableaux (`dashboard_delete` ne la touche pas).
+- Pas de clé étrangère : la table est indépendante des widgets (GD4) et des tableaux (supprimer un tableau ne la touche pas).
 
 ---
 
@@ -357,7 +357,7 @@ export const goalsWidget = defineWidget<GoalsConfig>({
   permissions: [],
 });
 ```
-Enregistrement dans `widgets/widgets.providers.ts` (ordre alphabétique). Pas de `maxInstances`, pas de `removeConfirmKey` (GD4 : rien n'est supprimé avec le widget).
+Enregistrement dans `widgets/widgets.providers.ts` (ordre alphabétique). Pas de `maxInstances` (GD4 : rien n'est supprimé avec le widget).
 
 ### 6.2 Fichiers
 ```

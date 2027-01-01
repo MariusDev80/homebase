@@ -9,8 +9,8 @@ import { toNote, type NoteHitWire, type NoteWire } from './wire';
 export class TauriNoteRepository implements NoteRepository {
   constructor(private readonly newId: IdGenerator) {}
 
-  async get(id: string): Promise<Note | null> {
-    const row = await invokeCommand<NoteWire | null>('note_get', { id });
+  async getForInstance(widgetInstanceId: string): Promise<Note | null> {
+    const row = await invokeCommand<NoteWire | null>('note_for_widget', { widgetInstanceId });
     return row === null || row === undefined ? null : toNote(row);
   }
 

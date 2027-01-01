@@ -10,6 +10,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { provideAppI18n } from '../i18n';
 
+import { UndoNotice } from '../trash/undo-notice';
 import { LayoutComponent } from './layout.component';
 
 /** No root provider for the repositories: the layout loads the list of dashboards. */
@@ -26,6 +27,8 @@ describe('LayoutComponent', () => {
     TestBed.configureTestingModule({
       providers: [provideAppI18n(), provideRouter([]), ...fakeRepositories()],
     });
+    TestBed.configureTestingModule({ imports: [LayoutComponent] });
+    await TestBed.compileComponents();
     await TestBed.inject(ApplicationInitStatus).donePromise;
     const fixture = TestBed.createComponent(LayoutComponent);
     await fixture.whenStable();
@@ -70,6 +73,27 @@ describe('LayoutComponent', () => {
     },
   );
 
+  it('loads the undo banner on demand, at the bottom of the content column', async () => {
+    const el = await render();
+    const region = el.querySelector('[data-testid="undo-region"]') as HTMLElement;
+    expect(region.getAttribute('role')).toBe('status');
+    expect(region.querySelector('app-undo-banner')).toBeNull();
+    TestBed.inject(UndoNotice).current.set({
+      kind: 'dashboard',
+      groupId: 'g',
+      name: 'Pro',
+      dashboardId: 'd',
+    });
+    await vi.waitFor(() => {
+      TestBed.tick();
+      expect(region.textContent).toContain('Tableau « Pro » supprimé');
+    });
+    TestBed.inject(AppLock).lock('import');
+    TestBed.tick();
+    expect(region.hasAttribute('inert')).toBe(true);
+    TestBed.inject(UndoNotice).current.set(null);
+  });
+
   it('loads the backup banner inside the desktop shell', async () => {
     (globalThis as Record<string, unknown>)['__TAURI_INTERNALS__'] = {};
     TestBed.configureTestingModule({
@@ -84,6 +108,8 @@ describe('LayoutComponent', () => {
         { provide: SYSTEM_TIME_ZONE_READER, useValue: () => 'Europe/Paris' },
       ],
     });
+    TestBed.configureTestingModule({ imports: [LayoutComponent] });
+    await TestBed.compileComponents();
     await TestBed.inject(ApplicationInitStatus).donePromise;
     const fixture = TestBed.createComponent(LayoutComponent);
     const el = fixture.nativeElement as HTMLElement;

@@ -3,6 +3,10 @@
 
 use crate::backup::sqlite::supported_schema_version;
 use crate::backup::test_support::{make_database, run};
+use crate::data::dashboards::*;
+use crate::data::trash::{trash_one_dashboard, trash_one_widget};
+use crate::data::widgets::*;
+use crate::data::DataCtx;
 use crate::schedule::error::ScheduleError;
 use crate::schedule::notice::Toast;
 use crate::schedule::notifier::RecordingNotifier;
@@ -198,6 +202,74 @@ fn row_of(
 // ---------------------------------------------------------------------------------------------
 // reminders
 // ---------------------------------------------------------------------------------------------
+
+/// CA-3 of the trash spec: reminders do not belong to a widget. They still fire at their time once
+/// the reminders widget, then its dashboard, are in the trash.
+#[test]
+fn a_reminder_still_fires_after_its_widget_then_its_dashboard_are_trashed() {
+    let fx = Fx::new("2026-11-16T07:00:00.000Z");
+    let data = DataCtx {
+        db: fx.ctx.db.clone(),
+        clock: fx.clock.clone(),
+        busy_timeout: Duration::from_millis(200),
+        writes_allowed: true,
+    };
+    run(async {
+        for (n, name) in [(50, "Accueil"), (51, "Travail")] {
+            create_dashboard(
+                &data,
+                &DashboardNewDto {
+                    id: uuid(n),
+                    name: name.to_owned(),
+                    icon: None,
+                    theme_json: None,
+                    theme_version: None,
+                },
+            )
+            .await
+            .expect("dashboard");
+        }
+        create_widget(
+            &data,
+            &WidgetNewDto {
+                id: uuid(60),
+                dashboard_id: uuid(51),
+                widget_type: "reminders".to_owned(),
+                grid: GridDto {
+                    x: 0,
+                    y: 0,
+                    w: 3,
+                    h: 3,
+                },
+                config_json: "{}".to_owned(),
+                config_version: 1,
+            },
+        )
+        .await
+        .expect("widget");
+        fx.add(1, "2026-11-16T09:00:00", None, "[]").await;
+        fx.add(2, "2026-11-16T10:00:00", None, "[]").await;
+
+        trash_one_widget(&data, &uuid(90), &uuid(60))
+            .await
+            .expect("trash widget");
+        fx.set("2026-11-16T08:00:00.000Z");
+        assert_eq!(fx.tick().await.toasts, 1);
+        assert_eq!(fx.toasts()[0].title, "R1");
+
+        trash_one_dashboard(&data, &uuid(91), &uuid(51))
+            .await
+            .expect("trash dashboard");
+        fx.set("2026-11-16T09:00:00.000Z");
+        assert_eq!(fx.tick().await.toasts, 1);
+        assert_eq!(fx.toasts()[1].title, "R2");
+
+        for (n, key) in [(1, "2026-11-16T09:00:00"), (2, "2026-11-16T10:00:00")] {
+            let delivery = fx.delivery(n, key).await.expect("delivery");
+            assert_eq!(delivery.outcome, Outcome::OnTime);
+        }
+    });
+}
 
 #[test]
 fn l1_l2_l3_a_one_off_reminder_fires_once_at_its_time() {

@@ -74,26 +74,26 @@ describe('DashboardStore', () => {
     expect(setup().store.canAdd('hello')).toBe(false);
   });
 
-  it('removes an instance', async () => {
-    const { store, instances } = setup();
-    await store.open(null, 'Accueil');
-    const record = await store.add('hello');
-    await store.remove(record.id);
-    expect(store.instances()).toEqual([]);
-    expect(instances.items).toEqual([]);
-  });
-
-  it('notifies the calendar once the removal succeeded (CA-C3-1, L20)', async () => {
+  it('drops a trashed instance and notifies the calendar (CA-C3-1, L20)', async () => {
     const { store, instances } = setup();
     await store.open(null, 'Accueil');
     const record = await store.add('hello');
     const changes = TestBed.inject(CalendarChanges);
-    await store.remove(record.id);
+    store.dropTrashed(record.id);
+    expect(store.instances()).toEqual([]);
     expect(changes.version()).toBe(1);
-    instances.items.push(record);
-    vi.spyOn(instances, 'remove').mockRejectedValue(new DataError('unknown', 'x'));
-    await expect(store.remove(record.id)).rejects.toBeInstanceOf(DataError);
-    expect(changes.version()).toBe(1);
+    // The deletion itself is the trash command, not the store.
+    expect(instances.items).toHaveLength(1);
+  });
+
+  it('shows the restored widgets of the open dashboard only, without duplicates', async () => {
+    const { store } = setup();
+    await store.open(null, 'Accueil');
+    const record = await store.add('hello');
+    store.dropTrashed(record.id);
+    store.restoreWidgets([record, { ...record, id: 'elsewhere', dashboardId: 'other' }]);
+    store.restoreWidgets([record]);
+    expect(store.instances().map((i) => i.id)).toEqual([record.id]);
   });
 
   it('resets a configuration to the defaults', async () => {
@@ -283,7 +283,11 @@ describe('DashboardStore fitted layout', () => {
       [0, 9],
     ]);
     const [a, b, c, d] = records;
-    await store.remove(b.id);
+    store.dropTrashed(b.id);
+    instances.items.splice(
+      instances.items.findIndex((i) => i.id === b.id),
+      1,
+    );
     await store.open(null, 'Accueil');
     expect(store.dashboard()?.id).toBe(dashboardId);
     const placed = store.layout().placed;

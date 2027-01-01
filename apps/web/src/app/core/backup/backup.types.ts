@@ -129,7 +129,6 @@ export type BackupErrorDto =
   | { readonly kind: 'busy' }
   | { readonly kind: 'restart_pending' }
   | { readonly kind: 'not_found' }
-  | { readonly kind: 'last_dashboard' }
   | { readonly kind: 'invalid_id' }
   | { readonly kind: 'no_database' }
   | { readonly kind: 'too_large' }
@@ -180,11 +179,15 @@ export interface ConfigImportPlanSetting {
   readonly value: string;
 }
 
-/** Rows written by `config_import_apply`. */
+/** Rows written by `config_import_apply`, then what it sent to the trash. */
 export interface ImportOutcome {
   readonly dashboards: number;
   readonly widgets: number;
   readonly settings: number;
+  /** `null` when the import replaced nothing. */
+  readonly trashGroupId: string | null;
+  /** Dashboards and widgets in that group (not the widgets inside a trashed dashboard). */
+  readonly trashed: number;
 }
 
 export interface ImportPreview {
@@ -194,10 +197,6 @@ export interface ImportPreview {
   readonly settings: number;
   readonly unknownTypes: readonly string[];
   readonly futureVersions: number;
-  /** The file predates themes (format 1 or 2): every dashboard gets the default theme. */
-  readonly resetsThemes: boolean;
-  /** The file predates dashboard icons (format 1): every dashboard gets the default icon. */
-  readonly resetsIcons: boolean;
   /** Current dashboards absent from the file. */
   readonly removedDashboards: number;
   /** Current instances absent from the file (including those of removed dashboards). */
@@ -213,6 +212,7 @@ export const IMPORT_ISSUE_CODES = [
   'missing_field',
   'invalid_value',
   'unsupported_version',
+  'old_version',
   'no_dashboard',
   'too_many',
   'invalid_id',

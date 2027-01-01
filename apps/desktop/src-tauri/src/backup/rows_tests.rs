@@ -26,7 +26,7 @@ fn healthy_rows_sql() -> String {
     format!("{}{}", v11_rows_sql(), resource_rows_sql())
 }
 
-/// One valid row per table of V12 and V14.
+/// One valid row per table of V12, V14 and V15.
 fn resource_rows_sql() -> String {
     format!(
         "INSERT INTO resource_categories (id, parent_id, name, name_key, created_at, updated_at)
@@ -40,7 +40,9 @@ fn resource_rows_sql() -> String {
          INSERT INTO resource_link_choices (id, url, choice, created_at, updated_at)
            VALUES ('00000000-0000-4000-8000-000000000f0b', 'https://example.com/', 'trusted', '{AT}', '{AT}');
          INSERT INTO resource_pins (article_id, view, category_id, created_at)
-           VALUES ('{ARTICLE}', '{CATEGORY}', '{CATEGORY}', '{AT}');"
+           VALUES ('{ARTICLE}', '{CATEGORY}', '{CATEGORY}', '{AT}');
+         INSERT INTO trash_groups (id, origin, deleted_at, purge_after, created_at, updated_at)
+           VALUES ('00000000-0000-4000-8000-000000000f0c', 'widget', '{AT}', '2026-01-31T00:00:00.000Z', '{AT}', '{AT}');"
     )
 }
 
@@ -252,6 +254,10 @@ pub(super) fn forged_check_cases() -> Vec<(&'static str, String)> {
             "resource_pins",
             "UPDATE resource_pins SET view = 'other'".into(),
         ),
+        (
+            "trash_groups",
+            "UPDATE trash_groups SET purge_after = deleted_at".into(),
+        ),
     ]
 }
 
@@ -297,7 +303,7 @@ fn every_user_table_has_a_forged_check_case() {
         .map(|(table, _)| table.to_owned())
         .collect();
     let tables = user_tables();
-    assert_eq!(tables.len(), 24);
+    assert_eq!(tables.len(), 25);
     assert_eq!(cased, tables);
 }
 

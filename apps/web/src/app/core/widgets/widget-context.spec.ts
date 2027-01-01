@@ -2,6 +2,7 @@ import { signal } from '@angular/core';
 import { DataError } from '../../data';
 import type { JsonObject, WidgetInstanceRecord } from '../../data';
 import { fixtureDefinition } from '../testing/fixture-definitions';
+import { PendingWrites } from './pending-writes';
 import { MAX_CONFIG_CHARS } from './widget-config';
 import {
   WidgetConfigError,
@@ -28,6 +29,7 @@ interface Call {
 }
 
 function setup() {
+  const pendingWrites = new PendingWrites();
   const calls: Call[] = [];
   const writer: WidgetConfigWriter = {
     saveConfig: (id, config, version) =>
@@ -43,8 +45,9 @@ function setup() {
     initialConfig: { label: 'default' },
     size: signal({ w: 2, h: 2 }),
     writer,
+    pendingWrites,
   });
-  return { ctx, calls };
+  return { ctx, calls, pendingWrites };
 }
 
 describe('createWidgetContext', () => {
@@ -182,5 +185,34 @@ describe('createWidgetContext', () => {
     expect(calls).toHaveLength(2);
     calls[1].resolve();
     await second;
+  });
+});
+
+describe('createWidgetContext pending writes', () => {
+  it('is awaited by flushAll until the whole write chain has settled, then leaves nothing', async () => {
+    const { ctx, calls, pendingWrites } = setup();
+    expect(pendingWrites.count).toBe(0);
+    const first = ctx.updateConfig({ label: 'a' });
+    const second = ctx.updateConfig({ label: 'b' });
+    expect(pendingWrites.count).toBe(1);
+    let flushed = false;
+    const flush = pendingWrites.flushAll().then(() => (flushed = true));
+
+    calls[0]?.resolve();
+    await first;
+    expect(flushed).toBe(false);
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+    calls[1]?.resolve();
+    await Promise.all([second, flush]);
+    expect(flushed).toBe(true);
+    await vi.waitFor(() => expect(pendingWrites.count).toBe(0));
+  });
+
+  it('is released after a failed write too', async () => {
+    const { ctx, calls, pendingWrites } = setup();
+    const write = ctx.updateConfig({ label: 'a' });
+    calls[0]?.reject(new Error('disk'));
+    await expect(write).rejects.toThrow('disk');
+    await vi.waitFor(() => expect(pendingWrites.count).toBe(0));
   });
 });

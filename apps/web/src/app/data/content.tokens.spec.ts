@@ -37,7 +37,7 @@ describe('content repository tokens (real wiring, outside Tauri)', () => {
 
   it('rejects note reads with unavailable', async () => {
     const injector = await createInjector();
-    await expect(injector.get(NOTE_REPOSITORY).get('x')).rejects.toMatchObject({
+    await expect(injector.get(NOTE_REPOSITORY).getForInstance('x')).rejects.toMatchObject({
       kind: 'unavailable',
     });
   });

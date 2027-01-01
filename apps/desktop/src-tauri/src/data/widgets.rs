@@ -2,7 +2,7 @@
 //! is stored as is; the `CHECK` of V1 decides whether it is an object (`constraint`).
 
 use super::error::DataError;
-use super::{validate, DataCtx, MAX_BATCH, MAX_WIDGETS, MAX_WIDGETS_PER_DASHBOARD};
+use super::{require_live, validate, DataCtx, MAX_BATCH, MAX_WIDGETS, MAX_WIDGETS_PER_DASHBOARD};
 use crate::backup::BackupState;
 use serde::{Deserialize, Serialize};
 use sqlx::{Connection, SqliteConnection};
@@ -10,15 +10,15 @@ use tauri::State;
 
 const SELECT_ONE_SQL: &str = "SELECT id, dashboard_id, widget_type, grid_x, grid_y, grid_w, grid_h,
        config, config_version, created_at, updated_at
-       FROM widget_instances WHERE id = ?1";
+       FROM live_widgets WHERE id = ?1";
 const SELECT_BY_DASHBOARD_SQL: &str =
     "SELECT id, dashboard_id, widget_type, grid_x, grid_y, grid_w, grid_h,
        config, config_version, created_at, updated_at
-       FROM widget_instances WHERE dashboard_id = ?1 ORDER BY grid_y, grid_x, created_at, id";
+       FROM live_widgets WHERE dashboard_id = ?1 ORDER BY grid_y, grid_x, created_at, id";
 const FIND_FIRST_SQL: &str =
     "SELECT w.id, w.dashboard_id, w.widget_type, w.grid_x, w.grid_y, w.grid_w, w.grid_h,
        w.config, w.config_version, w.created_at, w.updated_at
-       FROM widget_instances AS w JOIN dashboards AS d ON d.id = w.dashboard_id
+       FROM live_widgets AS w JOIN live_dashboards AS d ON d.id = w.dashboard_id
        WHERE w.widget_type = ?1
        ORDER BY d.sort_order, d.created_at, d.id, w.grid_y, w.grid_x, w.created_at, w.id
        LIMIT 1";
@@ -26,12 +26,12 @@ const INSERT_SQL: &str = "INSERT INTO widget_instances
          (id, dashboard_id, widget_type, grid_x, grid_y, grid_w, grid_h,
           config, config_version, created_at, updated_at)
        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)";
-const COUNT_IN_DASHBOARD_SQL: &str =
-    "SELECT COUNT(*) FROM widget_instances WHERE dashboard_id = ?1";
-const COUNT_ALL_SQL: &str = "SELECT COUNT(*) FROM widget_instances";
+const COUNT_IN_DASHBOARD_SQL: &str = "SELECT COUNT(*) FROM live_widgets WHERE dashboard_id = ?1";
+const COUNT_ALL_SQL: &str = "SELECT COUNT(*) FROM live_widgets";
+const DASHBOARD_IS_LIVE_SQL: &str = "SELECT EXISTS (SELECT 1 FROM live_dashboards WHERE id = ?1)";
 const UPDATE_CONFIG_SQL: &str =
-    "UPDATE widget_instances SET config = ?2, config_version = ?3, updated_at = ?4 WHERE id = ?1";
-const DELETE_SQL: &str = "DELETE FROM widget_instances WHERE id = ?1";
+    "UPDATE widget_instances SET config = ?2, config_version = ?3, updated_at = ?4
+       WHERE id = ?1 AND EXISTS (SELECT 1 FROM live_widgets WHERE id = ?1)";
 /// One statement: all the rows change or none does. The JSON payload is built by Rust from
 /// validated items.
 pub(crate) const UPDATE_LAYOUT_SQL: &str = "UPDATE widget_instances
@@ -44,7 +44,8 @@ FROM (
          json_extract(value, '$.h')  AS h
   FROM json_each(?2)
 ) AS j
-WHERE widget_instances.id = j.id AND widget_instances.dashboard_id = ?1";
+WHERE widget_instances.id = j.id AND widget_instances.dashboard_id = ?1
+  AND widget_instances.id IN (SELECT id FROM live_widgets)";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -118,7 +119,10 @@ fn to_dto(row: Row) -> WidgetDto {
     }
 }
 
-async fn fetch(conn: &mut SqliteConnection, id: &str) -> Result<Option<WidgetDto>, DataError> {
+pub(super) async fn fetch(
+    conn: &mut SqliteConnection,
+    id: &str,
+) -> Result<Option<WidgetDto>, DataError> {
     let row = sqlx::query_as::<_, Row>(SELECT_ONE_SQL)
         .bind(id)
         .fetch_optional(conn)
@@ -158,7 +162,9 @@ pub(crate) async fn create_widget(
     let now = ctx.now();
     with_conn!(ctx, conn => {
         let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
-        // A missing dashboard is a `Constraint` (foreign key), an existing id a `Conflict`.
+        // A dashboard that is missing or in the trash is a `Constraint`, an existing id a
+        // `Conflict`.
+        require_live(&mut tx, DASHBOARD_IS_LIVE_SQL, &input.dashboard_id).await?;
         sqlx::query(INSERT_SQL)
             .bind(&input.id)
             .bind(&input.dashboard_id)
@@ -213,8 +219,8 @@ pub(crate) async fn update_widget_config(
     })
 }
 
-/// Number of rows changed. An empty batch is `0` without any disk access; unknown ids and
-/// instances of another dashboard are ignored.
+/// Number of rows changed. An empty batch is `0` without any disk access; unknown ids, instances
+/// in the trash and instances of another dashboard are ignored.
 pub(crate) async fn update_widget_layout(
     ctx: &DataCtx,
     dashboard_id: &str,
@@ -278,15 +284,6 @@ pub(crate) async fn find_first_widget_of_type(
     })
 }
 
-/// `true` if a row was removed (cascades to its notes, lists and tasks).
-pub(crate) async fn delete_widget(ctx: &DataCtx, id: &str) -> Result<bool, DataError> {
-    ctx.ensure_writable()?;
-    with_conn!(ctx, conn => {
-        let result = sqlx::query(DELETE_SQL).bind(id).execute(&mut conn).await?;
-        Ok(result.rows_affected() > 0)
-    })
-}
-
 #[tauri::command]
 pub async fn widget_list(
     backup: State<'_, BackupState>,
@@ -342,9 +339,4 @@ pub async fn widget_find_first_of_type(
     widget_type: String,
 ) -> Result<Option<WidgetDto>, DataError> {
     find_first_widget_of_type(&DataCtx::from_backup(&backup), &widget_type).await
-}
-
-#[tauri::command]
-pub async fn widget_delete(backup: State<'_, BackupState>, id: String) -> Result<bool, DataError> {
-    delete_widget(&DataCtx::from_backup(&backup), &id).await
 }

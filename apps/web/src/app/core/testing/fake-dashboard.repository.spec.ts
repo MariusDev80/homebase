@@ -26,10 +26,21 @@ describe('FakeDashboardRepository.createWithWidgets', () => {
   it('is a conflict, creating nothing, when no listed instance belongs to the source', async () => {
     const instances = new FakeWidgetInstanceRepository();
     const dashboards = FakeDashboardRepository.linked(instances);
+    const source = await dashboards.create({ name: 'Source' });
+    const other = instances.seed({ dashboardId: 'elsewhere' });
+    await expect(
+      dashboards.createWithWidgets({ name: 'Suite' }, source.id, [{ id: other.id, grid: GRID }]),
+    ).rejects.toMatchObject({ kind: 'conflict' });
+    expect(dashboards.items).toHaveLength(1);
+  });
+
+  it('is a constraint, creating nothing, when the source does not exist', async () => {
+    const instances = new FakeWidgetInstanceRepository();
+    const dashboards = FakeDashboardRepository.linked(instances);
     const other = instances.seed({ dashboardId: 'elsewhere' });
     await expect(
       dashboards.createWithWidgets({ name: 'Suite' }, 'source', [{ id: other.id, grid: GRID }]),
-    ).rejects.toMatchObject({ kind: 'conflict' });
+    ).rejects.toMatchObject({ kind: 'constraint' });
     expect(dashboards.items).toHaveLength(0);
   });
 

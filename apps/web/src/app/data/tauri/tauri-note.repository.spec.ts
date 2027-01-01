@@ -22,11 +22,11 @@ describe('TauriNoteRepository', () => {
     repo = new TauriNoteRepository(() => 'gen-1');
   });
 
-  it('get maps the DTO, null when absent', async () => {
-    await expect(repo.get('n1')).resolves.toEqual(NOTE);
-    expect(invoke).toHaveBeenCalledWith('note_get', { id: 'n1' });
+  it('getForInstance maps the DTO, null when the widget has no note', async () => {
+    await expect(repo.getForInstance('w1')).resolves.toEqual(NOTE);
+    expect(invoke).toHaveBeenCalledWith('note_for_widget', { widgetInstanceId: 'w1' });
     vi.mocked(invoke).mockResolvedValueOnce(null);
-    await expect(repo.get('n2')).resolves.toBeNull();
+    await expect(repo.getForInstance('w2')).resolves.toBeNull();
   });
 
   it('create defaults id, owner, title and body, and sends no extra field', async () => {
@@ -67,7 +67,7 @@ describe('TauriNoteRepository', () => {
 
   it('is unavailable outside Tauri, without a call', async () => {
     vi.mocked(isTauri).mockReturnValue(false);
-    await expect(repo.get('n1')).rejects.toMatchObject({ kind: 'unavailable' });
+    await expect(repo.getForInstance('w1')).rejects.toMatchObject({ kind: 'unavailable' });
     expect(invoke).not.toHaveBeenCalled();
   });
 });

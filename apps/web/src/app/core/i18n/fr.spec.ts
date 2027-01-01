@@ -80,9 +80,7 @@ const WIDGET_KEYS = [
   'widgets.notes.title',
   'widgets.notes.saved',
   'widgets.notes.missing',
-  'widgets.notes.removeConfirm',
   'widgets.todo.title',
-  'widgets.todo.removeConfirm',
   'widgets.todo.empty',
   ...['details', 'important', 'dueShortOverdue', 'hasDescription', 'gone'].map(
     (k) => `widgets.todo.${k}`,
@@ -312,7 +310,14 @@ const WIDGET_KEYS = [
   'dashboard.picker.limitReached',
   'dashboard.picker.noRoom',
   'dashboard.empty',
-  'widgetHost.remove',
+  'widgetHost.menu.label',
+  'widgetHost.menu.remove',
+  ...['widget', 'dashboard', 'action', 'hint', 'close', 'homeMissing', 'maxInstances'].map(
+    (k) => `trash.undo.${k}`,
+  ),
+  'trash.undo.limit',
+  'trash.undo.gone',
+  'trash.undo.failed',
   'widgetHost.unknownType',
   'widgetHost.invalidConfig',
   'widgetHost.futureVersion',
@@ -340,8 +345,7 @@ const BACKUP_KEYS = [
   'backup.errors.token_mismatch',
   'configTransfer.title',
   'configTransfer.removedWidgets',
-  'configTransfer.themesReset',
-  'configTransfer.iconsReset',
+  'configTransfer.issues.old_version',
   'configTransfer.confirm',
 ];
 const KINDS = ['manual', 'daily', 'pre-migration', 'pre-restore', 'pre-import', 'pre-delete'];
@@ -349,7 +353,6 @@ const ERROR_KINDS = [
   'busy',
   'restart_pending',
   'not_found',
-  'last_dashboard',
   'invalid_id',
   'no_database',
   'too_large',

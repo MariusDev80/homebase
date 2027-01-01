@@ -4,7 +4,6 @@ import {
   CalendarConfig,
   calendarConfigSchema,
   calendarDefaults,
-  calendarMigrations,
 } from './calendar.config';
 
 export const calendarWidget = defineWidget<CalendarConfig>({
@@ -16,9 +15,10 @@ export const calendarWidget = defineWidget<CalendarConfig>({
   size: { min: { w: 3, h: 3 }, default: { w: 6, h: 5 }, max: { w: 12, h: 8 } },
   config: {
     version: CALENDAR_CONFIG_VERSION,
+    oldestVersion: CALENDAR_CONFIG_VERSION,
     schema: calendarConfigSchema,
     defaults: calendarDefaults,
-    migrations: calendarMigrations,
+    migrations: {},
   },
   permissions: [],
 });

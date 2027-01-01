@@ -60,7 +60,7 @@ describe('NotesComponent', () => {
 
   it('creates an empty note on first display and stores its id in the config', async () => {
     const { repo, updateConfig, q } = await render();
-    expect(repo.calls).toEqual(['create']);
+    expect(repo.calls).toEqual(['getForInstance:inst-1', 'create']);
     expect(repo.notes.get('note-1')?.widgetInstanceId).toBe('inst-1');
     expect(updateConfig).toHaveBeenCalledExactlyOnceWith({ noteId: 'note-1' });
     expect(q<HTMLInputElement>('notes-title')?.value).toBe('');
@@ -69,7 +69,7 @@ describe('NotesComponent', () => {
 
   it('does not create a note when the config already references one', async () => {
     const repo = new FakeNoteRepository();
-    repo.seed({ id: 'n-1', title: 'Courses', body: 'Lait' });
+    repo.seed({ id: 'n-1', widgetInstanceId: 'inst-1', title: 'Courses', body: 'Lait' });
     const { q, updateConfig } = await render({ noteId: 'n-1' }, repo);
     expect(updateConfig).not.toHaveBeenCalled();
     expect(q<HTMLInputElement>('notes-title')?.value).toBe('Courses');
@@ -88,11 +88,82 @@ describe('NotesComponent', () => {
     expect(el.querySelector('textarea')).not.toBeNull();
   });
 
-  it('removes the new note and shows an error when the config cannot be stored', async () => {
-    const { repo, q } = await render({ noteId: null }, new FakeNoteRepository(), true);
-    expect(repo.calls).toEqual(['create', 'remove:note-1']);
-    expect(repo.notes.size).toBe(0);
+  it.each([
+    ['another widget', 'inst-2'],
+    ['no widget', null],
+  ])('treats a note owned by %s as not found and leaves it alone', async (_, owner) => {
+    const repo = new FakeNoteRepository();
+    const other = repo.seed({ id: 'n-1', widgetInstanceId: owner, title: 'Autre', body: 'Texte' });
+    const { fixture, config, settle, q, type } = await render({ noteId: 'n-1' }, repo);
+    expect(q('notes-missing')).not.toBeNull();
+    expect(q('notes-title')).toBeNull();
+    await TestBed.inject(PendingWrites).flushAll();
+    expect(repo.calls).toEqual(['getForInstance:inst-1']);
+
+    q('notes-create')?.click();
+    await settle();
+    expect(config()).toEqual({ noteId: 'note-1' });
+    type('notes-body', 'le mien');
+    fixture.destroy();
+    await Promise.resolve();
+    expect(repo.notes.get('note-1')).toMatchObject({
+      widgetInstanceId: 'inst-1',
+      body: 'le mien',
+    });
+    expect(repo.notes.get('n-1')).toEqual(other);
+  });
+
+  it('shows its own note and repairs a config naming the note of another widget', async () => {
+    const repo = new FakeNoteRepository();
+    const other = repo.seed({ id: 'n-1', widgetInstanceId: 'inst-2', body: 'Autre' });
+    repo.seed({ id: 'n-2', widgetInstanceId: 'inst-1', body: 'Le mien' });
+    const { q, config } = await render({ noteId: 'n-1' }, repo);
+    expect(q<HTMLTextAreaElement>('notes-body')?.value).toBe('Le mien');
+    expect(config()).toEqual({ noteId: 'n-2' });
+    expect(repo.calls).toEqual(['getForInstance:inst-1']);
+    expect(repo.notes.get('n-1')).toEqual(other);
+  });
+
+  it('adopts an existing note when the config names none', async () => {
+    const repo = new FakeNoteRepository();
+    repo.seed({ id: 'n-2', widgetInstanceId: 'inst-1', body: 'Gardé' });
+    const { q, config } = await render({ noteId: null }, repo);
+    expect(q<HTMLTextAreaElement>('notes-body')?.value).toBe('Gardé');
+    expect(config()).toEqual({ noteId: 'n-2' });
+    expect(repo.calls).toEqual(['getForInstance:inst-1']);
+  });
+
+  it('keeps the note usable when the config repair is refused', async () => {
+    const repo = new FakeNoteRepository();
+    repo.seed({ id: 'n-2', widgetInstanceId: 'inst-1', body: 'Gardé' });
+    const { q, type, updateConfig } = await render({ noteId: 'stale' }, repo, true);
+    expect(updateConfig).toHaveBeenCalledOnce();
+    expect(q<HTMLTextAreaElement>('notes-body')?.value).toBe('Gardé');
+    type('notes-body', 'Modifié');
+    await TestBed.inject(PendingWrites).flushAll();
+    expect(repo.notes.get('n-2')?.body).toBe('Modifié');
+    expect(repo.calls.filter((c) => c.startsWith('remove') || c === 'create')).toEqual([]);
+  });
+
+  it('adopts the note found after a conflict on creation', async () => {
+    const repo = new FakeNoteRepository();
+    repo.seed({ id: 'n-2', widgetInstanceId: 'inst-1', body: 'Apparue' });
+    // The first read misses it, as if it had been written just after.
+    vi.spyOn(repo, 'getForInstance').mockResolvedValueOnce(null);
+    const { q, config } = await render({ noteId: null }, repo);
+    expect(q<HTMLTextAreaElement>('notes-body')?.value).toBe('Apparue');
+    expect(config()).toEqual({ noteId: 'n-2' });
+    expect(repo.calls).toEqual(['create', 'getForInstance:inst-1']);
+  });
+
+  it('keeps the new note when the config cannot be stored, and adopts it on retry', async () => {
+    const { repo, q, settle } = await render({ noteId: null }, new FakeNoteRepository(), true);
     expect(q('notes-error')).not.toBeNull();
+    expect(repo.notes.size).toBe(1);
+    q('notes-retry')?.click();
+    await settle();
+    expect(q('notes-body')).not.toBeNull();
+    expect(repo.calls).toEqual(['getForInstance:inst-1', 'create', 'getForInstance:inst-1']);
   });
 
   it('creates only one note on a double click of the create button', async () => {
@@ -106,9 +177,9 @@ describe('NotesComponent', () => {
 
   it('does nothing when destroyed while the note is loading', async () => {
     const repo = new FakeNoteRepository();
-    const note = repo.seed({ id: 'n-1', title: 'T' });
+    const note = repo.seed({ id: 'n-1', widgetInstanceId: 'inst-1', title: 'T' });
     let release: (value: typeof note) => void = () => undefined;
-    repo.get = () => new Promise((resolve) => (release = resolve));
+    repo.getForInstance = () => new Promise((resolve) => (release = resolve));
     const { fixture, updateConfig } = await render({ noteId: 'n-1' }, repo);
     fixture.destroy();
     release(note);
@@ -229,7 +300,11 @@ describe('NotesComponent', () => {
 
   it('renders markup as plain text and never as HTML', async () => {
     const repo = new FakeNoteRepository();
-    repo.seed({ id: 'n-1', body: '<img src=x onerror=alert(1)> **gras**' });
+    repo.seed({
+      id: 'n-1',
+      widgetInstanceId: 'inst-1',
+      body: '<img src=x onerror=alert(1)> **gras**',
+    });
     const { el, q } = await render({ noteId: 'n-1' }, repo);
     expect(q<HTMLTextAreaElement>('notes-body')?.value).toBe(
       '<img src=x onerror=alert(1)> **gras**',
@@ -239,7 +314,7 @@ describe('NotesComponent', () => {
 
   it('shows a load error with a retry button', async () => {
     const repo = new FakeNoteRepository();
-    repo.seed({ id: 'n-1', title: 'ok' });
+    repo.seed({ id: 'n-1', widgetInstanceId: 'inst-1', title: 'ok' });
     repo.failNext(new DataError('unavailable', 'down'));
     const { settle, q } = await render({ noteId: 'n-1' }, repo);
     expect(q('notes-error')).not.toBeNull();

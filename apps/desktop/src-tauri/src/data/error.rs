@@ -18,6 +18,8 @@ pub enum DataError {
     Forbidden,
     /// One of the `MAX_*` counts of the configuration import is reached.
     LimitReached,
+    /// `trash_dashboard` refused: it is the only visible dashboard.
+    LastDashboard,
     /// SQLITE_BUSY / SQLITE_LOCKED after the busy timeout.
     Busy,
     /// A stored row cannot be decoded.

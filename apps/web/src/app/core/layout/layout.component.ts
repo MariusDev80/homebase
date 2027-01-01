@@ -14,6 +14,8 @@ import { isTauriRuntime } from '../../tauri-runtime';
 import { DashboardListStore } from '../dashboard/dashboard-list.store';
 import { AppLock } from '../lock';
 import type { AppLockKind } from '../lock';
+import { UndoBannerComponent } from '../trash/undo-banner.component';
+import { UndoNotice } from '../trash/undo-notice';
 import { SidebarComponent } from './sidebar.component';
 
 const LOCK_TEXT: Record<AppLockKind, string> = {
@@ -24,12 +26,13 @@ const LOCK_TEXT: Record<AppLockKind, string> = {
 
 @Component({
   selector: 'app-layout',
-  imports: [RouterOutlet, SidebarComponent],
+  imports: [RouterOutlet, SidebarComponent, UndoBannerComponent],
   templateUrl: './layout.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class LayoutComponent {
   protected readonly lock = inject(AppLock);
+  protected readonly undo = inject(UndoNotice);
   private readonly transloco = inject(TranslocoService);
   private readonly dashboards = inject(DashboardListStore);
   /** Text of the freeze overlay (null: nothing is running). */

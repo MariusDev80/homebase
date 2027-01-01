@@ -44,7 +44,15 @@ describe('ConfigTransferService', () => {
       isAvailable: vi.fn(() => true),
       saveConfigFile: vi.fn(() => Promise.resolve(true)),
       pickConfigFile: vi.fn(() => Promise.resolve(null)),
-      applyConfigImport: vi.fn(() => Promise.resolve({ dashboards: 1, widgets: 1, settings: 0 })),
+      applyConfigImport: vi.fn(() =>
+        Promise.resolve({
+          dashboards: 1,
+          widgets: 1,
+          settings: 0,
+          trashGroupId: null,
+          trashed: 0,
+        }),
+      ),
     };
     dashboards = new FakeDashboardRepository();
     widgets = new FakeWidgetInstanceRepository();
@@ -188,8 +196,6 @@ describe('ConfigTransferService', () => {
           ['{"cardBody":"default","cardHeader":"default"}', 1],
           ['{"cardBody":"lavender","cardHeader":"sky"}', 1],
         ]);
-        expect(analysis.preview.resetsThemes).toBe(false);
-        expect(analysis.preview.resetsIcons).toBe(false);
         expect(analysis.plan.dashboards[0].widgets[0].grid).toEqual({ x: 0, y: 0, w: 2, h: 2 });
       }
     });
@@ -259,13 +265,15 @@ describe('ConfigTransferService', () => {
     function file(change: (doc: Record<string, unknown>) => void = () => undefined): string {
       const doc: Record<string, unknown> = {
         format: CONFIG_FORMAT,
-        formatVersion: 1,
+        formatVersion: 3,
         exportedAt: '2026-10-22T08:00:00.000Z',
         dashboards: [
           {
             id: uuid(1),
             name: 'Accueil',
             sortOrder: 0,
+            icon: 'star',
+            theme: { version: 1, data: { cardBody: 'default', cardHeader: 'default' } },
             widgets: [
               {
                 id: uuid(11),
@@ -334,6 +342,33 @@ describe('ConfigTransferService', () => {
       expect(listSpy).not.toHaveBeenCalled();
     });
 
+    it('refuses a file of format 1 or 2 and changes nothing', async () => {
+      await seed();
+      const state = async () => {
+        const boards = await dashboards.list();
+        const instances = await Promise.all(boards.map((b) => widgets.listByDashboard(b.id)));
+        return JSON.stringify([boards, instances, [...(await settings.getAll())]]);
+      };
+      const before = await state();
+      for (const format of [1, 2]) {
+        backup.pickConfigFile.mockResolvedValue(
+          file((doc) => {
+            doc['formatVersion'] = format;
+            const dash = (doc['dashboards'] as Record<string, unknown>[])[0];
+            delete dash['theme'];
+            if (format === 1) delete dash['icon'];
+          }),
+        );
+        await expect(service.pickAndAnalyze()).resolves.toEqual({
+          ok: false,
+          issues: [{ code: 'old_version', path: '' }],
+          truncated: false,
+        });
+      }
+      expect(backup.applyConfigImport).not.toHaveBeenCalled();
+      expect(await state()).toBe(before);
+    });
+
     it('propagates the errors of the file dialog', async () => {
       backup.pickConfigFile.mockRejectedValue(
         new BackupError({ kind: 'invalid_import', problem: 'not_utf8' }),
@@ -350,6 +385,8 @@ describe('ConfigTransferService', () => {
         dashboards: 1,
         widgets: 1,
         settings: 0,
+        trashGroupId: null,
+        trashed: 0,
       });
       expect(backup.applyConfigImport).toHaveBeenCalledWith(analysis.plan);
     });

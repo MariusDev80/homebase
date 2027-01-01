@@ -1,6 +1,7 @@
 //! Configuration export / import, Rust side (spec D9, 4.12). The front validates and previews;
 //! this module re-checks the structure, takes a `pre-import` safety backup, then replaces the
-//! configuration in a single `BEGIN IMMEDIATE` transaction. Every SQL value is a bound parameter.
+//! configuration in a single `BEGIN IMMEDIATE` transaction. What the file replaces is not
+//! deleted: it goes to the trash (docs/specs/trash.md 5.2). Every SQL value is a bound parameter.
 
 use super::create::create_backup;
 use super::error::{BackupError, ImportProblem};
@@ -9,6 +10,7 @@ use super::fsutil::rename_with_retry;
 use super::names::{hb_trim, is_uuid_shape, BackupKind};
 use super::paths::DataRoot;
 use super::MAX_CONFIG_FILE_BYTES;
+use crate::data::trash::{after_retention, TrashOrigin};
 pub use crate::data::validate::is_secret_setting_key;
 use crate::data::validate::{
     is_dashboard_icon_shape, is_setting_key_shape, is_widget_type_shape, MAX_CONFIG_VERSION,
@@ -16,6 +18,7 @@ use crate::data::validate::{
 };
 use crate::time::clock::Clock;
 use crate::time::formats::format_instant;
+use jiff::Timestamp;
 use serde::Deserialize;
 use serde_json::Value;
 use sqlx::sqlite::SqliteConnectOptions;
@@ -88,13 +91,18 @@ pub struct PlanSetting {
     pub value: String,
 }
 
-/// Rows written (upserts), not rows deleted: deletions are counted by the front's preview.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+/// Rows written (upserts), then what was sent to the trash.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ImportOutcome {
     pub dashboards: u32,
     pub widgets: u32,
     pub settings: u32,
+    /// The `import` group, `None` when the import replaced nothing.
+    pub trash_group_id: Option<String>,
+    /// Dashboards and widgets marked with that group; the widgets inside a marked dashboard are
+    /// not counted.
+    pub trashed: u32,
 }
 
 fn problem(p: ImportProblem) -> BackupError {
@@ -226,41 +234,162 @@ fn map_write_error(e: sqlx::Error) -> BackupError {
 
 const UPSERT_DASHBOARD: &str = "INSERT INTO dashboards (id, name, sort_order, icon, theme, theme_version, created_at, updated_at) VALUES (?1, ?2, ?3, ?5, ?6, ?7, ?4, ?4) \
 ON CONFLICT (id) DO UPDATE SET name = excluded.name, sort_order = excluded.sort_order, icon = excluded.icon, theme = excluded.theme, theme_version = excluded.theme_version, updated_at = excluded.updated_at";
-const DELETE_OTHER_TYPE: &str = "DELETE FROM widget_instances WHERE id = ?1 AND widget_type <> ?2";
 const UPSERT_WIDGET: &str = "INSERT INTO widget_instances (id, dashboard_id, widget_type, grid_x, grid_y, grid_w, grid_h, config, config_version, created_at, updated_at) \
 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10) \
 ON CONFLICT (id) DO UPDATE SET dashboard_id = excluded.dashboard_id, widget_type = excluded.widget_type, \
 grid_x = excluded.grid_x, grid_y = excluded.grid_y, grid_w = excluded.grid_w, grid_h = excluded.grid_h, \
 config = excluded.config, config_version = excluded.config_version, updated_at = excluded.updated_at";
-const DELETE_ABSENT_WIDGETS: &str =
-    "DELETE FROM widget_instances WHERE id NOT IN (SELECT value FROM json_each(?1))";
-const DELETE_ABSENT_DASHBOARDS: &str =
-    "DELETE FROM dashboards WHERE id NOT IN (SELECT value FROM json_each(?1))";
 const UPSERT_SETTING: &str =
     "INSERT INTO settings (key, value, created_at, updated_at) VALUES (?1, ?2, ?3, ?3) \
 ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at";
 
-/// Replaces the configuration inside one `BEGIN IMMEDIATE` transaction. Order matters (spec
-/// 4.12): upsert dashboards, then per instance delete-if-type-differs and upsert (this moves an
-/// instance away from a dashboard about to disappear), then delete absent instances, then absent
-/// dashboards. The plan is not re-validated here.
-pub async fn write_plan(
-    db: &Path,
-    plan: &ConfigImportPlan,
-    now: &str,
-    busy_timeout: Duration,
-) -> Result<ImportOutcome, BackupError> {
+const INSERT_TRASH_GROUP: &str =
+    "INSERT INTO trash_groups (id, origin, deleted_at, purge_after, created_at, updated_at) \
+VALUES (?1, ?2, ?3, ?4, ?3, ?3)";
+const DELETE_TRASH_GROUP: &str = "DELETE FROM trash_groups WHERE id = ?1";
+const COUNT_GROUP_ELEMENTS: &str =
+    "SELECT (SELECT COUNT(*) FROM dashboards WHERE trash_group_id = ?1) \
++ (SELECT COUNT(*) FROM widget_instances WHERE trash_group_id = ?1)";
+
+/// Dashboards of the file whose id belongs to a dashboard in the trash.
+const TRASHED_DASHBOARD_IDS: &str = "SELECT id FROM dashboards \
+WHERE id IN (SELECT value FROM json_each(?1)) AND id NOT IN (SELECT id FROM live_dashboards)";
+/// Same for widgets: marked, or inside a marked dashboard.
+const TRASHED_WIDGET_IDS: &str = "SELECT id FROM widget_instances \
+WHERE id IN (SELECT value FROM json_each(?1)) AND id NOT IN (SELECT id FROM live_widgets)";
+/// The dashboard of a visible widget with this id and another type.
+const OTHER_TYPE_WIDGET: &str =
+    "SELECT dashboard_id FROM live_widgets WHERE id = ?1 AND widget_type <> ?2";
+
+const MARK_WIDGET: &str = "UPDATE widget_instances SET trash_group_id = ?2, trash_detached = 0 \
+WHERE id = ?1 AND id IN (SELECT id FROM live_widgets)";
+/// Visible widgets absent from the file, on a dashboard that stays.
+const MARK_ABSENT_WIDGETS: &str =
+    "UPDATE widget_instances SET trash_group_id = ?1, trash_detached = 0 \
+WHERE id IN (SELECT id FROM live_widgets) AND id NOT IN (SELECT value FROM json_each(?2)) \
+AND dashboard_id IN (SELECT value FROM json_each(?3))";
+const MARK_ABSENT_DASHBOARDS: &str = "UPDATE dashboards SET trash_group_id = ?1 \
+WHERE id IN (SELECT id FROM live_dashboards) AND id NOT IN (SELECT value FROM json_each(?2))";
+
+const COUNT_VISIBLE: &str =
+    "SELECT (SELECT COUNT(*) FROM live_dashboards WHERE id IN (SELECT value FROM json_each(?1))) \
++ (SELECT COUNT(*) FROM live_widgets WHERE id IN (SELECT value FROM json_each(?2)))";
+
+/// How to give an element a new id: the row itself, then every column that references it
+/// (`(table, column, statement)`, `?1` the old id, `?2` the new one). A guard test compares the
+/// children with the foreign keys of the schema (spec trash 5.2, T-P4).
+pub(super) struct IdChange {
+    /// The table whose id changes (the guard test matches it with the foreign keys).
+    #[cfg_attr(not(test), expect(dead_code))]
+    pub(super) table: &'static str,
+    pub(super) own: &'static str,
+    pub(super) children: &'static [(&'static str, &'static str, &'static str)],
+}
+
+pub(super) const DASHBOARD_ID_CHANGE: IdChange = IdChange {
+    table: "dashboards",
+    own: "UPDATE dashboards SET id = ?2 WHERE id = ?1",
+    children: &[(
+        "widget_instances",
+        "dashboard_id",
+        "UPDATE widget_instances SET dashboard_id = ?2 WHERE dashboard_id = ?1",
+    )],
+};
+
+pub(super) const WIDGET_ID_CHANGE: IdChange = IdChange {
+    table: "widget_instances",
+    own: "UPDATE widget_instances SET id = ?2 WHERE id = ?1",
+    children: &[
+        (
+            "notes",
+            "widget_instance_id",
+            "UPDATE notes SET widget_instance_id = ?2 WHERE widget_instance_id = ?1",
+        ),
+        (
+            "todo_lists",
+            "widget_instance_id",
+            "UPDATE todo_lists SET widget_instance_id = ?2 WHERE widget_instance_id = ?1",
+        ),
+    ],
+};
+
+/// A random (version 4) UUID in its lowercase text form.
+fn new_uuid() -> Result<String, BackupError> {
+    let mut bytes = [0_u8; 16];
+    getrandom::fill(&mut bytes).map_err(|_| BackupError::Io {
+        code: "random".into(),
+    })?;
+    bytes[6] = bytes[6] & 0x0f | 0x40;
+    bytes[8] = bytes[8] & 0x3f | 0x80;
+    let hex = format!("{:032x}", u128::from_be_bytes(bytes));
+    Ok(format!(
+        "{}-{}-{}-{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..]
+    ))
+}
+
+/// Gives the element `id` a new one, without copying any row. Until the end of the current
+/// transaction, foreign keys are only checked at COMMIT (SQLite then resets the pragma by itself).
+/// A forgotten child is refused there only if the old id is not used again: the guard test on
+/// [`IdChange`] is the real protection. Must run inside a transaction.
+pub(super) async fn change_id(
+    conn: &mut SqliteConnection,
+    change: &IdChange,
+    id: &str,
+) -> Result<String, BackupError> {
+    let new = new_uuid()?;
+    sqlx::query("PRAGMA defer_foreign_keys = ON")
+        .execute(&mut *conn)
+        .await?;
+    let children = change.children.iter().map(|(_, _, sql)| *sql);
+    for sql in std::iter::once(change.own).chain(children) {
+        sqlx::query(sql)
+            .bind(id)
+            .bind(&new)
+            .execute(&mut *conn)
+            .await
+            .map_err(map_write_error)?;
+    }
+    Ok(new)
+}
+
+fn json_list(ids: &[&str]) -> Result<String, BackupError> {
+    serde_json::to_string(ids).map_err(|_| BackupError::Io {
+        code: "serialize".into(),
+    })
+}
+
+async fn connect(db: &Path, busy_timeout: Duration) -> Result<SqliteConnection, BackupError> {
     let options = SqliteConnectOptions::new()
         .filename(db)
         .create_if_missing(false)
         .busy_timeout(busy_timeout)
         .foreign_keys(true);
-    let mut conn = SqliteConnection::connect_with(&options).await?;
-    let result = write_in_transaction(db, &mut conn, plan, now).await;
-    // The transaction is already committed or rolled back: a close error changes nothing.
+    Ok(SqliteConnection::connect_with(&options).await?)
+}
+
+async fn close(conn: SqliteConnection) {
+    // The work is already committed or rolled back: a close error changes nothing.
     if let Err(e) = conn.close().await {
         eprintln!("backup: closing the config import connection failed: {e}");
     }
+}
+
+/// Replaces the configuration inside one `BEGIN IMMEDIATE` transaction, in the order of spec
+/// trash 5.2. The plan is not re-validated here.
+pub async fn write_plan(
+    db: &Path,
+    plan: &ConfigImportPlan,
+    now: Timestamp,
+    busy_timeout: Duration,
+) -> Result<ImportOutcome, BackupError> {
+    let mut conn = connect(db, busy_timeout).await?;
+    let result = write_in_transaction(db, &mut conn, plan, now).await;
+    close(conn).await;
     result
 }
 
@@ -276,7 +405,7 @@ async fn write_in_transaction(
     db: &Path,
     conn: &mut SqliteConnection,
     plan: &ConfigImportPlan,
-    now: &str,
+    now: Timestamp,
 ) -> Result<ImportOutcome, BackupError> {
     let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
     #[cfg(test)]
@@ -300,19 +429,84 @@ async fn write_in_transaction(
             return Err(e);
         }
     };
-    tx.commit().await?;
+    // Foreign keys deferred by `change_id` are reported here.
+    tx.commit().await.map_err(map_write_error)?;
     Ok(outcome)
 }
 
 async fn run_statements(
     conn: &mut SqliteConnection,
     plan: &ConfigImportPlan,
-    now: &str,
+    now: Timestamp,
 ) -> Result<ImportOutcome, BackupError> {
+    let purge_after = after_retention(now).map_err(|_| BackupError::Database {
+        code: "other".into(),
+    })?;
+    let now = &format_instant(now);
+    let dashboard_ids: Vec<&str> = plan.dashboards.iter().map(|d| d.id.as_str()).collect();
+    let widgets: Vec<(&PlanDashboard, &PlanWidget)> = plan
+        .dashboards
+        .iter()
+        .flat_map(|d| d.widgets.iter().map(move |w| (d, w)))
+        .collect();
+    let widget_ids: Vec<&str> = widgets.iter().map(|(_, w)| w.id.as_str()).collect();
+    let dashboard_list = json_list(&dashboard_ids)?;
+    let widget_list = json_list(&widget_ids)?;
+
+    // 1. The group of this import.
+    let group = new_uuid()?;
+    sqlx::query(INSERT_TRASH_GROUP)
+        .bind(&group)
+        .bind(TrashOrigin::Import.as_str())
+        .bind(now)
+        .bind(purge_after)
+        .execute(&mut *conn)
+        .await
+        .map_err(map_write_error)?;
+
+    // 2. Ids of the file held by the trash are freed, dashboards first: no upsert below may
+    // write on an element of the trash.
+    for (select, list, change) in [
+        (TRASHED_DASHBOARD_IDS, &dashboard_list, &DASHBOARD_ID_CHANGE),
+        (TRASHED_WIDGET_IDS, &widget_list, &WIDGET_ID_CHANGE),
+    ] {
+        let taken: Vec<String> = sqlx::query_scalar(select)
+            .bind(list)
+            .fetch_all(&mut *conn)
+            .await?;
+        for id in taken {
+            change_id(conn, change, &id).await?;
+        }
+    }
+
+    // 3. Visible widgets that change type: the old one keeps its data under a new id. It is
+    // marked when its dashboard stays, otherwise it follows its dashboard (step 5).
+    for (_, widget) in &widgets {
+        let old_dashboard: Option<String> = sqlx::query_scalar(OTHER_TYPE_WIDGET)
+            .bind(&widget.id)
+            .bind(&widget.widget_type)
+            .fetch_optional(&mut *conn)
+            .await?;
+        if let Some(dashboard) = old_dashboard {
+            let renamed = change_id(conn, &WIDGET_ID_CHANGE, &widget.id).await?;
+            if dashboard_ids.contains(&dashboard.as_str()) {
+                sqlx::query(MARK_WIDGET)
+                    .bind(&renamed)
+                    .bind(&group)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(map_write_error)?;
+            }
+        }
+    }
+
+    // 4. The dashboards and widgets of the file.
     let mut written = ImportOutcome {
         dashboards: 0,
         widgets: 0,
         settings: 0,
+        trash_group_id: None,
+        trashed: 0,
     };
     for dashboard in &plan.dashboards {
         let done = sqlx::query(UPSERT_DASHBOARD)
@@ -328,50 +522,40 @@ async fn run_statements(
             .map_err(map_write_error)?;
         written.dashboards += done.rows_affected() as u32;
     }
-    let mut widget_ids: Vec<&str> = Vec::new();
-    for dashboard in &plan.dashboards {
-        for widget in &dashboard.widgets {
-            widget_ids.push(&widget.id);
-            sqlx::query(DELETE_OTHER_TYPE)
-                .bind(&widget.id)
-                .bind(&widget.widget_type)
-                .execute(&mut *conn)
-                .await
-                .map_err(map_write_error)?;
-            let done = sqlx::query(UPSERT_WIDGET)
-                .bind(&widget.id)
-                .bind(&dashboard.id)
-                .bind(&widget.widget_type)
-                .bind(widget.grid.x)
-                .bind(widget.grid.y)
-                .bind(widget.grid.w)
-                .bind(widget.grid.h)
-                .bind(&widget.config)
-                .bind(widget.config_version)
-                .bind(now)
-                .execute(&mut *conn)
-                .await
-                .map_err(map_write_error)?;
-            written.widgets += done.rows_affected() as u32;
-        }
+    for (dashboard, widget) in &widgets {
+        let done = sqlx::query(UPSERT_WIDGET)
+            .bind(&widget.id)
+            .bind(&dashboard.id)
+            .bind(&widget.widget_type)
+            .bind(widget.grid.x)
+            .bind(widget.grid.y)
+            .bind(widget.grid.w)
+            .bind(widget.grid.h)
+            .bind(&widget.config)
+            .bind(widget.config_version)
+            .bind(now)
+            .execute(&mut *conn)
+            .await
+            .map_err(map_write_error)?;
+        written.widgets += done.rows_affected() as u32;
     }
-    let widget_list = serde_json::to_string(&widget_ids).map_err(|_| BackupError::Io {
-        code: "serialize".into(),
-    })?;
-    sqlx::query(DELETE_ABSENT_WIDGETS)
-        .bind(widget_list)
+
+    // 5. What the file no longer holds: widgets of the dashboards that stay, then dashboards.
+    sqlx::query(MARK_ABSENT_WIDGETS)
+        .bind(&group)
+        .bind(&widget_list)
+        .bind(&dashboard_list)
         .execute(&mut *conn)
         .await
         .map_err(map_write_error)?;
-    let dashboard_ids: Vec<&str> = plan.dashboards.iter().map(|d| d.id.as_str()).collect();
-    let dashboard_list = serde_json::to_string(&dashboard_ids).map_err(|_| BackupError::Io {
-        code: "serialize".into(),
-    })?;
-    sqlx::query(DELETE_ABSENT_DASHBOARDS)
-        .bind(dashboard_list)
+    sqlx::query(MARK_ABSENT_DASHBOARDS)
+        .bind(&group)
+        .bind(&dashboard_list)
         .execute(&mut *conn)
         .await
         .map_err(map_write_error)?;
+
+    // 6. Settings.
     for setting in &plan.settings {
         // The last opened dashboard is local to this installation: never written by an import.
         if setting.key == EXCLUDED_SETTING_KEY {
@@ -386,11 +570,38 @@ async fn run_statements(
             .map_err(map_write_error)?;
         written.settings += done.rows_affected() as u32;
     }
+
+    // 7. No empty group.
+    let trashed: i64 = sqlx::query_scalar(COUNT_GROUP_ELEMENTS)
+        .bind(&group)
+        .fetch_one(&mut *conn)
+        .await?;
+    if trashed == 0 {
+        sqlx::query(DELETE_TRASH_GROUP)
+            .bind(&group)
+            .execute(&mut *conn)
+            .await
+            .map_err(map_write_error)?;
+    } else {
+        written.trash_group_id = Some(group);
+        written.trashed = u32::try_from(trashed).unwrap_or(u32::MAX);
+    }
+
+    // 8. Everything the file holds is visible, or nothing is imported.
+    let visible: i64 = sqlx::query_scalar(COUNT_VISIBLE)
+        .bind(&dashboard_list)
+        .bind(&widget_list)
+        .fetch_one(&mut *conn)
+        .await?;
+    if usize::try_from(visible).ok() != Some(dashboard_ids.len() + widget_ids.len()) {
+        eprintln!("backup: config import would leave elements of the file hidden");
+        return Err(problem(ImportProblem::Constraint));
+    }
     Ok(written)
 }
 
-/// The caller holds the backup lock. Validation, then the `pre-import` backup (database only; its
-/// failure cancels the import), then the transaction.
+/// The caller holds the backup lock. Validation, then the `pre-import` backup
+/// (database only; its failure cancels the import), then the transaction.
 pub async fn apply_config_import(
     root: &DataRoot,
     clock: &dyn Clock,
@@ -407,8 +618,7 @@ pub async fn apply_config_import_with(
 ) -> Result<ImportOutcome, BackupError> {
     validate_plan(plan)?;
     create_backup(root, clock, BackupKind::PreImport, &[]).await?;
-    let now = format_instant(clock.now());
-    write_plan(&root.db(), plan, &now, busy_timeout).await
+    write_plan(&root.db(), plan, clock.now(), busy_timeout).await
 }
 
 /// Parses `text` as a JSON object whose `format` is `homebase/dashboard-config`.

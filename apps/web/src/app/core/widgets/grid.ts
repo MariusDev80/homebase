@@ -27,6 +27,15 @@ export function rectsOverlap(a: GridRect, b: GridRect): boolean {
   return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 }
 
+/** Whether the rect is inside the grid and overlaps none of the occupied ones. */
+export function isFreeRect(grid: GridRect, occupied: readonly GridRect[]): boolean {
+  return (
+    grid.x + grid.w <= GRID_COLUMNS &&
+    grid.y + grid.h <= GRID_ROWS &&
+    !occupied.some((other) => rectsOverlap(grid, other))
+  );
+}
+
 /**
  * First free rect, scanning rows then columns. Tries `preferred`, then shrinks: h from preferred.h
  * down to min.h, and for each h, w from preferred.w down to min.w. null when nothing fits.
@@ -49,4 +58,14 @@ export function nextFreePosition(
     }
   }
   return null;
+}
+
+/**
+ * "Without room" as a stored rect: just under the grid, same x, w and h. Being out of bounds,
+ * fitLayout lays it out after every widget that keeps its stored origin, so it never takes the
+ * place of one of those. Against a widget also laid out in that second pass the order still
+ * counts: store the shown rects of the others with it (settledLayout).
+ */
+export function parkedRect(rect: GridRect): GridRect {
+  return { x: rect.x, y: GRID_ROWS, w: rect.w, h: rect.h };
 }

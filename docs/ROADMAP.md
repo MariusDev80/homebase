@@ -170,6 +170,41 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
 - [x] (O) Revue des lots P1 et P2
 - [x] (Marius) Vérifications manuelles M-P1 à M-P3 (2026-12-30) : aucun défaut
 
+## Refonte (avant la phase 5)
+*Décidée par Marius le 2026-12-30, après les critiques de Claude et de ChatGPT. Spec : `docs/specs/redesign.md`, qui l'emporte sur la maquette. Ordre à respecter. Chaque lot se termine par les vérifications communes de la spec et une revue (O).*
+
+**Aucune donnée à reprendre avant la fin de la phase 6** (Marius, 2026-12-31) : il n'utilise pas encore l'application. Base, sauvegardes et exports peuvent être remis à zéro ; ni reprise d'anciennes données, ni compatibilité avec d'anciens fichiers. Les protections des données (corbeille, sauvegardes, import) restent testées complètement.
+
+**Règle pour chaque lot (1 à 11), avant d'écrire la moindre ligne de code** (décision de Marius du 2026-12-31) :
+1. écrire la spec technique du lot dans `docs/specs/`, à partir de `redesign.md` ;
+2. la faire relire par `architect` (O), qui la compare au code réel, même si c'est lui qui l'a écrite (dans ce cas, une nouvelle instance) ;
+3. intégrer ses corrections, et soumettre à Marius celles qui changent une de ses décisions ;
+4. obtenir la validation de Marius.
+
+- [ ] **Lot 1 : corbeille et annulation** (`docs/specs/trash.md`, acceptée le 2026-12-31)
+  - [x] (Marius) Valider la spec (T-Q1 à T-Q4, précisions T-P1 à T-P4)
+  - [x] (O, `architect`) Relire la spec avant C1 (2026-12-31 : OK avec corrections, intégrées)
+  - [x] (Marius) Feu vert sur la version corrigée (2026-12-31)
+  - [x] (S, revue O) C1 : migration V15, vues `live_*`, lectures et écritures de `src/data/`, gardes (revu ; texte de V15 figé le 2026-12-31)
+  - [x] (S, revue O) C2 : commandes `trash_*`, effacement après 30 jours, archive avant effacement (revu)
+  - [x] (S, revue O) C3 : import de configuration vers la corbeille (revu) ; le widget Notes retrouve sa note par son propriétaire (`note_for_widget` remplace `note_get`)
+  - [x] (S, revue O) C4 : menu « ⋯ », bandeau « Annuler », Ctrl+Z (revu)
+  - [x] (S, revue O) C5 : Réglages › Corbeille, restauration, choix du tableau (revu deux fois ; limites connues : `trash.md` §6.3)
+  - [x] (O) Retrait des formats d'export 1 et 2 et de la configuration v1 du Calendrier (refus clair, sans rien changer ; décision de Marius du 2026-12-31)
+  - [x] (Marius) Vérifications manuelles M-C-1, M-C-3, M-C-4 et M-C-5 (2027-01-01) : OK. M-C-2 reportée au lot 2 (M-R-10)
+- [ ] **Lot 2 : rappels fiables** (O pour la spec, S ; `docs/specs/reliable-reminders.md`) : sonnerie jouée par l'application pour tous les rappels et le Pomodoro, sourdine générale avec icône sur toutes les pages, arrêt depuis n'importe quelle page, « Manqués » séparé de « Sonnés », avertissement à la fermeture ; sans notification Windows, savoir ce qui sonne dès l'ouverture de la fenêtre, sur toutes les pages (R-11)
+- [ ] **Lot 3 : cartes** (S, revue O ; `docs/specs/widget-cards.md`, validée le 2026-12-31) : amender d'abord `DESIGN.md` (déplacement permanent, « + » vert, taille des décomptes), puis apparences, en-tête réduit, nom personnalisé, compteur, widget Heure
+- [ ] **Lot 4 : barre de tableau et mode « Modifier la disposition »** (S, revue O) ; dépend du lot 3
+- [ ] **Lot 5 : widget Tâches** (S) : actions au survol, ordre au clavier, « Annuler » pour une tâche et pour les terminées (sur le mécanisme du lot 1)
+- [x] **Lot 6 : couleurs et teintes** (S ; `docs/specs/tint-contrast.md`, validée le 2026-12-31 ; avancé, sur sa propre branche, avant les lots 2 et 3) : fond et en-tête restent deux choix ; étendre `check-contrast.mjs` au texte des 12 teintes d'en-tête (4,5:1, deux modes, cas mixtes) ; éclaircir le rouge en sombre sur les en-têtes Lagon (4,36:1) et Ciel (4,47:1) ; fond de page sombre `#010409`
+- [ ] **Lot 7 : page d'accueil** (O pour la spec, S) ; dépend des lots 2 et 4
+- [ ] **Lot 8 : recherche Ctrl+K partout** (S)
+- [ ] **Lot 9 : Minuteurs et Pomodoro** (S) ; « Démarrer » du Pomodoro reste l'action la plus visible de la carte, sans être vert
+- [ ] **Lot 10 : Lanceur** (O pour la spec, S) : remplace Raccourcis et Applications, sans reprise des anciens widgets ni conversion à l'import
+- [ ] **Lot 11 : Ressources et Réglages** (S)
+
+**Sortie** : rien ne se perd, aucun rappel ne rate en silence, l'application s'ouvre sur l'accueil.
+
 ## Phase 5 : Documentation utilisateur
 *Ajoutée le 2026-12-29 à la demande de Marius.*
 - [ ] (O) Plan de la documentation : public (Marius), forme (pages dans l'application, éventuellement dans les Ressources de la phase 4, ou fichiers Markdown), structure, captures
@@ -184,6 +219,18 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
 - [ ] (O) Audit sécurité global (capacités Tauri, CSP, dépendances Rust et npm ; pistes de `SECURITY-NOTES.md` et risque R-S1 de `service-status-widget.md`)
 - [ ] (S) Sauvegardes automatiques (base + images, copie vers le NAS ; rétention configurable, emplacement secondaire, écran d'erreur natif complet)
 - [ ] (S, revue O) Passe dépendances : versions majeures une par une (TypeScript 7, vitest 5, jsdom 31, @types/node 26, jiff 1.x avec feed-rs 3.1, sha2 0.11, rfd 0.17), tri des PR Dependabot en attente
+
+### Avant la première utilisation réelle
+- [ ] (S, revue O) **Obligatoire.** Corbeille : rendre restaurable un groupe qui contient plusieurs widgets d'un type limité à un par tableau et un widget d'un autre tableau, leurs tableaux d'origine étant effacés. Un tableau est demandé pour chaque widget en trop (Marius, 2027-01-01 ; `trash.md` §6.3). Correctif séparé, après la fusion de la corbeille
+- [ ] (O) Regrouper les migrations `V1` à `V<n>` en un seul schéma de départ, juste avant la base neuve et avant la vérification ci-dessous (décidé le 2026-12-31) : schéma final identique, prouvé par comparaison avec l'enchaînement des migrations ; sommes de contrôle, `db.rs` et tests par version adaptés. Garder le mécanisme de migration, la sauvegarde `pre-migration` et le refus des versions plus récentes
+- [ ] (Marius) Repartir de zéro : base, images, sauvegardes et réglages neufs (décidé le 2026-12-31). Aucune donnée à migrer ; les fichiers `V<n>` créent simplement la base neuve. À partir de là, migrations immuables et compatibilité des sauvegardes et des exports redeviennent obligatoires.
+- [ ] (O, puis Marius) Vérification avant la première vraie utilisation, sur l'application installée (pas en mode dev). À ne pas commencer avant que tout le reste de la phase 6 soit terminé :
+  - base neuve : premier lancement sans aucun fichier, tous les écrans s'ouvrent
+  - données d'exemple réalistes : plusieurs tableaux, tous les widgets, notes, tâches répétées, habitudes, rappels, articles avec images
+  - sauvegarde complète, puis restauration sur une base remise à zéro : données et images identiques
+  - corbeille : supprimer, annuler, restaurer après un redémarrage, vider, effacement après 30 jours
+  - mise à jour de l'application avec ces données dedans : installer la version N, la remplir, passer à N + 1 avec une migration, tout retrouver ; vérifier aussi la sauvegarde `pre-migration`
+  - puis remettre la base à zéro
 
 ## En attente : Budget et comptes
 *Mis de côté le 2026-12-29 par Marius, le temps de juger de son utilité réelle dans le projet. À reprendre seulement sur sa demande.*

@@ -82,6 +82,12 @@ describe('AppsComponent', () => {
     expect(t.q('apps-panel')).not.toBeNull();
   });
 
+  it('opens its settings from the cog', async () => {
+    const t = await render({ seed: (r) => r.seed({ label: 'Notes' }) });
+    await t.click(t.q('apps-settings'));
+    expect(t.q('apps-panel')).not.toBeNull();
+  });
+
   it('lists the chosen programs in the order of the config and ignores absent ids', async () => {
     const t = await render({
       appIds: [fakeAppId(2), 'gone', fakeAppId(1)],

@@ -137,12 +137,6 @@ describe('TauriWidgetInstanceRepository', () => {
     await expect(repo.findFirstOfType('none')).resolves.toBeNull();
   });
 
-  it('remove calls widget_delete', async () => {
-    vi.mocked(invoke).mockResolvedValueOnce(false);
-    await expect(repo.remove('w1')).resolves.toBe(false);
-    expect(invoke).toHaveBeenCalledWith('widget_delete', { id: 'w1' });
-  });
-
   it('is unavailable outside Tauri', async () => {
     vi.mocked(isTauri).mockReturnValue(false);
     await expect(repo.get('w1')).rejects.toMatchObject({ kind: 'unavailable' });

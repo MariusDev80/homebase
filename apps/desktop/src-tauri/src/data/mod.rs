@@ -36,6 +36,7 @@ pub mod search;
 pub mod settings;
 pub mod shortcuts;
 pub mod todos;
+pub mod trash;
 pub mod validate;
 pub mod widgets;
 
@@ -98,6 +99,25 @@ pub async fn connect(ctx: &DataCtx) -> Result<SqliteConnection, DataError> {
     Ok(SqliteConnection::connect_with(&options).await?)
 }
 
+/// Creation under a parent: `exists_sql` reads its `live_*` view. A parent that is missing or in
+/// the trash is a `Constraint`. Call it inside the `BEGIN IMMEDIATE` transaction, before the
+/// insert.
+pub(crate) async fn require_live(
+    conn: &mut SqliteConnection,
+    exists_sql: &'static str,
+    parent_id: &str,
+) -> Result<(), DataError> {
+    let live = sqlx::query_scalar::<_, bool>(exists_sql)
+        .bind(parent_id)
+        .fetch_one(conn)
+        .await?;
+    if live {
+        Ok(())
+    } else {
+        Err(DataError::Constraint)
+    }
+}
+
 pub async fn close(conn: SqliteConnection) {
     // The statements are already committed or failed: a close error changes nothing.
     if conn.close().await.is_err() {
@@ -112,12 +132,16 @@ pub(crate) mod tests {
     mod dashboards_tests;
     mod error_tests;
     mod goals_tests;
+    mod guard_tests;
     mod notes_tests;
     mod search_tests;
     mod settings_tests;
     mod shortcuts_tests;
     pub(crate) mod support;
     mod todos_tests;
+    mod trash_schema_tests;
+    mod trash_tests;
+    mod trash_visibility_tests;
     mod validate_tests;
     mod widgets_tests;
 }

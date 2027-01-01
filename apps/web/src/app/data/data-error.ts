@@ -5,6 +5,7 @@ export type DataErrorKind =
   | 'busy'
   | 'corrupt_data'
   | 'forbidden'
+  | 'last_dashboard'
   | 'invalid_input'
   | 'unavailable'
   | 'storage'

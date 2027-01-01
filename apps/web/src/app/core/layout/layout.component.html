@@ -1,13 +1,27 @@
 <div class="flex h-dvh bg-page text-fg">
   <app-sidebar [attr.inert]="lock.isLocked() ? '' : null" />
 
-  <main
-    class="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto py-4 pr-4 pl-2"
-    [attr.inert]="lock.isLocked() ? '' : null"
-  >
-    <ng-container #alertHost />
-    <router-outlet />
-  </main>
+  <div class="relative flex min-h-0 min-w-0 flex-1 flex-col">
+    <main
+      class="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto py-4 pr-4 pl-2"
+      [attr.inert]="lock.isLocked() ? '' : null"
+    >
+      <ng-container #alertHost />
+      <router-outlet />
+    </main>
+
+    <!-- Bottom of the content column; permanent live region, its content is loaded on demand. -->
+    <div
+      role="status"
+      class="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center px-4"
+      data-testid="undo-region"
+      [attr.inert]="lock.isLocked() ? '' : null"
+    >
+      @defer (when undo.current() !== null || undo.failure() !== null) {
+        <app-undo-banner />
+      }
+    </div>
+  </div>
 
   <!-- Permanent live region (outside the inert area): only its content changes. -->
   <div role="status" data-testid="app-lock-status">

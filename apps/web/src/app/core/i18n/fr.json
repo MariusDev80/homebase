@@ -295,8 +295,7 @@
       "missing": "Cette note est introuvable.",
       "createNew": "Créer une nouvelle note",
       "loadError": "Impossible de charger la note.",
-      "retry": "Réessayer",
-      "removeConfirm": "Supprimer ce widget et sa note ? Cette action est irréversible."
+      "retry": "Réessayer"
     },
     "todo": {
       "title": "Tâches",
@@ -395,8 +394,7 @@
       },
       "errors": {
         "titleInvalid": "Le titre doit contenir de 1 à 500 caractères."
-      },
-      "removeConfirm": "Supprimer ce widget et toutes ses tâches ? Cette action est irréversible."
+      }
     },
     "rss": {
       "title": "Flux RSS",
@@ -1366,26 +1364,16 @@
       "error": "Impossible d'enregistrer ce tableau de bord."
     },
     "remove": {
-      "header": "Supprimer le tableau de bord",
-      "question": "Supprimer le tableau « {{ name }} » ?",
-      "warningOne": "Son widget, ainsi que les notes et les tâches qu'il contient, sera supprimé définitivement. Les raccourcis sont conservés.",
-      "warning": "Ses {{ count }} widgets, ainsi que les notes et les tâches qu'ils contiennent, seront supprimés définitivement. Les raccourcis sont conservés.",
-      "warningEmpty": "Ce tableau est vide. Les raccourcis sont conservés.",
-      "safety": "Une sauvegarde de sécurité de la base est faite juste avant la suppression.",
-      "acknowledge": "Je comprends que les widgets, les notes et les tâches de ce tableau seront supprimés.",
-      "cancel": "Annuler",
-      "confirm": "Supprimer",
       "inProgress": "Suppression du tableau en cours…",
-      "countError": "Impossible de compter les widgets de ce tableau : suppression bloquée.",
       "last": "Le dernier tableau de bord ne peut pas être supprimé.",
       "busy": "Une autre opération de sauvegarde est en cours. Réessayez dans un instant.",
-      "unavailable": "La suppression n'est disponible que dans l'application Windows.",
+      "unavailable": "Suppression indisponible : une restauration attend le redémarrage, ou Homebase n'est pas lancé dans l'application Windows. Rien n'a été supprimé.",
       "error": "Impossible de supprimer ce tableau de bord. Rien n'a été supprimé."
     },
     "menu": {
       "label": "Actions du tableau {{ name }}",
       "edit": "Modifier…",
-      "remove": "Supprimer…",
+      "remove": "Supprimer",
       "removeLast": "Supprimer (impossible : dernier tableau)"
     },
     "icons": {
@@ -1422,20 +1410,17 @@
       "resized": "Widget redimensionné : taille {{ w }} sur {{ h }}, colonne {{ x }}, ligne {{ y }}.",
       "blocked": "Déplacement impossible : limite atteinte."
     },
-    "remove": "Supprimer",
-    "confirmRemove": {
-      "header": "Supprimer ce widget ?",
-      "message": "Le widget et sa configuration seront supprimés définitivement.",
-      "accept": "Supprimer",
-      "reject": "Annuler"
-    },
     "unknownType": "Widget inconnu : {{ type }}",
     "invalidConfig": "Configuration invalide",
     "futureVersion": "Configuration créée par une version plus récente de Homebase",
     "resetConfig": "Réinitialiser",
     "loadError": "Impossible de charger ce widget",
     "retry": "Réessayer",
-    "actionError": "L'opération a échoué."
+    "actionError": "L'opération a échoué.",
+    "menu": {
+      "label": "Menu de {{ name }}",
+      "remove": "Supprimer"
+    }
   },
   "time": {
     "ambiguous": "Cette heure existe deux fois ce jour-là : la première sera utilisée.",
@@ -1717,7 +1702,7 @@
       "pre-migration": "Avant mise à jour",
       "pre-restore": "Avant restauration",
       "pre-import": "Avant import",
-      "pre-delete": "Avant suppression d'un tableau"
+      "pre-delete": "Avant une suppression définitive"
     },
     "label": {
       "dbOnly": "Base seulement",
@@ -1743,7 +1728,6 @@
       "busy": "Une autre opération de sauvegarde est en cours.",
       "restart_pending": "Homebase redémarre pour terminer une restauration.",
       "not_found": "Cette sauvegarde n'existe plus.",
-      "last_dashboard": "Le dernier tableau de bord ne peut pas être supprimé.",
       "invalid_id": "Sauvegarde inconnue.",
       "no_database": "Aucune base à sauvegarder.",
       "too_large": "Fichier trop volumineux.",
@@ -1832,15 +1816,13 @@
     "working": "Opération en cours…",
     "previewLabel": "Aperçu de l'import",
     "preview": "Le fichier contient {{ dashboards }} tableau(x) de bord, {{ widgets }} widget(s) et {{ settings }} réglage(s).",
-    "removedDashboards": "{{ count }} tableau(x) de bord actuel(s) absent(s) du fichier seront supprimés, avec leurs widgets.",
-    "removedWidgets": "{{ count }} widget(s) actuel(s) absent(s) du fichier seront supprimés avec leurs données (notes, tâches).",
-    "replacedWidgets": "{{ count }} widget(s) changent de type : ils seront recréés et leurs données supprimées.",
+    "removedDashboards": "{{ count }} tableau(x) de bord actuel(s) absent(s) du fichier iront dans la corbeille, avec leurs widgets.",
+    "removedWidgets": "{{ count }} widget(s) actuel(s) absent(s) du fichier iront dans la corbeille avec leurs données (notes, tâches).",
+    "replacedWidgets": "{{ count }} widget(s) changent de type : ils seront recréés, et les anciens iront dans la corbeille avec leurs données.",
     "safetyBackup": "Une sauvegarde de sécurité de la base est créée avant l'import.",
     "unknownTypes": "Types de widgets inconnus (conservés tels quels) : {{ types }}",
     "futureVersions": "{{ count }} configuration(s) créée(s) par une version plus récente (conservées telles quelles).",
-    "themesReset": "Ce fichier vient d'une version plus ancienne de Homebase : les thèmes des tableaux seront remis par défaut.",
-    "iconsReset": "Ce fichier vient d'une version plus ancienne de Homebase : les icônes des tableaux seront remises par défaut.",
-    "confirmMessage": "La configuration actuelle sera remplacée. Les données des widgets supprimés seront perdues. Une sauvegarde de sécurité est faite avant, puis Homebase se recharge.",
+    "confirmMessage": "La configuration actuelle sera remplacée. Les widgets et tableaux remplacés vont dans la corbeille ; les réglages, noms, thèmes et positions sont écrasés. Une sauvegarde de sécurité est faite avant, puis Homebase se recharge.",
     "confirm": "Importer",
     "cancel": "Annuler",
     "invalid": "Le fichier est invalide :",
@@ -1853,6 +1835,7 @@
       "missing_field": "champ manquant.",
       "invalid_value": "valeur invalide.",
       "unsupported_version": "version de format non prise en charge.",
+      "old_version": "il vient d'une ancienne version de Homebase, qui n'est plus prise en charge. Rien n'a été modifié. Exportez de nouveau la configuration avec la version actuelle.",
       "no_dashboard": "aucun tableau de bord.",
       "too_many": "trop d'éléments.",
       "invalid_id": "identifiant invalide.",
@@ -1863,6 +1846,82 @@
       "secret_setting": "réglage secret interdit.",
       "invalid_setting_key": "clé de réglage invalide.",
       "invalid_setting_value": "valeur de réglage invalide."
+    }
+  },
+  "trash": {
+    "undo": {
+      "widget": "Widget « {{ name }} » supprimé",
+      "dashboard": "Tableau « {{ name }} » supprimé",
+      "action": "Annuler",
+      "hint": "Ctrl+Z pour annuler",
+      "close": "Fermer",
+      "homeMissing": "Impossible d'annuler : le tableau d'origine n'existe plus.",
+      "maxInstances": "Impossible d'annuler : ce tableau a déjà le nombre maximal de widgets de ce type.",
+      "limit": "Impossible d'annuler : une limite de tableaux ou de widgets serait dépassée.",
+      "gone": "Cet élément n'est plus dans la corbeille.",
+      "failed": "Impossible d'annuler la suppression.",
+      "noDashboard": "Aucun tableau ne peut accueillir ces widgets : libérez de la place, puis réessayez.",
+      "openTrash": "Ouvrir la corbeille",
+      "tooMany": "Ce groupe contient plusieurs widgets « {{ name }} », et un tableau n'en accepte qu'un. Retirez d'abord {{ removals }} : il ira dans la corbeille. Puis restaurez de nouveau ce groupe.",
+      "tooManySeveral": "Ce groupe contient plusieurs widgets « {{ name }} », et un tableau n'en accepte qu'un. Retirez d'abord {{ removals }} : ils iront dans la corbeille. Puis restaurez de nouveau ce groupe.",
+      "tooManyNowhere": "Ce groupe contient plusieurs widgets « {{ name }} », et un tableau n'en accepte qu'un. Aucun tableau ne peut les recevoir ensemble pour le moment : le groupe reste dans la corbeille.",
+      "tooManyItem": "le « {{ name }} » affiché sur « {{ dashboard }} »",
+      "and": " et "
+    },
+    "import": {
+      "message": "Import terminé. Les widgets et tableaux remplacés sont dans la corbeille ; les réglages, noms, thèmes et positions ne sont pas récupérés.",
+      "action": "Récupérer les éléments remplacés"
+    },
+    "chooser": {
+      "header": "Choisir un tableau",
+      "single": "Ce widget ne peut pas revenir sur son tableau d'origine : plus de place, tableau supprimé ou limite de ce type atteinte. Choisissez un tableau.",
+      "many": "{{ count }} widgets ne peuvent pas revenir sur leur tableau d'origine : plus de place, tableau supprimé ou limite de leur type atteinte. Choisissez un tableau ; ceux qui n'y tiennent pas resteront « sans place ».",
+      "newDashboard": "Nouveau tableau",
+      "cancel": "Annuler"
+    },
+    "page": {
+      "title": "Corbeille",
+      "help": "Un élément supprimé est effacé au bout de 30 jours. Jusque-là, il reste lisible dans la base, et plus longtemps dans les sauvegardes.",
+      "loading": "Chargement de la corbeille…",
+      "loadError": "Impossible de lire la corbeille.",
+      "retry": "Réessayer",
+      "empty": "La corbeille est vide.",
+      "listLabel": "Éléments supprimés",
+      "importName": "Éléments remplacés par un import",
+      "unknownWidget": "Widget inconnu ({{ type }})",
+      "widgets": "{{ count }} widget(s)",
+      "dashboards": "{{ count }} tableau(x)",
+      "todos": "{{ count }} tâche(s)",
+      "note": "Note : {{ label }}",
+      "home": "Tableau d'origine : {{ name }}",
+      "deleted": "Supprimé le {{ date }}",
+      "erasedInOne": "Effacé dans 1 jour",
+      "erasedIn": "Effacé dans {{ count }} jours",
+      "restore": "Restaurer",
+      "restoreLabel": "Restaurer {{ name }}",
+      "purge": "Supprimer définitivement",
+      "purgeLabel": "Supprimer définitivement {{ name }}",
+      "emptyTrash": "Vider la corbeille",
+      "confirmHeader": "Suppression définitive",
+      "confirmOne": "« {{ name }} » sera effacé définitivement. Une sauvegarde de la base est faite avant.",
+      "confirmAll": "Les {{ count }} élément(s) affichés seront effacés définitivement. Une sauvegarde de la base est faite avant.",
+      "confirm": "Supprimer définitivement",
+      "cancel": "Annuler",
+      "purging": "Suppression définitive en cours…",
+      "purgeBusy": "Une autre opération de sauvegarde est en cours. Rien n'a été effacé : réessayez dans un instant.",
+      "purgeDiskFull": "Espace disque insuffisant pour la sauvegarde. Rien n'a été effacé.",
+      "purgeFailed": "La suppression définitive a échoué. Rien n'a été effacé.",
+      "restored": "Élément restauré.",
+      "open": "Ouvrir le tableau",
+      "limit": "Restauration refusée : une limite de tableaux ou de widgets serait dépassée.",
+      "noDashboard": "Aucun tableau ne peut accueillir ces widgets : libérez de la place, puis réessayez.",
+      "gone": "Cet élément n'est plus dans la corbeille.",
+      "failed": "Impossible de restaurer cet élément.",
+      "erasedNextStart": "Effacé à un prochain démarrage"
+    },
+    "moved": {
+      "on": "Widget remis sur « {{ name }} ».",
+      "aside": "Widget remis sans place sur « {{ name }} »."
     }
   }
 }

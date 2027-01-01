@@ -89,6 +89,7 @@ describe('migrations', () => {
         'time_sessions',
         'todo_lists',
         'todos',
+        'trash_groups',
         'widget_instances',
       ]);
 
@@ -835,6 +836,80 @@ describe('migrations', () => {
         expect(await db.select('SELECT view FROM resource_pins')).toEqual([{ view: 'all' }]);
         await db.execute('DELETE FROM resource_articles');
         expect(await db.select('SELECT view FROM resource_pins')).toEqual([]);
+      } finally {
+        db.close();
+      }
+    });
+  });
+
+  describe('V15 (trash)', () => {
+    const AT = '2026-01-01T00:00:00.000Z';
+    const LATER = '2026-01-31T00:00:00.000Z';
+    const D1 = '00000000-0000-4000-8000-000000000001';
+    const W1 = '00000000-0000-4000-8000-000000000011';
+    const G1 = '00000000-0000-4000-8000-000000000021';
+
+    type Db = ReturnType<typeof createTestDatabase>;
+
+    async function seed(db: Db): Promise<void> {
+      await db.execute(
+        'INSERT INTO dashboards (id, name, sort_order, created_at, updated_at) VALUES ($1, $2, 0, $3, $3)',
+        [D1, 'Home', AT],
+      );
+      await db.execute(
+        "INSERT INTO widget_instances (id, dashboard_id, widget_type, grid_x, grid_y, grid_w, grid_h, config, config_version, created_at, updated_at) VALUES ($1, $2, 'notes', 0, 0, 2, 2, '{}', 1, $3, $3)",
+        [W1, D1, AT],
+      );
+    }
+
+    const group = (db: Db, purgeAfter = LATER, origin = 'widget') =>
+      db.execute(
+        'INSERT INTO trash_groups (id, origin, deleted_at, purge_after, created_at, updated_at) VALUES ($1, $2, $3, $4, $3, $3)',
+        [G1, origin, AT, purgeAfter],
+      );
+
+    const views = ['live_dashboards', 'live_widgets'];
+
+    it('applies over existing rows, which stay visible and untouched', async () => {
+      const db = createTestDatabase(14);
+      try {
+        await seed(db);
+        const v15 = listMigrationFiles().find((m) => m.version === 15);
+        expect(v15?.name).toBe('trash');
+        db.exec('BEGIN');
+        db.exec(v15?.sql ?? '');
+        db.exec('COMMIT');
+        for (const view of views) {
+          expect(await db.select(`SELECT updated_at FROM ${view}`), view).toEqual([
+            { updated_at: AT },
+          ]);
+        }
+        expect(await db.select('SELECT trash_detached FROM widget_instances')).toEqual([
+          { trash_detached: 0 },
+        ]);
+      } finally {
+        db.close();
+      }
+    });
+
+    it('checks the group and the detached flag, hides the content and cascades', async () => {
+      const db = createTestDatabase();
+      try {
+        await seed(db);
+        const refused = (promise: Promise<unknown>, label: string) =>
+          expect(promise, label).rejects.toMatchObject({ kind: 'constraint' });
+        await refused(group(db, AT), 'purge_after not after deleted_at');
+        await refused(group(db, '2026-02-30T00:00:00.000Z'), 'impossible instant');
+        await refused(group(db, LATER, 'Widget'), 'origin shape');
+        await refused(db.execute('UPDATE widget_instances SET trash_detached = 2'), 'detached 2');
+        await group(db);
+        await db.execute('UPDATE dashboards SET trash_group_id = $1', [G1]);
+        for (const view of views) {
+          expect(await db.select(`SELECT id FROM ${view}`), view).toEqual([]);
+        }
+        await db.execute('DELETE FROM trash_groups');
+        expect(await db.select('SELECT id FROM dashboards')).toEqual([]);
+        expect(await db.select('SELECT id FROM widget_instances')).toEqual([]);
       } finally {
         db.close();
       }

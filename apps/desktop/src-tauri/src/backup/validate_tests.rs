@@ -633,19 +633,19 @@ fn contiguous_history_beyond_the_supported_version_is_schema_too_new() {
         try_extract(&path).expect_err("refused"),
         BackupError::SchemaTooNew {
             archive: 99,
-            supported: 14
+            supported: 15
         }
     );
     // A schema that also differs from ours stays "too new" (R4).
     let dir = TempDir::new().expect("tmp");
     let path = db_archive(
         &dir,
-        14,
-        "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) VALUES (15, 'x', 1, X'00', 0); CREATE TABLE future (a)",
+        15,
+        "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) VALUES (16, 'x', 1, X'00', 0); CREATE TABLE future (a)",
     );
     assert!(matches!(
         try_extract(&path).expect_err("refused"),
-        BackupError::SchemaTooNew { archive: 15, .. }
+        BackupError::SchemaTooNew { archive: 16, .. }
     ));
 }
 
@@ -2367,4 +2367,20 @@ fn a_v13_archive_is_accepted_and_migrated_without_any_pin() {
     let probe = "CREATE TEMP TABLE probe (ok INTEGER CHECK (ok = 1)); \
         INSERT INTO probe SELECT (SELECT COUNT(*) FROM resource_pins) = 0";
     try_statement(&staged, probe).expect("empty");
+}
+
+// ---- V15, the trash (spec trash 3.2) ----
+
+/// The `live_*` views are the filter of the trash: an archive that changes one is refused.
+#[test]
+fn an_altered_live_view_is_refused() {
+    let unfiltered = "DROP VIEW live_todos; CREATE VIEW live_todos AS SELECT id, list_id, title, due_on, completed_at, sort_order, created_at, updated_at, description, rrule, important FROM todos";
+    for (label, sql) in [
+        ("without its filter", unfiltered),
+        ("dropped", "DROP VIEW live_todos"),
+    ] {
+        let dir = TempDir::new().expect("tmp");
+        let path = db_archive(&dir, supported_schema_version(), sql);
+        assert_eq!(refused(&path), ArchiveProblem::UnexpectedSchema, "{label}");
+    }
 }

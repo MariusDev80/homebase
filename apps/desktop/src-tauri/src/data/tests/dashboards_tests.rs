@@ -233,8 +233,8 @@ fn update_trims_bumps_updated_at_and_reports_not_found() {
     assert_eq!(run(get_dashboard(&f.ctx, &d.id)), Ok(Some(updated)));
 }
 
-/// TS: "remove cascades to widget instances": the removal itself is `dashboard_delete`
-/// (`backup/dashboard_delete.rs`, its own tests); here, the cascade proves `foreign_keys` is on.
+/// TS: "remove cascades to widget instances": the removal itself is a permanent erasure of the
+/// trash (`data/trash.rs`, its own tests); here, the cascade proves `foreign_keys` is on.
 #[test]
 fn deleting_a_dashboard_cascades_to_its_instances() {
     let f = Fixture::create();
@@ -791,10 +791,10 @@ fn dashboard_dto_is_camel_case_and_inputs_refuse_unknown_fields() {
     assert!(serde_json::from_value::<DashboardWithWidgetsDto>(extra).is_err());
 }
 
-/// P4 (CA-TC2-6): no production source outside `backup/dashboard_delete.rs` and
-/// `backup/config_transfer.rs` deletes from `dashboards` (any case, any spacing).
+/// P4 (CA-TC2-6): no production source deletes from `dashboards` (any case, any spacing): a
+/// dashboard only leaves the database with its trash group.
 #[test]
-fn only_the_backup_modules_delete_dashboards() {
+fn no_production_source_deletes_dashboards() {
     fn walk(dir: &std::path::Path, found: &mut Vec<String>) {
         for entry in std::fs::read_dir(dir).expect("dir") {
             let path = entry.expect("entry").path();
@@ -808,9 +808,7 @@ fn only_the_backup_modules_delete_dashboards() {
                 }
                 continue;
             }
-            let allowed = path.ends_with("backup/dashboard_delete.rs")
-                || path.ends_with("backup/config_transfer.rs");
-            if !name.ends_with(".rs") || name.ends_with("_tests.rs") || allowed {
+            if !name.ends_with(".rs") || name.ends_with("_tests.rs") {
                 continue;
             }
             let text = std::fs::read_to_string(&path)
@@ -835,8 +833,10 @@ fn only_the_backup_modules_delete_dashboards() {
 
 /// Sister of P4: outside `data/{notes,shortcuts,todos}.rs` no production source reads or writes
 /// `notes`, `shortcuts`, `todo_lists` or `todos` (`from` / `into` / `update` followed by the whole
-/// word, any case, any spacing). `backup/` holds no such SQL in production code (only in
-/// `*_tests.rs`, skipped like the `tests` folders), so it needs no exclusion.
+/// word, any case, any spacing). The only such SQL of `backup/` is the two statements of the import
+/// that move notes and lists to the new id of their widget (spec trash 5.2): those exact literals
+/// are removed from `config_transfer.rs` before the rule applies, the file is not excluded.
+/// `data/trash.rs` (spec trash 3.2) may only read them: it describes what is in the trash.
 #[test]
 fn only_the_typed_modules_touch_notes_shortcuts_and_todos() {
     fn walk(dir: &std::path::Path, found: &mut Vec<String>) {
@@ -858,16 +858,30 @@ fn only_the_typed_modules_touch_notes_shortcuts_and_todos() {
             if !name.ends_with(".rs") || name.ends_with("_tests.rs") || allowed {
                 continue;
             }
-            let text = std::fs::read_to_string(&path)
+            let mut text = std::fs::read_to_string(&path)
                 .expect("source")
                 .to_lowercase();
+            if path.ends_with("backup/config_transfer.rs") {
+                for table in ["notes", "todo_lists"] {
+                    let literal = format!(
+                        "\"update {table} set widget_instance_id = ?2 where widget_instance_id = ?1\""
+                    );
+                    assert_eq!(text.matches(&literal).count(), 1, "{literal}");
+                    text = text.replace(&literal, "");
+                }
+            }
             let words: Vec<&str> = text.split_whitespace().collect();
             fn word(w: &str) -> &str {
                 w.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '_')
             }
-            if words.windows(2).any(|w| {
-                matches!(word(w[0]), "from" | "into" | "update")
-                    && matches!(word(w[1]), "notes" | "shortcuts" | "todo_lists" | "todos")
+            let read_only = path.ends_with("data/trash.rs");
+            if words.iter().enumerate().any(|(i, w)| {
+                let verb = word(w);
+                let deletes = i > 0 && word(words[i - 1]) == "delete";
+                (matches!(verb, "into" | "update") || (verb == "from" && (!read_only || deletes)))
+                    && words.get(i + 1).is_some_and(|next| {
+                        matches!(word(next), "notes" | "shortcuts" | "todo_lists" | "todos")
+                    })
             }) {
                 found.push(path.display().to_string());
             }
@@ -894,14 +908,15 @@ fn theme_version_is_bounded_to_10_000() {
     assert_eq!(top.theme_version, 10_000);
 }
 
-/// A well formed source id that designates nothing moves nothing: `Conflict`, no dashboard.
+/// A well formed source id that designates nothing is a missing parent: `Constraint`, no
+/// dashboard.
 #[test]
-fn create_with_widgets_with_an_unknown_source_is_a_conflict() {
+fn create_with_widgets_with_an_unknown_source_is_a_constraint() {
     let f = Fixture::create();
     let input = overflow_input(2, &uid(MISSING), &[(uid(11), grid(0, 0, 2, 2))]);
     assert_eq!(
         run(create_with_widgets(&f.ctx, &input)),
-        Err(DataError::Conflict)
+        Err(DataError::Constraint)
     );
     assert_eq!(f.scalar("SELECT COUNT(*) FROM dashboards"), 0);
 }

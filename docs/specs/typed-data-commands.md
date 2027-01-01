@@ -395,7 +395,7 @@ pub struct NoteNewDto { pub id: String, pub widget_instance_id: Option<String>, 
 pub struct NoteDto { pub id: String, pub widget_instance_id: Option<String>, pub title: String, pub body: String,
     pub created_at: String, pub updated_at: String }
 pub struct NoteHitDto { pub id: String, pub title: String, pub body: String, pub widget_instance_id: Option<String> }
-note_get(id) -> Option<NoteDto>; note_create(input) -> NoteDto; note_update(id, title, body) -> NoteDto;
+note_for_widget(widgetInstanceId) -> Option<NoteDto> (spec trash, C3 ; remplace note_get); note_create(input) -> NoteDto; note_update(id, title, body) -> NoteDto;
 note_delete(id) -> bool; note_search(query, limit: u32) -> Vec<NoteHitDto>
 ```
 Contrôles et SQL de `SqliteNoteRepository` (titre et corps par défaut `''` côté adaptateur ; instance absente → `Constraint`). `note_search` : `valid_search`, `like_contains` (échappe `\`, `%`, `_`), `SEARCH_NOTES_SQL`.

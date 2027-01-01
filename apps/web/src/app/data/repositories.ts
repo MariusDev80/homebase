@@ -87,8 +87,9 @@ export interface DashboardRepository {
    * instances of `sourceDashboardId` to it with their new rectangles. Ids that are not instances of
    * the source are ignored. invalid_input when `items` is empty, has duplicate ids or a rectangle
    * outside the grid bounds (x, y in 0..=10 000; w, h in 1..=10 000), or when the new id or `sourceDashboardId` is malformed;
-   * conflict when no instance could be moved (nothing is created); forbidden when the dashboard
-   * limit (100) is reached. Returns the created dashboard and the number of instances moved.
+   * constraint when the source dashboard does not exist or is in the trash; conflict when no
+   * instance could be moved; forbidden when the dashboard limit (100) is reached. Nothing is created
+   * on any of these. Returns the created dashboard and the number of instances moved.
    */
   createWithWidgets(
     input: NewDashboard,
@@ -125,7 +126,6 @@ export interface WidgetInstanceRepository {
    * listByDashboard order; null when there is none.
    */
   findFirstOfType(widgetType: string): Promise<WidgetInstanceRecord | null>;
-  remove(id: string): Promise<boolean>;
 }
 
 /**
@@ -134,11 +134,12 @@ export interface WidgetInstanceRepository {
  * UUID is required), on a title or body over the limits, and on a bad search query or limit.
  */
 export interface NoteRepository {
-  /** null when absent, including for a malformed id. */
-  get(id: string): Promise<Note | null>;
+  /** The note owned by a widget instance (at most one); null when it has none, including for an
+   * unknown or malformed id. */
+  getForInstance(widgetInstanceId: string): Promise<Note | null>;
   /** title <= 200 and body <= 100000 characters (invalid_input otherwise); both default to ''.
    * widgetInstanceId: the owning widget instance (cascade delete); a missing instance
-   * is DataError('constraint'). */
+   * is DataError('constraint'), a second note for the same instance DataError('conflict'). */
   create(input?: NewNote): Promise<Note>;
   /** Replaces title and body (same limits as create). not_found when absent. */
   update(id: string, title: string, body: string): Promise<Note>;

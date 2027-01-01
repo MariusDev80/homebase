@@ -23,7 +23,6 @@ const rustErrorSchema = v.variant('kind', [
   v.object({ kind: v.literal('busy') }),
   v.object({ kind: v.literal('restart_pending') }),
   v.object({ kind: v.literal('not_found') }),
-  v.object({ kind: v.literal('last_dashboard') }),
   v.object({ kind: v.literal('invalid_id') }),
   v.object({ kind: v.literal('no_database') }),
   v.object({ kind: v.literal('too_large') }),
@@ -97,7 +96,13 @@ const overviewSchema = v.object({
 // `()` is serialized as null by Tauri.
 const voidSchema = v.nullish(v.null());
 
-const outcomeSchema = v.object({ dashboards: count, widgets: count, settings: count });
+const outcomeSchema = v.object({
+  dashboards: count,
+  widgets: count,
+  settings: count,
+  trashGroupId: v.nullable(v.pipe(v.string(), v.uuid())),
+  trashed: count,
+});
 
 /** What every method of BackupService rejects with. `dto` is safe to show: no path, no text. */
 export class BackupError extends Error {
@@ -181,11 +186,6 @@ export class BackupService {
         ? { kind: 'internal', id: source.id }
         : { kind: 'external', token: source.token };
     await this.call('backup_restore', { source: payload, timeZone }, voidSchema);
-  }
-
-  /** Backs up (pre-delete) then deletes; refused for the last dashboard. */
-  async deleteDashboard(id: string): Promise<void> {
-    await this.call('dashboard_delete', { id }, voidSchema);
   }
 
   async acknowledge(): Promise<void> {

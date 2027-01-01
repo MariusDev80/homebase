@@ -15,7 +15,7 @@ Demande de Marius (décisions prises) :
 1. Un bouton dans la barre verticale, **au-dessus du `+` vert** d'ajout de widget, règle le thème du **tableau de bord courant** : couleur de **fond** et couleur du **haut (en-tête)** des cartes.
 2. Une **palette fermée d'une douzaine de teintes pastel**, chacune avec une variante claire et une variante sombre. La teinte du texte et des icônes posés dessus s'adapte pour rester lisible (contraste vérifié par `check-contrast`).
 3. **Deux choix** (fond, en-tête), chacun avec « Par défaut ». Fond « Par défaut » = rendu actuel de DESIGN.md. En-tête « Par défaut » = **suit le fond** : la variante un peu plus soutenue de la même teinte, ou le rendu actuel si le fond est par défaut.
-4. Le thème est stocké avec le tableau (migration **V5**) et part dans l'export de configuration (**format 3** ; formats 1 et 2 toujours acceptés).
+4. Le thème est stocké avec le tableau (migration **V5**) et part dans l'export de configuration (**format 3** ; formats 1 et 2 refusés depuis le 2026-12-31).
 5. **Extensible** : d'autres options viendront ; si possible sans migration à chaque option.
 6. Le tableau « (suite) » créé par le bandeau de débordement **hérite du thème**, comme de l'icône.
 7. Livraison **sur la branche `dashboards-sidebar`**, avant sa fusion (avec la phase 1 bis).
@@ -142,6 +142,8 @@ La zone de grille du tableau courant porte la classe `.card-theme`, qui déclare
 - Ouvrir le panneau pendant le V bleu (fin d'ajout de widget) termine d'abord l'ajout (V → `+`), comme un clic sur le V.
 
 ### D9. Export : `formatVersion` 3 ; 1 et 2 acceptés ; thème futur conservé
+> *Amendement (2026-12-31)* : les formats 1 et 2 ne sont plus lus ; un tel fichier est refusé (`old_version`) sans rien changer. Voir `backup-restore.md` §4.12.
+
 `dashboards[].theme = { version, data }` obligatoire en v3, interdit en v1 et v2 (qui donnent le thème par défaut, comme l'icône en v1 ; l'aperçu d'import l'annonce). Côté front : `resolveConfig` avec `DASHBOARD_THEME_SPEC` ; version future conservée telle quelle (comme une config de widget) ; autre invalide → refus ; tailles comptées en points de code. Côté Rust : `theme` (objet JSON sérialisé, ≤ 4 096 caractères) et `themeVersion` (1 à 10 000), `deny_unknown_fields` conservé, problème `invalid_theme`. Grâce à V21, le binaire actuel refuse proprement un fichier v3 (`unsupported_version`).
 
 ### D10. Livraison sur la branche `dashboards-sidebar` et gel de V5 (décision de Marius)
@@ -678,7 +680,7 @@ Toute méthode commence par remettre l'état brut à `idle` s'il est d'une autre
 - Après l'icône, pour chaque dashboard (`dPath`) :
   - `formatVersion` 1 ou 2 : `theme` présent → `unknown_field@${dPath}.theme` ; plan = `JSON.stringify(DASHBOARD_THEME_SPEC.defaults())`, `DASHBOARD_THEME_SPEC.version` ;
   - `formatVersion` 3 : absent → `missing_field@${dPath}.theme` ; `version` hors entier `[1, maxConfigVersion]` → `invalid_value@${dPath}.theme.version` ; `data` non objet → `invalid_value@${dPath}.theme` ; `resolveConfig(DASHBOARD_THEME_SPEC, version, data)` : `ok` → `serializeConfig`, `codePointLength` du sérialisé ≤ `maxThemeChars`, sinon `invalid_value` ; `future-version` → objet brut conservé (même limite, sinon `invalid_value`) avec sa version ; autre → `invalid_value@${dPath}.theme`.
-- `ParsedConfigImport.resetsThemes: boolean` (vrai pour les formats 1 et 2) ; `ImportPreview.resetsThemes` le reprend. `features/settings/config-transfer-settings.component.ts` (V31) affiche alors une ligne `configTransfer.themesReset` dans l'aperçu.
+- `ParsedConfigImport.resetsThemes: boolean` (vrai pour les formats 1 et 2) ; `ImportPreview.resetsThemes` le reprend. `features/settings/config-transfer-settings.component.ts` (V31) affiche alors une ligne `configTransfer.themesReset` dans l'aperçu. *(Formats 1 et 2 refusés depuis le 2026-12-31.)*
 - `backup.types.ts` : `ConfigImportPlanDashboard` gagne `theme: string` (objet JSON sérialisé) et `themeVersion: number` ; `IMPORT_PROBLEMS` gagne `'invalid_theme'` ; `ImportPreview` gagne `resetsThemes`. Aucun nouveau code `ImportIssueCode`.
 
 Exemple de dashboard exporté :
@@ -797,7 +799,7 @@ Valeur mesurée et rapportée à chaque lot ; ≥ 500 kB ou avertissement → ar
 | C22 | Renommage et thème du même tableau | Colonnes et instructions distinctes : aucune écriture n'écrase l'autre (V24) |
 | C23 | Suppression d'un tableau | Le thème part avec la ligne |
 | C24 | Tableau « (suite) » du bandeau de débordement | Hérite du thème brut et de sa version, dans le même `INSERT` (D11) |
-| C25 | Import d'un fichier v1 ou v2 | Accepté ; l'aperçu annonce la remise par défaut des thèmes ; thèmes remis par défaut, y compris pour un tableau existant (remplacement par identifiant) |
+| C25 | Import d'un fichier v1 ou v2 | Refusé, `old_version`, rien ne change (depuis le 2026-12-31 ; accepté avant) |
 | C26 | Fichier v3 au thème invalide | Refusé (`invalid_value` front, `invalid_theme` Rust), avant toute sauvegarde `pre-import` |
 | C27 | Thème futur avec des caractères hors BMP | Longueur en points de code des deux côtés : 4 096 accepté et écrit, 4 097 refusé |
 | C28 | Fichier v3 lu par un binaire au format 2 | `unsupported_version` (V21) |
@@ -822,7 +824,7 @@ Valeur mesurée et rapportée à chaque lot ; ≥ 500 kB ou avertissement → ar
 | `core/dashboard/dashboard-list.store.spec.ts` | T3 | `create` transmet `theme`/`themeVersion` ; `updateTheme` remplace l'entrée ; échec propagé, liste inchangée |
 | `core/layout/sidebar.component.spec.ts` | T4 | Bouton palette juste avant `add-widget` dans l'ordre du DOM ; `aria-label` et bulle par phase ; `aria-disabled` hors tableau et sous verrou ; clic → `editing`, `aria-expanded` ; clic pendant le V → `finish` puis ouverture ; dialogue rendu (`DeferBlockBehavior.Playthrough`) ; focus rendu au bouton après fermeture |
 | `core/layout/dashboard-theme-dialog.component.spec.ts` (nouveau) | T4 | 2 `fieldset` × 13 radios aux noms accessibles (« Par défaut » / « Comme le fond » + 12 noms) ; `legend` sans nom de valeur ; choix initial coché ; valeur inconnue → rien de coché + note ; pastille « Comme le fond » = teinte du fond du brouillon ; `change` → `preview` mis à jour, aucune écriture ; « Enregistrer » (`type="submit"`) → un seul `updateTheme(id, {cardBody, cardHeader}, 1)`, double soumission comprise ; succès → `idle` ; échec et sérialisation refusée → message, toujours `editing`, aperçu gardé ; écriture en cours puis session changée et panneau rouvert ailleurs → le nouveau panneau reste ouvert (C11) ; tableau absent à l'ouverture → `idle` ; « Annuler » (`type="button"`) et Échap → `idle`, aucune écriture ; Échap ignoré pendant l'écriture ; `future` → radios désactivés, pas d'« Enregistrer », « Fermer » ferme ; `invalid` → message, défauts cochés ; mini-aperçu : `div.card-theme` stylé contenant la `section.box` ; `p-dialog` : `position` `bottomleft`, `maskStyleClass` `dialog-mask-clear`, `closable` faux |
-| `core/backup/config-transfer.spec.ts` | T5 | `validDoc()` en v3 avec `theme` ; v1 et v2 sans `theme` → plan défauts sérialisés, version 1, `resetsThemes` vrai ; v3 → `resetsThemes` faux ; v1 ou v2 avec → `unknown_field@dashboards[0].theme` ; v3 sans → `missing_field` ; `version` 0, 1,5, 10 001 → `invalid_value@dashboards[0].theme.version` ; `data` `[]`, `"x"`, `null` → `invalid_value@dashboards[0].theme` ; `{cardBody:'Rose'}` et clé en plus → `invalid_value` ; `{cardBody:'coral'}` → accepté tel quel ; `{}` → normalisé ; version 2 → brut conservé, version 2 ; brut de 4 096 points de code avec des caractères hors BMP (plus de 4 096 unités UTF-16) → accepté, 4 097 → `invalid_value` ; champ inconnu dans `theme` → `unknown_field@dashboards[0].theme.x` ; `formatVersion` 4 avec champ inconnu → `unsupported_version` seul ; export : `theme` brut et version |
+| `core/backup/config-transfer.spec.ts` | T5 | `validDoc()` en v3 avec `theme` ; v1 et v2 → `old_version` (depuis le 2026-12-31) ; v3 sans → `missing_field` ; `version` 0, 1,5, 10 001 → `invalid_value@dashboards[0].theme.version` ; `data` `[]`, `"x"`, `null` → `invalid_value@dashboards[0].theme` ; `{cardBody:'Rose'}` et clé en plus → `invalid_value` ; `{cardBody:'coral'}` → accepté tel quel ; `{}` → normalisé ; version 2 → brut conservé, version 2 ; brut de 4 096 points de code avec des caractères hors BMP (plus de 4 096 unités UTF-16) → accepté, 4 097 → `invalid_value` ; champ inconnu dans `theme` → `unknown_field@dashboards[0].theme.x` ; `formatVersion` 4 avec champ inconnu → `unsupported_version` seul ; export : `theme` brut et version |
 | `core/backup/config-transfer.service.spec.ts` | T5 | L'export transmet `theme` et `themeVersion` |
 | `features/settings/config-transfer-settings.component.spec.ts` | T5 | Ligne `configTransfer.themesReset` présente si `resetsThemes`, absente sinon |
 | `core/i18n/fr.spec.ts` | T1, T4, T5 | Clés `dashboardTheme.*` (une par teinte), `configTransfer.themesReset`, `backup.importProblems.invalid_theme` |
@@ -947,7 +949,7 @@ Fichiers : `core/backup/config-transfer.ts`, `config-transfer.service.ts`, `back
 
 Acceptation :
 - T5-1 Aller-retour : thème et version restitués exactement.
-- T5-2 Fichiers v1 et v2 (fixtures littérales) importés, thèmes par défaut, aperçu qui l'annonce.
+- T5-2 Fichiers v1 et v2 (fixtures littérales) importés, thèmes par défaut, aperçu qui l'annonce. *(Formats 1 et 2 refusés depuis le 2026-12-31.)*
 - T5-3 `deny_unknown_fields` conservé ; `invalid_theme` avant toute sauvegarde `pre-import`.
 - T5-4 Longueurs de thème en points de code des deux côtés (C27).
 
@@ -978,7 +980,7 @@ Acceptation :
 - **MT5 Session.** Panneau ouvert, `Alt+←` puis (après retour) `Alt+→` : le panneau se ferme, rien n'est enregistré ; revenir : thème enregistré. `Ctrl+K` dans le panneau : rien.
 - **MT6 Migration** (vraie base) : couverte par M10 amendé de dashboards-sidebar (une seule sauvegarde « Avant mise à jour », schéma 3, avant V4 et V5) ; vérifier en plus que tous les tableaux sont au rendu par défaut.
 - **MT7 Restaurations** (vraie base) : couvertes par M11 et M12 amendés ; vérifier en plus qu'un thème modifié revient après la restauration de la sauvegarde manuelle (schéma 6 après la spec todo-details).
-- **MT8 Export et import** (vraie base) : couvert par M17 amendé ; vérifier en plus qu'un fichier v2 montre, dans l'aperçu, la remise par défaut des thèmes.
+- **MT8 Export et import** (vraie base) : couvert par M17 amendé ; vérifier en plus qu'un fichier v2 est refusé (depuis le 2026-12-31).
 - **MT9 Bascule système.** Panneau ouvert, passer Windows en sombre : grille, mini-carte et pastilles suivent.
 
 ---
@@ -1088,7 +1090,7 @@ Phase 1 bis, l. 45 : remplacer « Revue de fin de phase ; vérifications manuell
 | R5 | `.card-theme` posé sur une `.box` | Fond transparent (cycle) | Règle écrite (D4) ; assertions dans les specs |
 | R6 | Bundle initial +6 à +8 kB | Avertissement | Panneau et modèle paresseux ; mesure à chaque lot ; arrêt à 500 kB |
 | R7 | Voile transparent : la grille paraît cliquable | Clic sans effet | Modal assumé ; Annuler et Échap visibles ; S3 vérifiée en MT2 |
-| R8 | Import v1 ou v2 remet les thèmes à zéro | Perte de personnalisation | Comme l'icône en v1 ; annoncé dans l'aperçu ; §12, point 5 |
+| R8 | Import v1 ou v2 remet les thèmes à zéro | Sans objet depuis le 2026-12-31 | Ces formats sont refusés |
 | R9 | Couleurs de sens plus profondes dans un corps teinté (clair) | Légère différence avec une carte neutre | Assumé : nécessaire à 4,5:1 |
 | R10 | Bordures à 1,3:1 | Cadre discret | Identique au rendu par défaut ; §12, point 8 |
 | R11 | V4 et V5 livrées ensemble sur `dashboards-sidebar` (décision de Marius) | Deux migrations au même démarrage, un seul point de retour ; la phase 1 bis s'allonge | Test du vrai migrateur V3 → V5 (§6.3) ; revue de T2 ; M10 amendé en première action ; sauvegarde « Avant mise à jour » (schéma 3) et installateur V3 conservé (dashboards-sidebar §9) ; revue de fin de phase sur l'ensemble |
@@ -1107,7 +1109,7 @@ Phase 1 bis, l. 45 : remplacer « Revue de fin de phase ; vérifications manuell
 **Restant à valider (non bloquant pour démarrer T1)**
 5. **Palette** : douze teintes et leurs noms ; intensité claire (corps nuance 100, en-tête 200) ; **teintes sombres volontairement discrètes** (1,03 à 1,10:1 contre la page) : à juger en MT1, à renforcer si besoin (sans migration).
 6. **Panneau** : dialogue modal en bas à gauche, sans assombrir la grille (D7).
-7. **Import d'un ancien fichier (v1 ou v2)** : thèmes remis par défaut, annoncé dans l'aperçu.
+7. **Import d'un ancien fichier (v1 ou v2)** : thèmes remis par défaut, annoncé dans l'aperçu. *(Formats 1 et 2 refusés depuis le 2026-12-31.)*
 8. **Bordures à 1,3:1** comme le rendu actuel, et non 3:1.
 9. **Couleurs de sens** plus profondes dans un corps teinté en thème clair (liens, retards, avertissements).
 10. **Icône** du bouton : `pi-palette` (elle figure aussi parmi les icônes de tableau, « Création »).

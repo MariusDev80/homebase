@@ -268,7 +268,7 @@ Tout ce qui a été modifié depuis cette sauvegarde sera perdu. Les programmes 
 
 Ne confirmez que si vous venez de demander cette restauration.
 ```
-- `{type}` : `Manuelle`, `Quotidienne`, `Avant mise à jour`, `Avant restauration`, `Avant import`, `Avant suppression d'un tableau` (identiques à `backup.kind.*` de fr.json).
+- `{type}` : `Manuelle`, `Quotidienne`, `Avant mise à jour`, `Avant restauration`, `Avant import`, `Avant une suppression définitive` (identiques à `backup.kind.*` de fr.json).
 - Date : `parse_instant(created_at)`, puis `zone.to_datetime`, puis `{:02}/{:02}/{:04} à {:02}:{:02}`. Si l'instant est illisible (impossible après validation) : `date inconnue` sans heure.
 - `{fuseau}` : `zone.iana_name()`, sinon la chaîne reçue (S1).
 - `{source}` : `dossier des sauvegardes de Homebase` (interne) ou `fichier choisi sur ce PC` (externe).

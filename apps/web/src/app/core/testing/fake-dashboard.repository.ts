@@ -133,8 +133,8 @@ export class FakeDashboardRepository implements DashboardRepository {
 
   /**
    * Same checks and order as the Rust command: empty batch and duplicate ids (invalid_input), then
-   * the limit of 100 dashboards (forbidden), then conflict, creating nothing, when no listed instance
-   * belongs to the source. Needs a fake linked to the instance fake (`linked`).
+   * an unknown source (constraint), the limit of 100 dashboards (forbidden), then conflict, creating
+   * nothing, when no listed instance belongs to the source. Needs a fake linked to the instance fake (`linked`).
    */
   async createWithWidgets(
     input: NewDashboard,
@@ -151,6 +151,9 @@ export class FakeDashboardRepository implements DashboardRepository {
       throw new Error(
         'FakeDashboardRepository.createWithWidgets needs FakeDashboardRepository.linked()',
       );
+    }
+    if (!this.items.some((d) => d.id === sourceDashboardId)) {
+      throw new DataError('constraint', 'Unknown source dashboard');
     }
     if (this.items.length >= MAX_DASHBOARDS) {
       throw new DataError('forbidden', 'Dashboard limit reached');

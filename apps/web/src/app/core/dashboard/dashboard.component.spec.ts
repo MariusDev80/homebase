@@ -208,9 +208,9 @@ describe('DashboardComponent', () => {
       expect(gridOptions(fixture).draggable.enabled).toBe(true);
       expect(gridOptions(fixture).resizable.enabled).toBe(true);
       expect(el.querySelectorAll('[data-testid="widget-drag-handle"]')).toHaveLength(2);
-      expect(el.querySelectorAll('[data-testid="widget-remove"]')).toHaveLength(2);
-      for (const remove of el.querySelectorAll('[data-testid="widget-remove"]')) {
-        expect(remove.closest('.widget-drag-handle')).toBeNull();
+      expect(el.querySelectorAll('[data-testid="widget-menu"]')).toHaveLength(2);
+      for (const menu of el.querySelectorAll('[data-testid="widget-menu"]')) {
+        expect(menu.closest('.widget-drag-handle')).toBeNull();
       }
     });
 
@@ -435,7 +435,7 @@ describe('DashboardComponent', () => {
         const list = TestBed.inject(DashboardListStore);
         await list.load('Accueil');
         for (let i = 1; i < MAX_DASHBOARDS; i++) await dashboards.create({ name: `T${i}` });
-        await list.afterRemoval();
+        await list.reload();
         const spy = vi.spyOn(dashboards, 'createWithWidgets');
         move(el);
         await vi.waitFor(() => {

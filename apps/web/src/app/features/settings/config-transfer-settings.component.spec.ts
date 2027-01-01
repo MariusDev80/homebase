@@ -1,9 +1,17 @@
 import { ApplicationInitStatus } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { DASHBOARD_REPOSITORY, SETTINGS_REPOSITORY, WIDGET_INSTANCE_REPOSITORY } from '../../data';
+import { TRASH_REPOSITORY } from '../../data/trash.tokens';
 import { BackupError, BackupService, ConfigTransferService, RELOAD_PAGE } from '../../core/backup';
 import type { ConfigImportAnalysis, ImportPreview } from '../../core/backup';
 import { provideAppI18n } from '../../core/i18n';
 import { AppLock, appUnlockedGuard } from '../../core/lock';
+import { FakeDashboardRepository } from '../../core/testing/fake-dashboard.repository';
+import { FakeSettingsRepository } from '../../core/testing/fake-settings.repository';
+import { FakeTrashRepository } from '../../core/testing/fake-trash.repository';
+import { FakeWidgetInstanceRepository } from '../../core/testing/fake-widget-instance.repository';
+import { UndoBannerComponent } from '../../core/trash/undo-banner.component';
 import { PendingWrites } from '../../core/widgets';
 import { ConfigTransferSettingsComponent } from './config-transfer-settings.component';
 
@@ -14,8 +22,6 @@ const preview = (over: Partial<ImportPreview> = {}): ImportPreview => ({
   settings: 1,
   unknownTypes: [],
   futureVersions: 0,
-  resetsThemes: false,
-  resetsIcons: false,
   removedDashboards: 1,
   removedWidgets: 3,
   replacedWidgets: 2,
@@ -32,7 +38,13 @@ async function setup(available = true) {
     isAvailable: vi.fn().mockReturnValue(available),
     exportToFile: vi.fn().mockResolvedValue(true),
     pickAndAnalyze: vi.fn().mockResolvedValue(ok()),
-    apply: vi.fn().mockResolvedValue({ dashboards: 2, widgets: 5, settings: 1 }),
+    apply: vi.fn().mockResolvedValue({
+      dashboards: 2,
+      widgets: 5,
+      settings: 1,
+      trashGroupId: null,
+      trashed: 0,
+    }),
   };
   const reload = vi.fn();
   TestBed.configureTestingModule({
@@ -104,30 +116,19 @@ describe('ConfigTransferSettingsComponent', () => {
     expect(text('config-preview')).toContain('sauvegarde de sécurité');
   });
 
-  it('shows the themes-reset line only when the file predates themes', async () => {
-    const { q, settle, el } = await setup();
+  it('refuses a file of an old format with a clear message and no confirmation', async () => {
+    const { q, text, transfer, settle, el } = await setup();
+    transfer.pickAndAnalyze.mockResolvedValue({
+      ok: false,
+      issues: [{ code: 'old_version', path: '' }],
+      truncated: false,
+    });
     q('config-import')?.click();
     await settle();
-    expect(el.querySelector('[data-testid="info-themes-reset"]')).toBeNull();
-    expect(el.querySelector('[data-testid="info-icons-reset"]')).toBeNull();
-    q('config-cancel')?.click();
-    await settle();
-  });
-
-  it('announces that themes will be reset for a format 1 or 2 file', async () => {
-    const { q, text, transfer, settle } = await setup();
-    transfer.pickAndAnalyze.mockResolvedValue(ok({ resetsThemes: true }));
-    q('config-import')?.click();
-    await settle();
-    expect(text('info-themes-reset')).toContain('les thèmes des tableaux seront remis par défaut');
-  });
-
-  it('announces that icons will be reset for a format 1 file', async () => {
-    const { q, text, transfer, settle } = await setup();
-    transfer.pickAndAnalyze.mockResolvedValue(ok({ resetsThemes: true, resetsIcons: true }));
-    q('config-import')?.click();
-    await settle();
-    expect(text('info-icons-reset')).toContain('les icônes des tableaux seront remises par défaut');
+    expect(text('config-issue')).toContain('ancienne version de Homebase');
+    expect(text('config-issue')).toContain("Rien n'a été modifié");
+    expect(el.querySelector('[data-testid="config-confirm"]')).toBeNull();
+    expect(transfer.apply).not.toHaveBeenCalled();
   });
 
   it('lists the validation problems, signals truncation, and offers no confirmation', async () => {
@@ -167,7 +168,7 @@ describe('ConfigTransferSettingsComponent', () => {
     });
     transfer.apply.mockImplementation(async () => {
       order.push('apply');
-      return { dashboards: 1, widgets: 1, settings: 0 };
+      return { dashboards: 1, widgets: 1, settings: 0, trashGroupId: null, trashed: 0 };
     });
     reload.mockImplementation(() => order.push('reload'));
     q('config-import')?.click();
@@ -198,6 +199,66 @@ describe('ConfigTransferSettingsComponent', () => {
     release();
     await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
     expect(transfer.apply).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([null, '00000000-0000-4000-8000-000000000001'])(
+    'hands the trash group %s over to the reloaded page',
+    async (trashGroupId) => {
+      sessionStorage.clear();
+      const { q, transfer, reload, settle } = await setup();
+      transfer.apply.mockResolvedValue({
+        dashboards: 1,
+        widgets: 1,
+        settings: 0,
+        trashGroupId,
+        trashed: trashGroupId ? 1 : 0,
+      });
+      q('config-import')?.click();
+      await settle();
+      q('config-confirm')?.click();
+      await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+      expect(sessionStorage.getItem('homebase.import.trashGroupId')).toBe(trashGroupId);
+      sessionStorage.clear();
+    },
+  );
+
+  it('offers what was replaced in the banner of the reloaded page', async () => {
+    sessionStorage.clear();
+    const { q, transfer, reload, settle } = await setup();
+    transfer.apply.mockResolvedValue({
+      dashboards: 1,
+      widgets: 1,
+      settings: 0,
+      trashGroupId: '00000000-0000-4000-8000-000000000001',
+      trashed: 1,
+    });
+    q('config-import')?.click();
+    await settle();
+    q('config-confirm')?.click();
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+
+    // The reload: a new application reading the same session storage.
+    TestBed.resetTestingModule();
+    const dashboards = new FakeDashboardRepository();
+    const instances = new FakeWidgetInstanceRepository();
+    TestBed.configureTestingModule({
+      providers: [
+        provideAppI18n(),
+        provideRouter([]),
+        { provide: DASHBOARD_REPOSITORY, useValue: dashboards },
+        { provide: WIDGET_INSTANCE_REPOSITORY, useValue: instances },
+        { provide: SETTINGS_REPOSITORY, useValue: new FakeSettingsRepository() },
+        { provide: TRASH_REPOSITORY, useValue: new FakeTrashRepository(dashboards, instances) },
+      ],
+    });
+    await TestBed.inject(ApplicationInitStatus).donePromise;
+    const banner = TestBed.createComponent(UndoBannerComponent);
+    await banner.whenStable();
+    const el = banner.nativeElement as HTMLElement;
+    expect(el.querySelector('[data-testid="undo-action"]')?.textContent).toContain(
+      'Récupérer les éléments remplacés',
+    );
+    expect(sessionStorage.length).toBe(0);
   });
 
   it('never reloads when apply fails, and unblocks the page', async () => {
