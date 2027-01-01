@@ -1,6 +1,6 @@
 # Spec : rappels fiables (refonte, lot 2)
 
-- **Statut** : **validée par Marius le 2027-01-01**, avec les interprétations I-1 à I-4 et trois changements (R-18 à R-20), intégrés ici. Les points I-5 à I-9 (§2.3) lui sont signalés. Le code commence après la fusion de la PR 66 et l'intégration de `main` dans la branche.
+- **Statut** : **validée par Marius le 2027-01-01**, avec les interprétations I-1 à I-5 et trois changements (R-18 à R-20), intégrés ici. Les points I-6 à I-9 (§2.3) lui sont signalés. Relue une seconde fois le même jour : aucun problème technique. Le code commence après la fusion de la PR 66 et l'intégration de `main` dans la branche.
 - **Source** : `docs/specs/redesign.md`, « Lot 2 ». Contexte : `timers-reminders.md`, `timers-ringing.md`, `habits.md`, ADR-003 §3.10.
 - **Amende** : `timers-reminders.md`, `timers-ringing.md`, `habits.md`, `typed-data-commands.md`, `redesign.md` et `DESIGN.md` (liste exacte au §13).
 - **Dépend de** : V15 (corbeille, figée) ; corbeille et lot 6 (`tint-contrast.md`) fusionnés avant tout code de ce lot.
@@ -77,9 +77,9 @@ Le 2027-01-01, en validant la spec :
 - **I-2** Un minuteur ou un Pomodoro fini pendant que l'application était fermée a **sa propre ligne**, avec son nom et son heure. Il n'entre pas dans le résumé, qui parle des rappels.
 - **I-3** Un rappel en retard de **5 minutes au plus** au retour sonne et a sa propre ligne (suite de R-8). Il n'est pas « manqué ».
 - **I-4** La **veille du PC** compte comme une absence : les rappels tombés pendant la veille, à plus de 5 minutes de retard, entrent dans le même résumé.
+- **I-5** « Arrêter la sonnerie » **depuis le menu près de l'horloge** coupe le son, mais la ligne **reste**. Ce menu ne montre aucun nom et la fenêtre peut être cachée : il n'a pas vu ce qui sonnait, donc sa raison (« je l'ai vue ») ne s'applique pas.
 
 **À lui signaler**, car elles découlent de R-18 et R-19 sans y être écrites
-- **I-5** « Arrêter la sonnerie » **depuis le menu près de l'horloge** coupe le son, mais la ligne **reste**. Ce menu ne montre aucun nom et la fenêtre peut être cachée : il n'a pas vu ce qui sonnait, donc sa raison (« je l'ai vue ») ne s'applique pas. **Validé par Marius le 2027-01-01.**
 - **I-6** Depuis la barre, seules partent les lignes des éléments **nommés dans la rangée** au moment du clic. Ce qui est caché derrière « et N autres », ou arrivé juste après l'affichage, se tait mais garde sa ligne.
 - **I-7** Une habitude a **au plus une ligne** : le nouveau rappel d'une habitude remplace la ligne des jours d'avant. Sans cela, une habitude quotidienne jamais cochée en ajouterait une par jour.
 - **I-8** Un rappel d'habitude **manqué** (plus de 5 minutes de retard) ne laisse aucune trace dans la barre ni dans Rappels : ni son, ni ligne, ni résumé. Seule la case non cochée du widget Habitudes le montre.
@@ -251,7 +251,8 @@ Fonction commune `announce(ctx, conn, now, ringing)`, sous `gate`, connexion ouv
 - Le planificateur ne change pas : une occurrence d'un jour coché est déjà exclue (R-T18).
 - `set_habit_check` avec `done = true` appelle `store::close_habit_alerts(conn, habit_id, Some(day))` dans sa transaction, **que la coche soit nouvelle ou non**, puis `forget_handled` après la validation. Le jour se compare aux 10 premiers caractères de `occurrence_key`, qui est l'heure nominale dans le fuseau du rappel, comme `habit_exdates` [V]. Décocher ne rouvre rien.
 - `set_habit_archived(true)` appelle `close_habit_alerts(conn, habit_id, None)`, puis `forget_handled`. `update_habit` et `delete_habit` appellent `forget_handled` : le rappel a pu être supprimé. Aucune de ces quatre fonctions ne le fait aujourd'hui [V], parce qu'une habitude ne sonnait pas.
-- `forget_handled`, privée à `commands.rs`, devient `pub(super)`.
+- `forget_handled`, privée à `commands.rs`, devient `pub(super)`. Elle est appelée **après** `tx.commit()` (ou après le `DELETE`) et **avant** la relecture du DTO, dans le bloc `locked!` : une relecture en échec n'empêche pas le silence.
+- La signature de `record_firing_detailed` ne change pas : le SQL lit `habit_id` du rappel dans la même transaction. `alert_open` vaut 1 si `outcome = 'on_time'` ou si `habit_id IS NULL`. Les anciennes lignes d'une habitude ne sont fermées que si la livraison vient d'être **insérée** (`rows_affected() > 0`) avec `on_time`.
 - `HabitRow`, les DTO et les sept commandes ne changent pas.
 
 ### 4.3 Notifications (`notice.rs`, `notifier.rs`)
@@ -298,7 +299,7 @@ type AlertKey =
 **`sound_close`**
 - `deny_unknown_fields` ; chaque champ est vérifié comme pour `MarkSeenDto::One` (identifiant, clé d'occurrence), et le nombre aussi, avant tout accès au disque. Un élément mal formé refuse tout.
 - Une transaction met `alert_open = 0` et `updated_at` sur les lignes encore ouvertes. Une ligne déjà fermée, vue ou supprimée est ignorée, sans erreur.
-- **Ensuite** seulement, `ring.forget(items)`, sur tous les éléments reçus : le son s'arrête si plus rien ne sonne.
+- **Ensuite** seulement, `forget_handled(ctx, conn, items)`, toujours sous `gate` : elle retire les éléments reçus, puis tout élément en mémoire dont la ligne n'est plus ouverte. Le son s'arrête si plus rien ne sonne.
 - Écriture en échec : les lignes restent, et le son aussi s'il jouait. « Arrêter la sonnerie » coupe toujours le son.
 - Elle n'écrit jamais `seen_at`, `ringing` ni une coche d'habitude.
 
@@ -347,7 +348,7 @@ Avec des lignes sans son, la sourdine est à droite de la même rangée, réduit
 
 **Barre large ou étroite (R-20)**
 - Seuil : **960 px** de largeur de la barre (`60rem`), soit une fenêtre d'environ 1 040 px. Au-dessus, chacun des deux noms a au moins 100 px même dans le cas le plus chargé (sourdine, résumé, dates d'un autre jour) [S, calcul sur des largeurs estimées, vu en M-R-11]. En dessous, un seul nom.
-- **CSS seul**, sans mesure en JavaScript : la barre est un `@container`. La seconde ligne porte `@max-[60rem]:hidden`. « et N autres » est rendu **deux fois**, avec ses deux nombres exacts : l'un `@max-[60rem]:hidden`, l'autre `hidden @max-[60rem]:inline`. Un nombre nul n'est pas rendu. Même procédé que dans Objectifs [V, `goals.component.html`]. `display: none` retire aussi la version cachée au lecteur d'écran.
+- **CSS seul**, sans mesure en JavaScript : le `@container` est sur la seule rangée des lignes sans son ; la sonnerie et la liste, en `position: fixed`, sont **en dehors**. La seconde ligne porte `@max-[60rem]:hidden`. « et N autres » est rendu **deux fois**, avec ses deux nombres exacts : l'un `@max-[60rem]:hidden`, l'autre `hidden @max-[60rem]:inline`. Un nombre nul n'est pas rendu. Même procédé que dans Objectifs [V, `goals.component.html`]. `display: none` retire aussi la version cachée au lecteur d'écran.
 - La règle est la même avec ou sans résumé.
 - Elle ne s'applique **pas** à une sonnerie : ses noms, 3 au plus, sont les mêmes à toute largeur, chacun tronqué pour soi. La barre doit savoir lesquels elle a écrits pour « Arrêter la sonnerie » (I-6), et une règle CSS ne le dit pas au code.
 
@@ -497,7 +498,7 @@ Après chaque lecture, il arme l'instant le plus proche entre `nextDueAt`, 29 s 
 - **Lancement** : la première lecture peut précéder la première passe. `nextDueAt` est alors déjà passé, et `DueRefresher` relit après 1 s, puis 2, 4… jusqu'à 30 s [V].
 - `core/sound/sound-changes.ts`, compteur minimal sur le modèle de `CalendarChanges`, est notifié par `ReminderStore.act()`, `TimeSessionStore.act()`, **`HabitStore.act()` et `HabitStore.setCheck()`** (qui ne passe pas par `act` [V]) après chaque action, réussie ou non, **dès la fin de la commande et avant la relecture du store lui-même** : sinon, la barre attendrait deux lectures de plus. Le `SoundStore` relit alors. C'est ce qui fait disparaître la ligne après « OK », une coche ou « Terminer » (R-16). Sans cela, un minuteur de 5 s créé après la dernière lecture ne serait vu qu'au bout de 30 s.
 - Après `stop()`, `close()` et `setMuted()`, il relit aussitôt, réussite ou échec. L'inverse n'est pas nécessaire : fermer une ligne ne change rien de ce que lisent les widgets.
-- **Lectures croisées** : chaque lecture et chaque action prend un numéro, et une réponse dépassée est ignorée, comme `ReminderStore.sequence` [V]. `stop()` garde **un seul numéro pour ses deux appels** : une lecture faite entre les deux pourrait réafficher la ligne qui part.
+- **Lectures croisées.** Chaque lecture prend un numéro, et une réponse dépassée est ignorée, comme `ReminderStore.sequence` [V]. Une action rend périmées les lectures déjà parties. **Tant qu'une action est en cours, aucune lecture ne part** : la demande est retenue, et une seule lecture a lieu quand la dernière action se termine, réussie ou non. `stop()` est une seule action, de l'appel de `sound_stop` à la fin de `sound_close`. Un compteur suffit, car deux fermetures peuvent se suivre. Conséquence acceptée : base occupée, un nouvel élément s'affiche jusqu'à 5 s plus tard ; il sonne quand même à l'heure.
 - Lecture en échec : le dernier état connu reste affiché et la relecture est réarmée à 29 s. Si l'erreur est `unavailable` (hors Tauri), aucune barre et plus aucune relecture.
 
 ## 6. « Manqués » et « Sonnés » dans Rappels
@@ -708,7 +709,7 @@ Numéros stables. CA-30 à CA-43 ont été ajoutés le 2027-01-01 avec R-11 à R
 
 **Interface globale**
 - **CA-14** Sans aucun widget sur le tableau, et depuis Ressources et Réglages, la barre apparaît en 1 s environ et « Arrêter la sonnerie » coupe le son et retire la ligne. Le rappel reste dans « Sonnés », le minuteur garde « Terminer » en vert.
-- **CA-15** Les délais du §5.3 sont testés avec une horloge factice, fenêtre cachée comprise : aucune minuterie, puis une lecture au retour. Une lecture partie avant `stop()` ou `close()`, ou entre les deux appels de `stop()`, et revenue après ne réaffiche ni la sonnerie ni la ligne.
+- **CA-15** Les délais du §5.3 sont testés avec une horloge factice, fenêtre cachée comprise : aucune minuterie, puis une lecture au retour. Une lecture partie avant `stop()` ou `close()`, ou entre les deux appels de `stop()`, et revenue après ne réaffiche ni la sonnerie ni la ligne. Une lecture demandée entre les deux appels de `stop()` (minuterie, focus, `sound-changes`) ne part qu'après `sound_close`.
 - **CA-16** La barre n'est jamais dans une zone `inert`, ne prend pas le focus d'elle-même, et le rend selon le §5.1. L'icône de sourdine est sur toutes les pages.
 - **CA-17** En 800 × 600, clair et sombre, avec un titre de 200 caractères, puis 3 éléments qui sonnent, puis en sourdine un résumé et 20 lignes ouvertes d'un autre jour : aucun défilement du tableau, barre de 32 px, résumé, heures, « et N autres » et boutons entiers, **un seul nom après le résumé**, cibles de 24 px au moins ; la barre, la liste et le bandeau d'annulation ne se recouvrent pas.
 - **CA-18** `sound_state` en échec, ou l'application hors Tauri : aucune exception ; dernier état connu gardé, interrupteur désactivé s'il n'y en a pas.
@@ -737,7 +738,7 @@ Numéros stables. CA-30 à CA-43 ont été ajoutés le 2027-01-01 avec R-11 à R
 **Habitudes (R-18)**
 - **CA-46** Jour coché avant l'heure : aucune livraison, aucun `start`, aucune ligne, y compris au retour après une veille ou un redémarrage, et après un changement d'heure du rappel. Décoché avant l'heure : elle sonne. Décoché après : rien.
 - **CA-47** Cocher le jour pendant la sonnerie ou ligne ouverte : le son cesse si c'est le dernier élément, la ligne part, dans la même commande. Cocher un **autre** jour ne change rien. Recocher un jour déjà coché ferme quand même sa ligne. Archiver, supprimer l'habitude ou retirer son rappel : même effet. Coche en échec : son et ligne inchangés.
-- **CA-48** Deux jours de suite, rappel à l'heure et jamais coché : une seule ligne, celle du second jour. Second jour manqué : la ligne du premier reste. « Quitter » avec une habitude dans l'heure : fermeture directe.
+- **CA-48** Deux jours de suite, rappel à l'heure et jamais coché : une seule ligne, celle du second jour. Second jour manqué : la ligne du premier reste. « Quitter » avec une habitude dans l'heure : fermeture directe. Une livraison déjà enregistrée ne ferme ni ne rouvre aucune ligne.
 
 **Manqués, sonnés**
 - **CA-19** Application quittée à 9 h, rappel à 10 h, relance à 11 h : dans « Manqués », premier groupe, « Prévu : », sans son.
