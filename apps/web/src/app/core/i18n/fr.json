@@ -1835,7 +1835,7 @@
       "missing_field": "champ manquant.",
       "invalid_value": "valeur invalide.",
       "unsupported_version": "version de format non prise en charge.",
-      "old_version": "il vient d'une ancienne version de Homebase, qui n'est plus prise en charge. Rien n'a été modifié. Exporte de nouveau la configuration avec la version actuelle.",
+      "old_version": "il vient d'une ancienne version de Homebase, qui n'est plus prise en charge. Rien n'a été modifié. Exportez de nouveau la configuration avec la version actuelle.",
       "no_dashboard": "aucun tableau de bord.",
       "too_many": "trop d'éléments.",
       "invalid_id": "identifiant invalide.",

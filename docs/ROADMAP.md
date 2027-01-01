@@ -191,8 +191,8 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
   - [x] (S, revue O) C4 : menu « ⋯ », bandeau « Annuler », Ctrl+Z (revu)
   - [x] (S, revue O) C5 : Réglages › Corbeille, restauration, choix du tableau (revu deux fois ; limites connues : `trash.md` §6.3)
   - [x] (O) Retrait des formats d'export 1 et 2 et de la configuration v1 du Calendrier (refus clair, sans rien changer ; décision de Marius du 2026-12-31)
-  - [ ] (Marius) Vérifications manuelles M-C-1 à M-C-5
-- [ ] **Lot 2 : rappels fiables** (O pour la spec, S ; `docs/specs/reliable-reminders.md`) : sonnerie jouée par l'application pour tous les rappels et le Pomodoro, sourdine générale avec icône sur toutes les pages, arrêt depuis n'importe quelle page, « Manqués » séparé de « Sonnés », avertissement à la fermeture
+  - [x] (Marius) Vérifications manuelles M-C-1, M-C-3, M-C-4 et M-C-5 (2027-01-01) : OK. M-C-2 reportée au lot 2 (M-R-10)
+- [ ] **Lot 2 : rappels fiables** (O pour la spec, S ; `docs/specs/reliable-reminders.md`) : sonnerie jouée par l'application pour tous les rappels et le Pomodoro, sourdine générale avec icône sur toutes les pages, arrêt depuis n'importe quelle page, « Manqués » séparé de « Sonnés », avertissement à la fermeture ; sans notification Windows, savoir ce qui sonne dès l'ouverture de la fenêtre, sur toutes les pages (R-11)
 - [ ] **Lot 3 : cartes** (S, revue O ; `docs/specs/widget-cards.md`, validée le 2026-12-31) : amender d'abord `DESIGN.md` (déplacement permanent, « + » vert, taille des décomptes), puis apparences, en-tête réduit, nom personnalisé, compteur, widget Heure
 - [ ] **Lot 4 : barre de tableau et mode « Modifier la disposition »** (S, revue O) ; dépend du lot 3
 - [ ] **Lot 5 : widget Tâches** (S) : actions au survol, ordre au clavier, « Annuler » pour une tâche et pour les terminées (sur le mécanisme du lot 1)
@@ -221,6 +221,7 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
 - [ ] (S, revue O) Passe dépendances : versions majeures une par une (TypeScript 7, vitest 5, jsdom 31, @types/node 26, jiff 1.x avec feed-rs 3.1, sha2 0.11, rfd 0.17), tri des PR Dependabot en attente
 
 ### Avant la première utilisation réelle
+- [ ] (S, revue O) **Obligatoire.** Corbeille : rendre restaurable un groupe qui contient plusieurs widgets d'un type limité à un par tableau et un widget d'un autre tableau, leurs tableaux d'origine étant effacés. Un tableau est demandé pour chaque widget en trop (Marius, 2027-01-01 ; `trash.md` §6.3). Correctif séparé, après la fusion de la corbeille
 - [ ] (O) Regrouper les migrations `V1` à `V<n>` en un seul schéma de départ, juste avant la base neuve et avant la vérification ci-dessous (décidé le 2026-12-31) : schéma final identique, prouvé par comparaison avec l'enchaînement des migrations ; sommes de contrôle, `db.rs` et tests par version adaptés. Garder le mécanisme de migration, la sauvegarde `pre-migration` et le refus des versions plus récentes
 - [ ] (Marius) Repartir de zéro : base, images, sauvegardes et réglages neufs (décidé le 2026-12-31). Aucune donnée à migrer ; les fichiers `V<n>` créent simplement la base neuve. À partir de là, migrations immuables et compatibilité des sauvegardes et des exports redeviennent obligatoires.
 - [ ] (O, puis Marius) Vérification avant la première vraie utilisation, sur l'application installée (pas en mode dev). À ne pas commencer avant que tout le reste de la phase 6 soit terminé :

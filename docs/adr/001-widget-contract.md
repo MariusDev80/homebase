@@ -164,7 +164,7 @@ Format JSON d'export de la configuration (implémenté en phase 1, figé ici) :
 
 *Amendement (2026-12-31)* : seul le format 3 est lu. Les formats 1 et 2 sont refusés par un message propre (`old_version`), sans rien modifier (Marius, 2026-12-31 : aucune donnée à reprendre avant la fin de la phase 6).
 
-Règles d'import (principes ; détail et implémentation : amendement ci-dessus et `docs/specs/backup-restore.md` §4.12) : le fichier est une **donnée non fiable** ; taille max 1 Mio ; `format` exact et `formatVersion` ≤ supportée sinon refus ; ids en double dans le fichier → refus ; chaque config passe par `resolveConfig` ; type inconnu → instance conservée telle quelle (placeholder) ; import = **remplacement par identifiant** (voir l'amendement), appliqué atomiquement par la commande Rust `config_import_apply` (transaction sqlx `BEGIN IMMEDIATE`), le front n'ayant pas de transaction (ADR-002 §2.3).
+Règles d'import (principes ; détail et implémentation : amendement ci-dessus et `docs/specs/backup-restore.md` §4.12) : le fichier est une **donnée non fiable** ; taille max 1 Mio ; `format` exact et `formatVersion` égale à 3 sinon refus ; ids en double dans le fichier → refus ; chaque config passe par `resolveConfig` ; type inconnu → instance conservée telle quelle (placeholder) ; import = **remplacement par identifiant** (voir l'amendement), appliqué atomiquement par la commande Rust `config_import_apply` (transaction sqlx `BEGIN IMMEDIATE`), le front n'ayant pas de transaction (ADR-002 §2.3).
 
 ### 3.6 Communication widget ↔ core
 - Le widget obtient tout ce qui le concerne via `injectWidgetContext<TConfig>()` : `instanceId`, `type`, `config` (signal typé), `size` (signal), `permissions`, `updateConfig(next)`.

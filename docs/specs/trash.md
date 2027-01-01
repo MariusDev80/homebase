@@ -237,7 +237,7 @@ Dans la transaction existante (`BEGIN IMMEDIATE`), les `DELETE` deviennent une m
 
 **Limites connues** (seconde revue de C5, 2026-12-31) :
 
-- Un groupe qui contient deux widgets d'un type limité à un par tableau **et** un widget d'un autre tableau, lui-même effacé définitivement, ne peut pas être restauré : aucun tableau unique ne convient. Il reste en corbeille jusqu'à son effacement après 30 jours. Piste : demander un tableau pour chaque widget en trop. **À trancher par Marius.**
+- Un groupe qui contient deux widgets d'un type limité à un par tableau **et** un widget d'un autre tableau, lui-même effacé définitivement, ne peut pas être restauré : aucun tableau unique ne convient. Il reste en corbeille jusqu'à son effacement après 30 jours. Correctif décidé (Marius, 2027-01-01) : demander un tableau pour chaque widget en trop. Lot séparé, obligatoire avant la première utilisation réelle (`ROADMAP.md`).
 - Si le tableau affiché change, si l'application se ferme ou si l'écriture échoue pendant une suppression, un widget voisin peut passer « sans place ». Rien n'est perdu. Piste : donner aussi un `layout` à `trash_widget`.
 - Un widget déplacé puis remis par l'utilisateur exactement à la place choisie par l'affichage automatique est traité comme placé automatiquement : il peut repasser « sans place ».
 
@@ -256,7 +256,7 @@ Dans la transaction existante (`BEGIN IMMEDIATE`), les `DELETE` deviennent une m
 ## 8. Critères d'acceptation
 - **CA-1** Taper dans une note, la supprimer aussitôt, « Annuler » : texte, titre, position, taille et configuration identiques.
 - **CA-2** Même résultat depuis la corbeille, après un redémarrage.
-- **CA-3** Un rappel sonne après la suppression du widget Rappels, et après celle de son tableau.
+- **CA-3** Un rappel arrive quand même à son heure après la suppression du widget Rappels, et après celle de son tableau. Test : `tick_tests.rs`, `a_reminder_still_fires_after_its_widget_then_its_dashboard_are_trashed`. Le son joué par l'application pour tous les rappels vient avec le lot 2.
 - **CA-4** Aucun élément en corbeille dans les lignes du §4 ; la garde du §3.2 échoue si on ajoute une lecture directe.
 - **CA-5** Une écriture ou une création dans un parent en corbeille est refusée.
 - **CA-6** Une sauvegarde complète restaurée contient la même corbeille.
@@ -313,7 +313,7 @@ Dans la transaction existante (`BEGIN IMMEDIATE`), les `DELETE` deviennent une m
 ## 10. Vérifications manuelles (Marius)
 En mode dev, avec des données d'essai.
 - **M-C-1** CA-1 et CA-2 sur une note.
-- **M-C-2** CA-3 avec un rappel à deux minutes.
+- **M-C-2** CA-3 avec un rappel à deux minutes. Reporté au lot 2 (M-R-10 de `reliable-reminders.md`) : les notifications Windows de Marius sont coupées et le resteront, et un rappel ordinaire ne sonne pas encore dans l'application.
 - **M-C-3** Supprimer un tableau, l'annuler par Ctrl+Z, puis le restaurer depuis la corbeille.
 - **M-C-4** Exporter, modifier les tableaux, importer, récupérer les éléments remplacés.
 - **M-C-5** Remplir un tableau, puis restaurer un widget qui n'y tient plus.

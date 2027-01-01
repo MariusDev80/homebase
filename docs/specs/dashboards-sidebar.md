@@ -796,8 +796,8 @@ Une requête d'une session dépassée n'est jamais consommée : changer de table
 **Lot F** (*Note* : `formatVersion` 3 depuis la spec dashboard-theme) :
 - `CONFIG_FORMAT_VERSION = 2`, `SUPPORTED_FORMAT_VERSIONS = [1, 2]`, `ConfigExportDashboard.icon: string`, `ConfigExportInput` idem.
 - **Avant** le `safeParse` strict : si la racine est un objet dont `formatVersion` est un nombre `> 2` → `unsupported_version@formatVersion`, seul problème rapporté (D16, V33).
-- `envelopeSchema` : `icon: v.optional(v.string())` dans le dashboard. Après le parse : `formatVersion` différent de 1 et 2 → `invalid_value` (0, 1,5). Version 1 avec `icon` → `unknown_field` sur `${dPath}.icon` ; version 2 sans `icon` → `missing_field` ; `icon` hors `DASHBOARD_ICON_PATTERN` → `invalid_value`. Icône valide hors liste : acceptée (D11).
-- `ConfigImportPlanDashboard.icon: string` ; version 1 → `DEFAULT_DASHBOARD_ICON`.
+- `envelopeSchema` : `icon: v.optional(v.string())` dans le dashboard. Après le parse : `formatVersion` différent de 1 et 2 → `invalid_value` (0, 1,5). Version 1 avec `icon` → `unknown_field` sur `${dPath}.icon` ; version 2 sans `icon` → `missing_field` ; `icon` hors `DASHBOARD_ICON_PATTERN` → `invalid_value`. Icône valide hors liste : acceptée (D11). *(Formats 1 et 2 refusés depuis le 2026-12-31.)*
+- `ConfigImportPlanDashboard.icon: string` ; version 1 → `DEFAULT_DASHBOARD_ICON`. *(Formats 1 et 2 refusés depuis le 2026-12-31.)*
 - `ConfigTransferService.exportToFile` transmet `dashboard.icon`.
 - `backup.types.ts` : `IMPORT_PROBLEMS` gagne `'invalid_icon'`.
 - Rust : `PlanDashboard.icon: String` (`deny_unknown_fields` conservé) ; `validate_plan` : `is_dashboard_icon_shape` (1 à 32 caractères, `a-z` puis `a-z0-9-`, écrit à la main) sinon `ImportProblem::InvalidIcon` ;
@@ -1269,7 +1269,7 @@ Tests : `validDoc()` en v2 avec `icon` ; v1 sans `icon` → `th-large` ; v1 avec
 
 Acceptation :
 - F1 Aller-retour : nom, icône et grille restitués exactement.
-- F2 Un fichier v1 (fixture littérale) s'importe.
+- F2 Un fichier v1 (fixture littérale) s'importe. *(Formats 1 et 2 refusés depuis le 2026-12-31.)*
 - F3 `deny_unknown_fields` conservé.
 - F4 Ni `dashboard.last` ni clé secrète dans un export.
 

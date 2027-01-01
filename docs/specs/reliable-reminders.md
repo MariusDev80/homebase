@@ -39,12 +39,19 @@ Exclu : savoir si Windows bloque les notifications ; une option de son par rappe
 - **R-7** Une sonnerie s'arrête depuis n'importe quelle page, même sans le widget concerné.
 - **R-8** Un rappel manqué de plus de 5 minutes ne sonne pas au retour.
 - **R-9** L'avertissement de « Quitter » et la section « Manqués » restent.
+- **R-11** (2027-01-01) Les notifications Windows de Marius sont coupées et le resteront. Sans elles, il doit savoir **quel** rappel ou **quel** Pomodoro sonne dès qu'il ouvre la fenêtre, quelle que soit la page.
 
 ### 2.2 Durée de la sonnerie du Pomodoro
 
 - **R-10 (R-Q1, Marius, 2026-12-31)** La fin d'une phase de Pomodoro sonne une minute si personne ne réagit, comme un rappel. C'est la constante `RING_POMODORO`.
 
-### 2.3 Techniques
+### 2.3 À intégrer avant le code, à cause de R-11
+
+Ces points sont à relire par `architect` et à valider par Marius avant R1 et F1.
+- Pendant la sonnerie, la barre du §5.1 répond à R-11, mais deux textes sont trop vagues : « « Dentiste » et 1 autre sonnent » cache un nom, et « Le Pomodoro sonne » ne dit pas quelle phase vient de finir.
+- Après la minute de sonnerie, la barre disparaît. Un rappel reste visible seulement dans le widget Rappels (« Sonnés »), un Pomodoro nulle part. Fenêtre ouverte trop tard, rien ne dit ce qui a sonné. Proposition : garder la ligne, sans son, avec l'heure, jusqu'à ce que Marius la ferme.
+
+### 2.4 Techniques
 
 - **R-T1.** Le fait « le son a été joué » est enregistré dans une nouvelle colonne `reminder_deliveries.rang`, **après** le démarrage du son. Il ne peut pas l'être avec la livraison : elle est écrite avant [V, `tick.rs`]. Une base sans cette colonne ne saurait pas distinguer un rappel sonné d'un rappel tombé en sourdine : la migration est nécessaire.
 - **R-T2.** Une échéance **par élément** remplace l'échéance commune. Une sonnerie s'arrête quand son dernier élément est acquitté, échu ou arrêté.
@@ -513,6 +520,7 @@ Avec l'application **installée**, haut-parleurs allumés.
 - **M-R-7** « Quitter » avec un rappel proche, fenêtre visible puis cachée : le dialogue passe au premier plan ; « Réduire », puis « Quitter ». Puis « Quitter » deux fois de suite sans répondre au dialogue : l'application se ferme et son icône disparaît.
 - **M-R-8** Dialogue de « Quitter » ouvert, arrêter Windows : l'arrêt n'est pas bloqué. Même essai sans dialogue.
 - **M-R-9** Au Narrateur, en écrivant dans une note : la sonnerie est annoncée et le curseur reste dans la note.
+- **M-R-10** (remplace M-C-2 de `trash.md`) Notifications Windows coupées. Créer un rappel à deux minutes, supprimer le widget Rappels : le rappel sonne dans l'application et son nom s'affiche. Refaire en supprimant le tableau entier. Refaire fenêtre cachée, puis l'ouvrir pendant la sonnerie sur une autre page : on voit quel rappel sonne. Même essai avec un Pomodoro.
 
 ## 15. Non vérifié
 
