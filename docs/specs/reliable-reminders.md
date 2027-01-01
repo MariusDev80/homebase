@@ -1,6 +1,6 @@
 # Spec : rappels fiables (refonte, lot 2)
 
-- **Statut** : **validée par Marius le 2027-01-01**, avec les interprétations I-1 à I-5 et trois changements (R-18 à R-20), intégrés ici. Les points I-6 à I-9 (§2.3) lui sont signalés. Relue une seconde fois le même jour : aucun problème technique. Le code commence après la fusion de la PR 66 et l'intégration de `main` dans la branche.
+- **Statut** : **validée par Marius le 2027-01-01**, avec les interprétations I-1 à I-8 et quatre changements (R-18 à R-21), intégrés ici. Relue une seconde fois le même jour : aucun problème technique. Le code commence après la fusion de la PR 66 et l'intégration de `main` dans la branche.
 - **Source** : `docs/specs/redesign.md`, « Lot 2 ». Contexte : `timers-reminders.md`, `timers-ringing.md`, `habits.md`, ADR-003 §3.10.
 - **Amende** : `timers-reminders.md`, `timers-ringing.md`, `habits.md`, `typed-data-commands.md`, `redesign.md` et `DESIGN.md` (liste exacte au §13).
 - **Dépend de** : V15 (corbeille, figée) ; corbeille et lot 6 (`tint-contrast.md`) fusionnés avant tout code de ce lot.
@@ -65,6 +65,7 @@ Le 2027-01-01, en validant la spec :
 - **R-18** Les rappels d'habitudes sonnent dans l'application et apparaissent dans la barre, comme les autres rappels. La sourdine les coupe aussi. Ils restent hors de l'avertissement de « Quitter ». Si l'habitude est déjà cochée, le rappel ne sonne pas. Manqués, ils n'entrent pas dans le résumé au lancement.
 - **R-19** « Arrêter la sonnerie » retire aussi la ligne de la barre, « puisque je l'ai vue ». La ligne reste seulement si le son s'arrête tout seul. Le rappel reste dans « Sonnés ».
 - **R-20** Fenêtre étroite : **un seul nom** après le résumé dès que la place manque. Les autres restent dans la liste.
+- **R-21** Une habitude « N fois par semaine » dont l'objectif de la semaine est atteint **ne sonne plus et n'ouvre plus de ligne jusqu'à la semaine suivante**. Si un jour est décoché et que l'objectif n'est plus atteint, les rappels reprennent. Même début de semaine et même fuseau que le widget Habitudes.
 
 ### 2.2 Durée de la sonnerie du Pomodoro
 
@@ -78,12 +79,10 @@ Le 2027-01-01, en validant la spec :
 - **I-3** Un rappel en retard de **5 minutes au plus** au retour sonne et a sa propre ligne (suite de R-8). Il n'est pas « manqué ».
 - **I-4** La **veille du PC** compte comme une absence : les rappels tombés pendant la veille, à plus de 5 minutes de retard, entrent dans le même résumé.
 - **I-5** « Arrêter la sonnerie » **depuis le menu près de l'horloge** coupe le son, mais la ligne **reste**. Ce menu ne montre aucun nom et la fenêtre peut être cachée : il n'a pas vu ce qui sonnait, donc sa raison (« je l'ai vue ») ne s'applique pas.
-
-**À lui signaler**, car elles découlent de R-18 et R-19 sans y être écrites
 - **I-6** Depuis la barre, seules partent les lignes des éléments **nommés dans la rangée** au moment du clic. Ce qui est caché derrière « et N autres », ou arrivé juste après l'affichage, se tait mais garde sa ligne.
 - **I-7** Une habitude a **au plus une ligne** : le nouveau rappel d'une habitude remplace la ligne des jours d'avant. Sans cela, une habitude quotidienne jamais cochée en ajouterait une par jour.
 - **I-8** Un rappel d'habitude **manqué** (plus de 5 minutes de retard) ne laisse aucune trace dans la barre ni dans Rappels : ni son, ni ligne, ni résumé. Seule la case non cochée du widget Habitudes le montre.
-- **I-9** Une habitude « N fois par semaine » dont l'objectif est atteint **continue de sonner** les jours non cochés. C'est déjà la règle des notifications (`habits.md`, H3) ; elle s'entend davantage maintenant.
+- **I-9** *Remplacée par R-21.*
 
 ### 2.4 Techniques
 
@@ -320,6 +319,14 @@ Permissions : `allow-sound-state`, `allow-sound-stop`, `allow-sound-set-muted`, 
 **Rien ne dépend de la fenêtre** [V] : le planificateur a son propre thread (`homebase-scheduler`, `worker.rs`), le son est joué par `PlaySoundW` dans le processus Rust, et la croix cache la fenêtre sans quitter. Seule la demande d'attention cherche la fenêtre, et son échec est ignoré. Une WebView suspendue ne change rien au son. La ligne est en base : elle attend l'ouverture de la fenêtre. M-T2 de `timers-ringing.md` (minuteur, fenêtre masquée) est déjà cochée : `ROADMAP.md`, « Vérifications manuelles M-T1 à M-T7 (2026-12-30) : aucun défaut ». M-R-1 la refait pour un rappel.
 
 **Limites impossibles à détecter** : volume à zéro, Homebase coupé dans le mélangeur de volume, casque débranché ou éteint. `PlaySoundW` réussit : le rappel est « Sonné » sans avoir été entendu. Le son s'arrête alors tout seul et la ligne reste dans la barre : c'est le filet.
+
+### 4.7 Objectif de la semaine atteint (R-21)
+
+- Même moyen que pour un jour coché (`habits.md`, D3) : des exceptions dérivées, recalculées par `sync_habit_reminder` dans la transaction de la coche ou de l'habitude. Le planificateur ne change pas.
+- Semaine = semaine ISO, du lundi au dimanche, comme `startOfIsoWeek`. Une coche est une date murale : sa semaine ne dépend d'aucun fuseau. Exigence = celle de `weekRequired` (`core/habits/habit-stats.ts`) : N, ou `min(N, jours restants)` dans la semaine de début ; les coches d'avant `start_on` ne comptent pas.
+- Pour chaque semaine qui touche `[J−1, J+1]`, si l'exigence est atteinte, **tous les jours de cette semaine** s'ajoutent aux jours cochés avant `habit_exdates`, qui ne garde que ce qui est à venir. 14 exceptions au plus. La semaine suivante n'est jamais touchée : les rappels y reprennent seuls.
+- Quand une coche ou une modification de l'habitude fait atteindre l'exigence, les lignes ouvertes de l'habitude se ferment (`close_habit_alerts(conn, habit_id, None)`) et le son cesse.
+- **Fuseau** : J et l'heure du rappel suivent le fuseau enregistré dans le rappel, qui est celui de l'utilisateur à sa création. Les deux ne diffèrent que si le fuseau est changé ensuite : approximation déjà acceptée (`habits.md`, L13).
 
 ## 5. Interface globale
 
@@ -688,7 +695,7 @@ Un minuteur ou un Pomodoro fini pendant la fermeture garde une ligne ordinaire (
 
 ## 10. Critères d'acceptation
 
-Numéros stables. CA-30 à CA-43 ont été ajoutés le 2027-01-01 avec R-11 à R-17, CA-44 à CA-48 avec R-18 à R-20 ; CA-4, CA-6, CA-8, CA-12, CA-14, CA-17, CA-29, CA-31, CA-34 et CA-41 ont changé sur place.
+Numéros stables. CA-30 à CA-43 ont été ajoutés le 2027-01-01 avec R-11 à R-17, CA-44 à CA-48 avec R-18 à R-20, CA-49 avec R-21 ; CA-4, CA-6, CA-8, CA-12, CA-14, CA-17, CA-29, CA-31, CA-34 et CA-41 ont changé sur place.
 
 **Sonnerie**
 - **CA-1** Un rappel ordinaire, un rappel d'habitude, une alarme, un minuteur et chacune des trois phases de Pomodoro sonnent à l'heure et à 5 minutes de retard exactement ; pas à 5 min 1 s.
@@ -739,6 +746,14 @@ Numéros stables. CA-30 à CA-43 ont été ajoutés le 2027-01-01 avec R-11 à R
 - **CA-46** Jour coché avant l'heure : aucune livraison, aucun `start`, aucune ligne, y compris au retour après une veille ou un redémarrage, et après un changement d'heure du rappel. Décoché avant l'heure : elle sonne. Décoché après : rien.
 - **CA-47** Cocher le jour pendant la sonnerie ou ligne ouverte : le son cesse si c'est le dernier élément, la ligne part, dans la même commande. Cocher un **autre** jour ne change rien. Recocher un jour déjà coché ferme quand même sa ligne. Archiver, supprimer l'habitude ou retirer son rappel : même effet. Coche en échec : son et ligne inchangés.
 - **CA-48** Deux jours de suite, rappel à l'heure et jamais coché : une seule ligne, celle du second jour. Second jour manqué : la ligne du premier reste. « Quitter » avec une habitude dans l'heure : fermeture directe. Une livraison déjà enregistrée ne ferme ni ne rouvre aucune ligne.
+- **CA-49** (R-21, §4.7) Habitude « 3 fois par semaine », rappel tous les jours, avec le vrai `tick` :
+  - troisième coche le mercredi : rien du jeudi au dimanche, ni son, ni ligne, ni livraison ; le rappel sonne le lundi suivant ;
+  - un jour décoché le jeudi : le rappel sonne le vendredi ; un rappel déjà passé ne revient pas ;
+  - objectif atteint en cochant **la veille** pendant que le rappel du jour sonne : le son cesse et la ligne disparaît ;
+  - objectif relevé de 3 à 4 : les rappels reprennent ; baissé de 4 à 3 : ils cessent ;
+  - semaine de création : exigence `min(N, jours restants)`, comme le widget ; une coche d'avant le début ne compte pas ;
+  - semaine à cheval sur deux années (2026-12-28 au 2027-01-03) et changement d'heure ;
+  - une habitude « certains jours » ne change pas ; les `exdates` restent bornées à 14 éléments.
 
 **Manqués, sonnés**
 - **CA-19** Application quittée à 9 h, rappel à 10 h, relance à 11 h : dans « Manqués », premier groupe, « Prévu : », sans son.
@@ -766,13 +781,14 @@ Chaque sous-lot : Sonnet, revue Opus. En parallèle, un worktree par agent (sino
 |---|---|---|---|
 | **R1** | V16, échéances par élément (avec `active`), tous les rappels, les habitudes et le Pomodoro, `rang`, écriture de `alert_open` (tableau du §3.1, sauf `sound_close`), coche et archivage qui arrêtent le son, lecture de la sourdine, notifications muettes, `many` | `migrations/V16__sound_bar.sql`, `migrations/checksums.json`, `src/db.rs`, `src/schedule/{ring,ringer,tick,notice,notifier,commands,habit_commands,store,mod}.rs`, `src/schedule/tests/*` existants, `src/data/validate.rs` (constante `SOUND_MUTED_KEY` seule), `src/backup/{sqlite,rows_tests,validate_tests}.rs`, `apps/web/src/app/data/migrations.spec.ts` | PR 66 fusionnée, `main` intégré |
 | **F1** | Barre du son (une rangée, tous ses états, large et étroite, arrêt en deux temps, sans « Voir la liste »), réglage | `core/sound/{sound-bar.component,sound.store,sound-changes,sound-label}.ts` (nouveaux), `core/layout/layout.component.{html,ts}`, `features/settings/{sound-settings.component,settings.page}.ts`, `data/{models,repositories,index,schedule.tokens}.ts`, `data/tauri/tauri-sound.repository.ts` (nouveau), `core/testing/fake-sound.repository.ts` (nouveau), `core/reminders/reminder.store.ts`, `core/timers/time-session.store.ts` et `core/habits/habit.store.ts` (notification seule), `core/backup/config-transfer.ts`, leurs `.spec.ts`, `core/reminders/schedule-tokens.spec.ts`, `core/i18n/fr.{json,spec.ts}` | PR 66 fusionnée, `main` intégré |
+| **R1b** | Objectif de la semaine atteint (§4.7) | `src/schedule/{habit,habit_commands}.rs`, `src/schedule/tests/{habit_plan,habit_commands}_tests.rs` | R1 |
 | **R2** | Quatre commandes, permissions, exclusion à l'import, clé réservée | `src/schedule/{sound_commands,mod,store,ring}.rs`, `src/schedule/tests/sound_commands_tests.rs`, `src/lib.rs`, `build.rs`, `capabilities/default.json`, `permissions/autogenerated/sound_*.toml`, `src/capability_tests.rs`, `src/backup/{config_transfer,config_transfer_tests}.rs`, `src/data/{settings,validate}.rs`, `src/data/error.rs` (commentaire seul), `src/data/tests/{settings,validate}_tests.rs` | R1 |
 | **F2** | « Manqués » et « Sonnés » | `data/{models,repositories,index}.ts`, `data/tauri/tauri-reminder.repository.ts`, `core/testing/fake-reminder.repository.ts`, `core/reminders/reminder.store.ts`, `widgets/reminders/*`, leurs `.spec.ts`, `widgets/timers/timers.component.spec.ts`, `core/i18n/fr.{json,spec.ts}` | R1, F1 |
 | **R3** | « Quitter », libellé du menu | `src/quit.rs` (nouveau), `src/tray.rs`, `src/lib.rs` (`mod`, garde CA-27), `src/net/targets/{task_dialog,consent}.rs`, `src/schedule/{store,mod}.rs`, `src/schedule/tests/store_tests.rs` | R2 |
 | **F3** | La liste et « Voir la liste » | `core/sound/sound-list.component.ts` (nouveau), `core/sound/sound-bar.component.ts`, leurs `.spec.ts`, `core/i18n/fr.{json,spec.ts}` | R2, F2 |
 | **R4** | Retrait de `All`, de `SeenTarget::All` et de leurs tests | `src/schedule/{commands,store}.rs`, `src/schedule/tests/{commands,ringing,store}_tests.rs` | R3, F2 |
 
-- **Vague 1** : R1 et F1 en parallèle (F1 s'appuie sur le contrat du §4.4). **Vague 2** : R2 et F2. **Vague 3** : R3 et F3. **Vague 4** : R4. Les fichiers sont disjoints dans chaque vague.
+- **Vague 1** : R1 et F1 en parallèle (F1 s'appuie sur le contrat du §4.4). **Vague 2** : R1b, R2 et F2. **Vague 3** : R3 et F3. **Vague 4** : R4. Les fichiers sont disjoints dans chaque vague.
 - Les habitudes n'ont pas de sous-lot à elles : leur code Rust est dans les fichiers de R1, leur code front tient dans une notification de F1. Le widget Habitudes ne change pas.
 - Chaque étape laisse l'application utilisable. Après R1, l'ancien front marche : il ignore `rang` et envoie `all`. F1 sans R2 : aucune barre, interrupteur désactivé ; une habitude qui sonne s'arrête alors par le menu près de l'horloge, en la cochant, ou au bout d'une minute. Avant F3, la barre compte les autres éléments sans pouvoir les montrer : ne pas livrer le lot sans F3.
 - La règle des clics répétés (§5.1) est écrite une seule fois dans F1, à côté du `SoundStore`, et réutilisée par la liste dans F3.
@@ -848,6 +864,7 @@ Avec l'application **installée**, haut-parleurs allumés, **notifications Windo
 - **M-R-15** Liste ouverte par-dessus un dialogue pendant une sonnerie : Échap masque la liste et laisse le dialogue, puis un second Échap ferme le dialogue. Refaire après avoir cliqué dans une zone vide du dialogue.
 - **M-R-16** Habitude avec un rappel dans deux minutes, non cochée : elle sonne une minute, la barre dit « habitude » et son nom. La cocher pendant le son : silence et plus de ligne. Refaire en laissant finir le son, puis cocher : la ligne disparaît. Le widget Rappels ne la montre jamais.
 - **M-R-17** Même habitude, **déjà cochée** avant l'heure : aucun son, aucune ligne. Puis une habitude non cochée, application quittée à l'heure du rappel et relancée dix minutes après : ni son, ni ligne, ni résumé.
+- **M-R-19** Habitude « 1 fois par semaine » avec un rappel à deux minutes. La cocher avant l'heure : rien ne sonne. La décocher, mettre le rappel à deux minutes : il sonne. Cocher hier pendant la sonnerie : le son cesse et la ligne disparaît (à faire du mardi au dimanche, pour qu'hier soit dans la même semaine).
 - **M-R-18** Arrêter une sonnerie **dans la barre** : silence, la ligne disparaît, le rappel est dans « Sonnés ». Arrêter la suivante **près de l'horloge**, fenêtre cachée, puis ouvrir la fenêtre : la ligne est là et dit ce qui a sonné. Refaire dans la barre avec un minuteur : « Terminer » est toujours là. Double-cliquer sur « Arrêter la sonnerie » avec une autre ligne ouverte : elle reste.
 
 ## 15. Non vérifié

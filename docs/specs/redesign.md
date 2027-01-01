@@ -115,7 +115,7 @@ Homebase fait sonner lui-même ses rappels, sans dépendre des notifications de 
 
 *Précisions validées le même jour :* démarrer une phase du Pomodoro retire la ligne de la précédente ; un minuteur ou un Pomodoro fini application fermée a sa propre ligne ; un rappel en retard de 5 minutes au plus sonne et a sa propre ligne ; la veille du PC compte comme une absence ; arrêter le son depuis le menu près de l’horloge laisse la ligne, car ce menu ne dit pas ce qui sonnait.
 
-*Précisions à confirmer par Marius (détail : `reliable-reminders.md`, I-6 à I-9) :* dans la barre, seules partent les lignes dont le nom est écrit ; une habitude a une seule ligne à la fois ; une habitude manquée n’est visible que dans son widget ; une habitude hebdomadaire sonne encore une fois son objectif atteint.
+*Précisions validées ensuite :* dans la barre, seules partent les lignes dont le nom est écrit ; une habitude a une seule ligne à la fois ; une habitude manquée n’est visible que dans son widget ; une habitude « N fois par semaine » ne sonne plus une fois son objectif atteint, jusqu’à la semaine suivante.
 
 **C’est fini quand**
 
