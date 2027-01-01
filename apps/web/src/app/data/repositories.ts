@@ -26,6 +26,8 @@ import {
   NoteSearchHit,
   Shortcut,
   ShortcutFields,
+  SoundAlertKey,
+  SoundState,
   Todo,
   TodoChanges,
   TodoList,
@@ -289,6 +291,19 @@ export interface ReminderRepository {
   unseenDeliveries(limit: number): Promise<ReminderDelivery[]>;
   /** Returns how many deliveries were marked. */
   markSeen(target: MarkSeenTarget): Promise<number>;
+}
+
+/**
+ * What rings and the open lines of the sound bar (spec reliable-reminders 4.4). Same
+ * implementation rule as ReminderRepository.
+ */
+export interface SoundRepository {
+  state(): Promise<SoundState>;
+  /** Silence only: no line is closed. */
+  stop(): Promise<void>;
+  setMuted(muted: boolean): Promise<void>;
+  /** 1 to 200 keys; returns how many lines were closed. */
+  close(items: readonly SoundAlertKey[]): Promise<number>;
 }
 
 /** Timers, stopwatches and pomodoro phases (same implementation rule as ReminderRepository). */

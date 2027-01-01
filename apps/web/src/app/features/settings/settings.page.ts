@@ -16,6 +16,7 @@ import { AppLauncherSettingsComponent } from './app-launcher-settings.component'
 import { NetAccessSettingsComponent } from './net-access-settings.component';
 import { ResourceLinksSettingsComponent } from './resource-links-settings.component';
 import { TrashSettingsComponent } from './trash-settings.component';
+import { SoundSettingsComponent } from './sound-settings.component';
 import { SPIKE_TOOLS_ENABLED, SystemService } from '../../core/system';
 import { THEME_MODES, ThemeService } from '../../core/theme';
 import { UserTimeZone } from '../../core/time';
@@ -29,6 +30,7 @@ const TEST_NOTIFICATION_DELAY_SECS = 10;
     BackupSettingsComponent,
     ConfigTransferSettingsComponent,
     TrashSettingsComponent,
+    SoundSettingsComponent,
     NetAccessSettingsComponent,
     AppLauncherSettingsComponent,
     ResourceLinksSettingsComponent,
@@ -105,6 +107,7 @@ const TEST_NOTIFICATION_DELAY_SECS = 10;
           }
         </div>
       </section>
+      <app-sound-settings />
       <app-backup-settings />
       <app-config-transfer-settings />
       <app-trash-settings />

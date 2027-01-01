@@ -182,9 +182,11 @@ describe('ConfigTransferService', () => {
     it('exports the icons and never dashboard.last, and the file imports back as is', async () => {
       await seed();
       settings.values.set('dashboard.last', JSON.stringify(uuid(2)));
+      settings.values.set('sound.muted', 'true');
       await service.exportToFile();
       const text = backup.saveConfigFile.mock.calls[0][0];
       expect(text).not.toContain('dashboard.last');
+      expect(text).not.toContain('sound.muted');
       const analysis = await service.analyze(text);
       expect(analysis.ok).toBe(true);
       if (analysis.ok) {

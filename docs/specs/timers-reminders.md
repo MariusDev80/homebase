@@ -9,6 +9,8 @@ Cette spec vaut compte rendu de décision (contexte, options, décision, conséq
 
 *Amendement (2026-12-30)* : M4 (pas de pause) et M7 (son des minuteurs et alarmes) sont remplacés par `docs/specs/timers-ringing.md`.
 
+*Amendement (refonte, lot 2)* : `docs/specs/reliable-reminders.md` remplace les sons de M7 et de D9 (Homebase sonne lui-même pour les rappels, les habitudes et le Pomodoro ; toutes les notifications Windows sont muettes), ajoute `rang` à `DeliveryDto` et la cible `many` à `reminder_mark_seen`, et sépare « Manqués » et « Sonnés » dans le widget.
+
 ---
 
 ## 0. Décisions validées par Marius (2026-11-16)
@@ -21,7 +23,7 @@ Format de l'ADR-003 §7. Chaque ligne donne la **recommandation** de l'architect
 - **M4** **Pas de pause** des minuteurs en v1 : « Arrêter » termine la session (historique), « Relancer » en crée une nouvelle. *Recommandation : oui (colonne ajoutable plus tard sans casser).* (R1, W1, W2)
 - **M5** **Aucune action dans la notification** (« Reporter », « Terminé ») ni clic qui ouvre Homebase en phase 2 ; tout se fait dans le widget. Pas de « Reporter » en v1. *Recommandation : oui ; à rouvrir après vérification de PV1 (§12).* (R2, W3)
 - **M6** Démarrage automatique de Windows : Homebase démarre **réduit dans la zone de notification** (argument `--minimized`) ; un lancement manuel ouvre la fenêtre. *Recommandation : oui.* (R4)
-- **M7** Sons : son Windows « Reminder » pour les rappels, « Alarm » (non répété) pour la fin d'un minuteur ou d'une phase de pomodoro. Les notifications ont la durée standard de Windows puis vont dans le centre de notifications ; « rester à l'écran jusqu'à fermeture » n'est pas disponible via le plugin. *Recommandation : oui.* (R2)
+- **M7** Sons : son Windows « Reminder » pour les rappels, « Alarm » (non répété) pour la fin d'un minuteur ou d'une phase de pomodoro. Les notifications ont la durée standard de Windows puis vont dans le centre de notifications ; « rester à l'écran jusqu'à fermeture » n'est pas disponible via le plugin. *Recommandation : oui.* (R2) **Sons remplacés** par `timers-ringing.md` puis `reliable-reminders.md` : notifications muettes.
 - **M8** Modifier un rappel récurrent agit sur **toute la série** ; on peut aussi **ignorer la prochaine occurrence**. « Cette occurrence et les suivantes » est reporté. *Recommandation : oui.* (W3)
 - **M9** Rappels, minuteurs et historique sont **globaux** : ils ne sont pas rattachés à une instance de widget ; supprimer un widget ne les supprime pas ; deux widgets du même type affichent les mêmes données. *Recommandation : oui.* (R1)
 - **M10** Plusieurs minuteurs ou chronos simultanés (20 au plus) ; **un seul pomodoro** en cours. *Recommandation : oui.* (R3)
@@ -140,7 +142,7 @@ Désactiver un rappel efface son cache ; le réactiver repart de `next_after(now
 
 ### D9. Notifications : plugin `tauri-plugin-notification` depuis le Rust, derrière un trait `Notifier`
 - Aucune permission `notification:*` côté JS (V8) : le front n'envoie jamais de notification. Le `NotificationService` prévu par l'ADR-001 §3.8 n'est pas créé (§10.1).
-- Son **toujours explicite** (V13) : `Reminder` pour un rappel, `Alarm` pour la fin d'un minuteur, `Default` pour un résumé (M7).
+- ~~Son toujours explicite (V13).~~ Remplacé (`reliable-reminders.md`) : notification toujours muette, le son est joué par Homebase.
 - Textes natifs en français, **dans un seul fichier Rust** (`schedule/notice.rs`) : i18n native hors périmètre (spike) ; un changement de langue ne touchera que ce fichier.
 - Le Rust ne connaît ni le fuseau de l'utilisateur ni celui de Windows (ADR-003 §3.2) : un rappel affiche son heure **nominale dans son propre fuseau** (`next_fire_key`) ; un minuteur parle en durée relative (« il y a 2 h 5 min », au plus deux unités, cf. §4.5).
 - Rejeté pour la phase 2 : `tauri-winrt-notification` en direct (boutons, `Scenario::Reminder`, clic) : déjà dans l'arbre (V10) mais il faudrait recopier la gestion de l'AUMID du plugin (V11) ; option documentée pour M5/M7 (§12).
@@ -462,7 +464,7 @@ pub struct ReminderDto { pub id: String, pub title: String, pub start_local: Str
 #[derive(Debug, serde::Serialize)] #[serde(rename_all = "camelCase")]
 pub struct DeliveryDto { pub reminder_id: String, pub title: String, pub time_zone: String, pub occurrence_key: String,
     pub due_at: String, pub outcome: String /* on_time | late | missed */, pub skipped_count: u32,
-    pub seen_at: Option<String>, pub created_at: String }
+    pub seen_at: Option<String>, pub created_at: String, pub rang: bool /* refonte, lot 2 */ }
 #[derive(serde::Deserialize)] #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum MarkSeenDto { All, #[serde(rename_all = "camelCase")] One { reminder_id: String, occurrence_key: String } }
 #[derive(serde::Deserialize)] #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -495,7 +497,7 @@ pub async fn session_delete(state, id: String) -> Result<bool, ScheduleError>;
 | `reminder_update` | mêmes contrôles (sans limite) | remplace titre, ancre, règle, exceptions, activation ; recalcule le cache ; 0 ligne → `NotFound` | oui |
 | `reminder_delete` | `id` | `DELETE` (cascade sur les livraisons) ; `false` si absent | oui |
 | `reminder_unseen_deliveries` | `limit` 1..=200 | livraisons `seen_at IS NULL` jointes au titre et au fuseau, `ORDER BY d.created_at DESC, d.reminder_id, d.occurrence_key` | non |
-| `reminder_mark_seen` | `One` : `id` et clé (heure murale stricte) | `UPDATE … SET seen_at = now, updated_at = now WHERE seen_at IS NULL [AND reminder_id = ?2 AND occurrence_key = ?3]` ; renvoie le nombre de lignes | non |
+| `reminder_mark_seen` | `One` : `id` et clé (heure murale stricte) | `UPDATE … SET seen_at = now, updated_at = now WHERE seen_at IS NULL [AND reminder_id = ?2 AND occurrence_key = ?3]` ; renvoie le nombre de lignes. Refonte, lot 2 : cible `many` (200 au plus), qui remplace `all` (`reliable-reminders.md` §4.5) | non |
 | `session_list_running` | — | `WHERE ended_at IS NULL ORDER BY started_at, id` | non |
 | `session_history` | `limit` 1..=200 ; curseur : instant strict + UUID | `WHERE ended_at IS NOT NULL AND (?1 IS NULL OR started_at < ?1 OR (started_at = ?1 AND id < ?2)) ORDER BY started_at DESC, id DESC LIMIT ?3` | non |
 | `session_start` | `id`, `label`, `check_duration` ; en transaction `BEGIN IMMEDIATE` : sessions en cours ≥ 20 → `LimitReached` ; `kind` pomodoro et un pomodoro en cours → `AlreadyRunning` | `started_at = now`, `ends_at = now + durée` (ou `NULL`) ; id existant → `Conflict` | oui |
@@ -506,6 +508,8 @@ pub async fn session_delete(state, id: String) -> Result<bool, ScheduleError>;
 Enregistrement : `build.rs` (`AppManifest::commands`), les **deux** `invoke_handler` de `lib.rs` et `capabilities/default.json` (`allow-reminder-list`, `allow-reminder-create`, `allow-reminder-update`, `allow-reminder-delete`, `allow-reminder-unseen-deliveries`, `allow-reminder-mark-seen`, `allow-session-list-running`, `allow-session-history`, `allow-session-start`, `allow-session-stop`, `allow-session-rename`, `allow-session-delete`), plus les tests de `lib.rs` et `capability_tests.rs` (liste exacte). Aucune autre permission, aucun nouveau fichier de capability. La description de `default.json` gagne une phrase : « The schedule commands (reminder_*, session_*) read and write only the reminders, reminder_deliveries and time_sessions tables, with bounded, validated inputs; notifications are shown from Rust only (no notification:* permission). »
 
 ### 4.5 Notifications (textes exacts, `notice.rs`)
+
+*Amendement (refonte, lot 2, `reliable-reminders.md` §4.3)* : la colonne `sound` est supprimée, toutes les notifications sont muettes. Les textes ne changent pas.
 
 Le titre utilisateur passe par `check_title` à l'écriture ; à l'affichage, il est tronqué à 200 points de code (défense si la ligne a été écrite hors du Rust). Heures et dates formatées par `jiff` (`%H:%M`, `%d/%m`), jamais calculées.
 
@@ -616,7 +620,7 @@ Communs : dossiers autonomes (ADR-001), `ChangeDetectionStrategy.OnPush`, signau
 - `AlreadyRunning` (`conflict`) → message « Un pomodoro est déjà en cours. » et relecture.
 
 **`reminders`** (lot W3) — titre « Rappels », icône `pi pi-bell`, tailles min 3×3, défaut 4×5, max 8×8, config v1 `{}`.
-- « Sonnés » (si non vide) : livraisons non vues : titre, « 09:00 » ou « manqué · lun. 16 nov., 09:00 », badge « +N » si `skippedCount > 0`, bouton « OK » (`markSeen one`) ; « Tout marquer comme vu ».
+- « Sonnés » (si non vide) : livraisons non vues : titre, « 09:00 » ou « manqué · lun. 16 nov., 09:00 », badge « +N » si `skippedCount > 0`, bouton « OK » (`markSeen one`) ; « Tout marquer comme vu ». *Amendement (refonte, lot 2, `reliable-reminders.md` §6)* : deux groupes, « Manqués » (le son n'a pas été joué) puis « Sonnés », sans le préfixe « manqué · ».
 - « À venir » : rappels `scheduled` triés par `nextFireAt` : titre, étiquette relative de `nextFireAt` dans le fuseau utilisateur (« Aujourd'hui 09:00 », « Demain 09:00 », sinon `weekday-short` + heure jusqu'à 6 jours, au-delà `day-month` + heure), indicateur `pi pi-sync` + `sr-only` « Récurrent » ; si le fuseau du rappel diffère de celui de l'utilisateur, « (09:00 Paris) » d'après `nextFireKey` (ADR-003 C18) ; bouton [i] « Détails de <titre> ». « En pause » (désactivés, `text-fg-muted`), « Terminés » (repliée, M11), « Invalides » (bandeau `flash-attention`, suppression seule).
 - Fiche (panneau) : Titre ; Date (`<input type="date">`) ; Heure (`<input type="time">`, `step="60"`, la seconde vaut toujours 00) ; Répétition : « Aucune », « Tous les jours », « Toutes les semaines » (cases L M M J V S D, au moins une, défaut = jour de la date), « Tous les mois, le <j> », « Tous les mois, le dernier jour » (proposé si la date est le dernier jour du mois), « Tous les mois, le <n>e <jour> » (n de 1 à 4, ou « dernier » si la date tombe dans les 7 derniers jours), « Tous les ans » ; Intervalle (1..max de la fréquence, ADR-003 §3.5.1) ; Fin : « Jamais », « Après <N> fois » (1..1000), « Jusqu'au <date> inclus » (`untilEndOfLocalDay`) ; « Activé » (`switch`). Fuseau : affiché en texte (« Heure de Europe/Paris ») ; nouveau rappel = `UserTimeZone.id()` ; modification = fuseau du rappel, inchangé.
 - Avertissements sous les champs : `classifyLocal` `gap` / `fold` (clés `time.nonexistent` / `time.ambiguous`) ; jour > 28 en mensuel (« Les mois sans ce jour seront sautés. ») ; erreurs de règle traduites (`parseRecurrenceRule`). Refus : rappel ponctuel dans le passé (« Cette date est passée. ») ; date au-delà de 10 ans (« Au plus 10 ans à l'avance. »).
@@ -659,7 +663,7 @@ Une habitude « tous les lundis » **sans heure** reste une ancre datée qui ne 
 | L3 | Horloge reculée d'1 h après le toast de 09:00 | Aucun second toast (cache déjà avancé ; et clé si recalcul) (ADR-003 C26) |
 | L4 | Horloge avancée d'1 jour par erreur | Rappels du jour traités `late` ; au retour de l'horloge, aucun doublon ; un minuteur paraît fini plus tôt (instants) : accepté |
 | L5 | PC éteint du 10/11 au 16/11 12:00Z, quotidien 09:00 Paris | 1 livraison `2026-11-16T09:00:00`, `late`, `skipped_count` 6, 1 toast « Rappel manqué », cache 17/11 08:00Z |
-| L6 | Rappel ponctuel échu il y a 10 jours | Livraison `missed`, aucun toast, visible dans « Sonnés » |
+| L6 | Rappel ponctuel échu il y a 10 jours | Livraison `missed`, aucun toast, visible dans « Manqués » |
 | L7 | 6 rappels échus dans un passage | 3 toasts + 1 résumé « 3 autres rappels… » |
 | L8 | Quotidien 02:30 Paris à travers le pli du 2026-10-25 | 1 seul toast à `00:30:00.000Z` ; suivant `2026-10-26T01:30:00.000Z` (ADR-003 C2) |
 | L9 | Quotidien 02:30 Paris dans le trou du 2027-03-28 | Toast à `01:30:00.000Z` (03:30 CEST), clé `2027-03-28T02:30:00` (C3) |
@@ -788,8 +792,8 @@ Fichiers : `widgets/reminders/{reminders.definition,reminders.config,reminders.c
 
 Sur l'**exe release installé** (identité des toasts, V11), sauf mention.
 - **MV1 (sortie de phase)** Démarrage automatique activé, session Windows rouverte : Homebase démarre **sans fenêtre**, icône dans la zone de notification. Créer un rappel pour dans 3 minutes, fermer la fenêtre : à la minute près, toast « <titre> / Prévu à HH:MM » **avec son**, attribué à Homebase.
-- **MV2** Rappel quotidien : toast le lendemain ; « Sonnés » le liste ; « OK » le retire.
-- **MV3** Minuteur de 1 min, fenêtre masquée : toast « Minuteur terminé » avec son « Alarm » ; décompte juste au retour de la fenêtre.
+- **MV2** Rappel quotidien : toast le lendemain ; « Sonnés » le liste ; « OK » le retire. Le son vient de Homebase (refonte, lot 2).
+- **MV3** Minuteur de 1 min, fenêtre masquée : toast « Minuteur terminé » muet, la sonnerie vient de Homebase (refonte, lot 2) ; décompte juste au retour de la fenêtre.
 - **MV4** Chrono démarré, « Quitter » depuis la zone de notification, relancer 5 min après : « En cours depuis 5 min » ; historique après « Arrêter ».
 - **MV5** Alarme 07:00 depuis le widget Minuteurs : rappel ponctuel créé pour demain 07:00 dans le widget Rappels.
 - **MV6** Veille du PC : rappel à 2 minutes, mettre en veille 10 minutes : au réveil, en 30 s au plus, toast « Rappel manqué : … » (S1).
@@ -857,7 +861,7 @@ Ajouter : « Suite : planificateur réel dans `docs/specs/timers-reminders.md` ;
 | R1. Toast muet ou non attribué à Homebase | Rappel non entendu | Son toujours explicite (V13) ; vérification sur l'exe installé (MV1) |
 | R2. Horloge monotone arrêtée en veille plus longtemps que prévu | Rappel en retard après le réveil | Attente ≤ 30 s, relecture de `Clock::now()` (S1, MV6) ; repli : écouter `WM_POWERBROADCAST` (amendement) |
 | R3. Application quittée par erreur | Aucun rappel | Rattrapage au lancement ; texte d'aide dans Réglages ; démarrage automatique |
-| R4. Crash entre commit et toast | Toast perdu | Au plus une fois (choix assumé) ; livraison visible dans « Sonnés » |
+| R4. Crash entre commit et toast | Toast perdu | Au plus une fois (choix assumé) ; livraison visible dans « Manqués » |
 | R5. Ligne écrite hors du Rust (XSS, édition manuelle) | Rappel muet ou toasts parasites | Revalidation à la lecture, `invalid`, plafond de toasts ; O3 complet avant tout contenu externe |
 | R6. Crate `rrule` (ADR-003 R1) | Mauvaise occurrence | Vecteurs ADR-003 ; tests DST du planificateur (L8 à L10) |
 | R7. Croissance de `reminder_deliveries` | Base qui grossit | ≈ 365 lignes/an/rappel quotidien ; purge à ajouter si besoin (une migration n'est pas nécessaire) |
@@ -868,7 +872,7 @@ Ajouter : « Suite : planificateur réel dans `docs/specs/timers-reminders.md` ;
 ## 12. Points à vérifier
 
 - **PV1** Actions et clic de notification sous Windows avec `tauri-plugin-notification` 2.7 : la doc générale les dit mobiles seulement, mais la doc de `show` mentionne un clic signalé sous Windows (V11, V12) ; le code `v2` lance un thread qui attend la réponse quand un écouteur existe. À tester dans un spike avant de rouvrir M5 (« Reporter », ouvrir Homebase au clic). Alternative : `tauri-winrt-notification` 0.8.1 en direct (`add_button`, `on_activated`, `Scenario::Reminder`), déjà dans l'arbre.
-- **PV2** Sons `Reminder` et `Alarm` audibles et distincts (S2, MV1, MV3).
+- **PV2** Sans objet : les notifications sont muettes (refonte, lot 2, `reliable-reminders.md`).
 - **PV3** Comportement réel après veille (S1, MV6).
 - **PV4** `visible: false` + `show()` (S3, MV8).
 - **PV5** Réécriture de l'entrée `Run` par `enable()` (S4, MV9).

@@ -15,11 +15,11 @@
 
 ## 2. Décisions
 
-- **T-D1** Homebase **joue lui-même** la sonnerie, côté Rust, sans dépendre des notifications Windows, y compris fenêtre masquée. Le toast est toujours envoyé, muet quand la sonnerie joue. Amende M7 pour les minuteurs et les alarmes ; rappels ordinaires et pomodoro gardent le son du toast.
-- **T-D2** Un minuteur ou une alarme arrivé à l'heure (retard ≤ `GRACE`) sonne **en boucle jusqu'à un geste** : « Terminer », « Relancer » (minuteur) ou « Couper la sonnerie » dans la zone de notification. Sans geste, le son s'arrête au bout de **10 minutes** (demande de Marius du 2026-12-30) ; la ligne reste affichée, sans son, jusqu'à « Terminer ». Ces 10 minutes sont du temps réellement écoulé : un changement d'heure du système ne les raccourcit ni ne les allonge.
-- **T-D3** L'état « à acquitter » est en base ; le son est en mémoire. Après un redémarrage, ou pour une échéance rattrapée en retard, la ligne reste affichée jusqu'à « Terminer », sans son.
-- **T-D4** « Couper la sonnerie » arrête le son sans acquitter.
-- **T-D8** Le son ne tient qu'aux éléments qui l'ont déclenché : une ancienne ligne silencieuse (retard, redémarrage, 10 minutes passées, son coupé) ne le prolonge pas. Un nouvel élément à l'heure relance 10 minutes.
+- **T-D1** Homebase **joue lui-même** la sonnerie, côté Rust, sans dépendre des notifications Windows, y compris fenêtre masquée. Le toast est toujours envoyé, muet quand la sonnerie joue. Amende M7 pour les minuteurs et les alarmes ; rappels ordinaires et pomodoro gardaient le son du toast. *Refonte, lot 2 (`reliable-reminders.md`)* : les rappels, les habitudes et le Pomodoro sonnent aussi dans Homebase ; toutes les notifications sont muettes.
+- **T-D2** Un minuteur ou une alarme arrivé à l'heure (retard ≤ `GRACE`) sonne **en boucle jusqu'à un geste** : « Terminer », « Relancer » (minuteur) ou « Couper la sonnerie » dans la zone de notification. Sans geste, le son s'arrête au bout de **10 minutes** (demande de Marius du 2026-12-30) ; la ligne reste affichée, sans son, jusqu'à « Terminer ». Ces 10 minutes sont du temps réellement écoulé : un changement d'heure du système ne les raccourcit ni ne les allonge. *Refonte, lot 2* : une minute pour un rappel, une habitude et le Pomodoro ; la barre du son est un geste de plus pour arrêter.
+- **T-D3** L'état « à acquitter » est en base ; le son est en mémoire. Après un redémarrage, ou pour une échéance rattrapée en retard, la ligne reste affichée jusqu'à « Terminer », sans son. *Refonte, lot 2* : la ligne de la barre du son est aussi en base.
+- **T-D4** « Couper la sonnerie » arrête le son sans acquitter. *Refonte, lot 2* : le libellé devient « Arrêter la sonnerie » ; depuis la barre du son, la ligne des éléments nommés part aussi ; depuis le menu près de l'horloge, elle reste.
+- **T-D8** Le son ne tient qu'aux éléments qui l'ont déclenché : une ancienne ligne silencieuse (retard, redémarrage, 10 minutes passées, son coupé) ne le prolonge pas. Un nouvel élément à l'heure relance 10 minutes. *Refonte, lot 2* : chaque élément garde sa propre durée, un nouveau ne prolonge pas les autres.
 - **T-D5** Pause et reprise pour les chronos **et** les minuteurs (la maquette montre une pause sur les minuteurs). Amende M4. Pas de pause pour le pomodoro.
 - **T-D6** Une alarme reste un rappel (M1), marqué `alarm`. Elle reste donc visible dans le widget Rappels. Les alarmes créées avant V13 restent des rappels ordinaires.
 - **T-D7** Trois onglets : Minuteur, Chrono, Alarme. Ce qui sonne s'affiche au-dessus des onglets, quel que soit l'onglet.
@@ -67,6 +67,8 @@ ALTER TABLE reminders ADD COLUMN alarm INTEGER NOT NULL DEFAULT 0 CHECK (alarm I
 `ReminderRepository.create` : `ReminderInput & { id?: string; alarm?: boolean }`, `false` par défaut, toujours envoyé au Rust.
 
 ## 4. Lot T1 (Rust)
+
+*Amendement (refonte, lot 2, `reliable-reminders.md` §4.1 à §4.3)* : `Ringer::start` rend un `bool`, toutes les notifications sont muettes, et l'ordre est : écriture, puis son, puis `rang`.
 
 - `schedule/ringer.rs` : trait `Ringer { fn start(&self); fn stop(&self); }`, `RecordingRinger` de test, implémentation Windows par `PlaySoundW` (`windows-sys`, feature `Win32_Media_Audio`) avec `SND_MEMORY | SND_ASYNC | SND_LOOP | SND_NODEFAULT` ; `stop` = `PlaySoundW(null, null, 0)`. Aucun fichier, nom ou chemin venant d'une saisie.
 - Son : WAV PCM 16 bits mono, généré une fois en mémoire et gardé en vie jusqu'à la fin du processus (`LazyLock`) : carillon doux de deux notes à décroissance, puis silence, environ 2 s, sans clic au bouclage. Ni fichier binaire ni licence.

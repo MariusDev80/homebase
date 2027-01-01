@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { CLOCK, DataError, type TimeSession } from '../../data';
 import { TIME_SESSION_REPOSITORY } from '../../data/schedule.tokens';
 import { FakeTimeSessionRepository } from '../testing/fake-time-session.repository';
+import { SoundChanges } from '../sound/sound-changes';
 import { ManualClock } from '../time/testing/manual-clock';
 import { HISTORY_PAGE_SIZE, TimeSessionStore } from './time-session.store';
 
@@ -40,6 +41,25 @@ describe('TimeSessionStore', () => {
     vi.restoreAllMocks();
     vi.useRealTimers();
   });
+
+  it.each(['success', 'failure'])(
+    'notifies the sound bar before re-reading, on %s',
+    async (outcome) => {
+      const store = await create();
+      const readsAtNotify: number[] = [];
+      vi.spyOn(TestBed.inject(SoundChanges), 'notify').mockImplementation(() => {
+        readsAtNotify.push(repo.calls.listRunning);
+      });
+      const before = repo.calls.listRunning;
+      const action =
+        outcome === 'success'
+          ? store.start({ kind: 'countdown', label: 'Tea', durationMs: 5000 })
+          : store.acknowledge('missing');
+      await action.catch(() => undefined);
+      expect(readsAtNotify).toEqual([before]);
+      expect(repo.calls.listRunning).toBe(before + 1);
+    },
+  );
 
   it('reads running sessions and history at first use', async () => {
     await repo.start({ kind: 'stopwatch', label: 'Work', durationMs: null });
