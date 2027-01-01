@@ -207,6 +207,19 @@ pub(super) fn forged_check_cases() -> Vec<(&'static str, String)> {
             "UPDATE time_sessions SET ended_at = NULL, end_reason = NULL, kind = 'pomodoro_work', paused_at = '2026-06-30T07:10:00.000Z'".into(),
         ),
         ("reminders", "UPDATE reminders SET alarm = 2".into()),
+        // V16: the fixture's delivery is on time and unseen.
+        (
+            "reminder_deliveries",
+            "UPDATE reminder_deliveries SET rang = 2".into(),
+        ),
+        (
+            "reminder_deliveries",
+            "UPDATE reminder_deliveries SET alert_open = 2".into(),
+        ),
+        (
+            "time_sessions",
+            "UPDATE time_sessions SET alert_open = 2".into(),
+        ),
         ("habits", "UPDATE habits SET kind = 'weekly'".into()),
         (
             "habit_checks",

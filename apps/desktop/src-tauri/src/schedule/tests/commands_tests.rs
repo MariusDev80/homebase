@@ -361,6 +361,7 @@ fn output_dtos_are_camel_case() {
             seen_at: None,
             created_at: "c".to_owned(),
             alarm: false,
+            rang: true,
         };
         let value = serde_json::to_value(&delivery).expect("json");
         for key in [
@@ -371,9 +372,11 @@ fn output_dtos_are_camel_case() {
             "skippedCount",
             "seenAt",
             "createdAt",
+            "rang",
         ] {
             assert!(value.get(key).is_some(), "{key}");
         }
+        assert_eq!(value["rang"], true);
     });
 }
 

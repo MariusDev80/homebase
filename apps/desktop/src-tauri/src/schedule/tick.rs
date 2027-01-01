@@ -4,10 +4,12 @@
 use super::error::ScheduleError;
 use super::notice::{group, render, Notice};
 use super::reminder::{next_fire, plan_due, spec_of, Outcome, ReminderRow};
-use super::ring::RingItem;
+use super::ring::{RingEntry, RingItem};
 use super::session::SessionKind;
 use super::store::{self, DeliveryRow};
-use super::{SchedulerCtx, CATCHUP_WINDOW, DUE_BATCH, GRACE};
+use super::{
+    SchedulerCtx, CATCHUP_WINDOW, DUE_BATCH, GRACE, RING_MAX, RING_POMODORO, RING_REMINDER,
+};
 use crate::time::formats::{format_instant, parse_instant};
 use crate::time::recurrence::OccurrenceStart;
 use jiff::{SignedDuration, Timestamp};
@@ -31,7 +33,7 @@ pub struct TickReport {
     pub toasts: usize,
     pub next_due: Option<Timestamp>,
     /// What became due on time and calls for the ring.
-    pub ringing: Vec<RingItem>,
+    pub ringing: Vec<RingEntry>,
 }
 
 /// Failed reminders in a row (not `Busy`) after which a pass is abandoned.
@@ -56,23 +58,44 @@ pub async fn tick(ctx: &SchedulerCtx, phase: Phase) -> Result<TickReport, Schedu
     };
     let mut notices = Vec::new();
     let outcome = pass(&mut conn, now, phase, &mut report, &mut notices).await;
-    store::close(conn).await;
     // Still under the gate, and only for what was written.
-    ctx.ring.add(report.ringing.clone(), ctx.clock.as_ref());
+    announce(ctx, &mut conn, now, &report.ringing).await;
+    store::close(conn).await;
     report.toasts = show_notices(ctx, notices);
     outcome.map(|()| report)
 }
 
-/// Groups the notices (D6) and shows them. Called outside any transaction.
+/// Rings for what has just been written, unless muted, then records that the sound was played
+/// (`rang`). Under the gate, which the mute also takes. The sound starts before the write, so that
+/// a busy database does not delay it; a failed read of the mute rings, a failed write only leaves
+/// the reminder among the missed ones.
+pub(super) async fn announce(
+    ctx: &SchedulerCtx,
+    conn: &mut SqliteConnection,
+    now: Timestamp,
+    ringing: &[RingEntry],
+) {
+    if ringing.is_empty() {
+        return;
+    }
+    let muted = store::sound_muted(conn).await.unwrap_or_else(|e| {
+        eprintln!("schedule: reading the mute failed ({e:?})");
+        false
+    });
+    if muted || !ctx.ring.add(ringing.to_vec(), ctx.clock.as_ref()) {
+        return;
+    }
+    let items: Vec<&RingItem> = ringing.iter().map(|entry| &entry.item).collect();
+    if let Err(e) = store::mark_rang(conn, &items, &format_instant(now)).await {
+        eprintln!("schedule: recording the ring failed ({e:?})");
+    }
+}
+
+/// Groups the notices (D6) and shows them. Called outside any transaction. Every toast is silent.
 pub(super) fn show_notices(ctx: &SchedulerCtx, notices: Vec<Notice>) -> usize {
-    let ringing = notices.iter().any(Notice::rings);
     let grouped = group(notices);
     for notice in &grouped {
-        let mut toast = render(notice);
-        if ringing && matches!(notice, Notice::Summary { .. }) {
-            toast.sound = None;
-        }
-        ctx.notifier.show(&toast);
+        ctx.notifier.show(&render(notice));
     }
     grouped.len()
 }
@@ -119,7 +142,7 @@ async fn complete_due_sessions(
         let rows = store::due_sessions(conn, now_text, DUE_BATCH).await?;
         for row in &rows {
             let ends = row.ends_at.as_deref().and_then(|t| parse_instant(t).ok());
-            // A timer that ended long ago is not to be acknowledged.
+            // A timer that ended long ago is neither to be acknowledged nor shown in the sound bar.
             let ringing = ends.is_some_and(|ends| now.duration_since(ends) <= CATCHUP_WINDOW);
             // At most once: only the pass that changes the row shows the toast.
             if !store::complete_session(conn, &row.id, now_text, ringing).await? {
@@ -145,7 +168,14 @@ async fn complete_due_sessions(
                 due_at: ends,
             };
             if notice.rings() {
-                report.ringing.push(RingItem::Session(row.id.clone()));
+                report.ringing.push(RingEntry {
+                    item: RingItem::Session(row.id.clone()),
+                    max: if row.kind == SessionKind::Countdown {
+                        RING_MAX
+                    } else {
+                        RING_POMODORO
+                    },
+                });
             }
             notices.push(notice);
         }
@@ -255,12 +285,19 @@ async fn fire_one(
                 outcome: d.outcome,
                 skipped: d.skipped,
                 due_at: d.due_at,
-                alarm: row.alarm && row.habit_id.is_none(),
             };
             if notice.rings() {
-                report.ringing.push(RingItem::Delivery {
-                    reminder_id: row.id.clone(),
-                    occurrence_key: d.key.clone(),
+                report.ringing.push(RingEntry {
+                    item: RingItem::Delivery {
+                        reminder_id: row.id.clone(),
+                        occurrence_key: d.key.clone(),
+                    },
+                    // Only an alarm of the timers rings as long as a timer.
+                    max: if row.alarm && row.habit_id.is_none() {
+                        RING_MAX
+                    } else {
+                        RING_REMINDER
+                    },
                 });
             }
             notices.push(notice);

@@ -7,17 +7,18 @@ use crate::schedule::commands::{
     acknowledge_session, create_reminder, delete_reminder, delete_session, history_sessions,
     mark_deliveries_seen, pause_session, restart_session, resume_session, running_sessions,
     start_session, stop_session, unseen_deliveries, update_reminder, MarkSeenDto,
-    ReminderCreateDto, ReminderInputDto, SessionDto, SessionStartDto,
+    ReminderCreateDto, ReminderInputDto, SeenKeyDto, SessionDto, SessionStartDto,
 };
 use crate::schedule::error::ScheduleError;
 use crate::schedule::notice::Toast;
 use crate::schedule::notifier::RecordingNotifier;
-use crate::schedule::ring::{Ring, RingItem};
+use crate::schedule::ring::{Ring, RingEntry, RingItem};
 use crate::schedule::ringer::{RecordingRinger, Ringer};
 use crate::schedule::session::SessionKind;
+use crate::schedule::store;
 use crate::schedule::tick::{tick, Phase, TickReport};
 use crate::schedule::worker::{capped_by_ring, WakeSignal};
-use crate::schedule::{SchedulerCtx, WAKE_MARGIN};
+use crate::schedule::{SchedulerCtx, RING_MAX, WAKE_MARGIN};
 use crate::time::clock::FixedClock;
 use crate::time::formats::{format_instant, parse_instant};
 use jiff::{SignedDuration, Timestamp};
@@ -30,6 +31,13 @@ const NOW: &str = "2026-11-16T08:00:00.000Z";
 const PARIS: &str = "Europe/Paris";
 const MIN: i64 = 60;
 const TEN_MIN_MS: i64 = 600_000;
+
+fn entry(n: u32, max: Duration) -> RingEntry {
+    RingEntry {
+        item: RingItem::Session(uuid(n)),
+        max,
+    }
+}
 
 fn uuid(n: u32) -> String {
     format!("00000000-0000-4000-8000-{n:012x}")
@@ -67,9 +75,9 @@ impl GateRinger {
 }
 
 impl Ringer for GateRinger {
-    fn start(&self) {
+    fn start(&self) -> bool {
         self.check();
-        self.inner.start();
+        self.inner.start()
     }
 
     fn stop(&self) {
@@ -240,7 +248,6 @@ fn several_items_ring_once_and_the_ring_stops_with_the_last_acknowledgement() {
         fx.to(10 * MIN);
         fx.tick().await;
         assert_eq!(fx.starts(), 1);
-        assert!(fx.toasts().iter().all(|t| t.sound.is_none()));
         assert_eq!(fx.toasts().len(), 3);
         // A later pass has nothing new: the ring is not restarted.
         fx.to(10 * MIN + 30);
@@ -260,7 +267,7 @@ fn several_items_ring_once_and_the_ring_stops_with_the_last_acknowledgement() {
 }
 
 #[test]
-fn the_summary_of_a_ringing_pass_is_silent_and_ordinary_reminders_keep_their_sound() {
+fn a_pass_with_many_items_starts_one_ring_and_groups_the_toasts() {
     let fx = Fx::new();
     run(async {
         for n in 1..=5 {
@@ -272,14 +279,13 @@ fn the_summary_of_a_ringing_pass_is_silent_and_ordinary_reminders_keep_their_sou
         assert_eq!(fx.starts(), 1);
         let toasts = fx.toasts();
         assert_eq!(toasts.len(), 4);
-        assert!(toasts.iter().all(|t| t.sound != Some("Default")));
         assert_eq!(toasts[3].title, "Homebase");
-        assert_eq!(toasts[3].sound, None);
+        assert_eq!(fx.ctx.ring.items().len(), 6);
     });
 }
 
 #[test]
-fn ordinary_reminders_and_pomodoros_do_not_ring() {
+fn ordinary_reminders_and_pomodoros_ring() {
     let fx = Fx::new();
     run(async {
         fx.reminder(1, false).await;
@@ -287,10 +293,10 @@ fn ordinary_reminders_and_pomodoros_do_not_ring() {
             .await;
         fx.to(10 * MIN);
         fx.tick().await;
-        assert_eq!(fx.starts(), 0);
-        let mut sounds: Vec<_> = fx.toasts().iter().map(|t| t.sound).collect();
-        sounds.sort_unstable();
-        assert_eq!(sounds, [Some("Alarm"), Some("Reminder")]);
+        assert_eq!(fx.starts(), 1);
+        assert_eq!(fx.ctx.ring.items().len(), 2);
+        assert_eq!(fx.toasts().len(), 2);
+        // A pomodoro still never waits to be acknowledged.
         assert!(!fx.session(2).await.ringing);
         assert!(fx.running().await.is_empty());
     });
@@ -699,9 +705,7 @@ fn a_late_timer_or_alarm_waits_without_sound() {
         fx.tick().await;
         assert_eq!(fx.starts(), 0);
         assert!(fx.session(1).await.ringing);
-        let mut sounds: Vec<_> = fx.toasts().iter().map(|t| t.sound).collect();
-        sounds.sort_unstable();
-        assert_eq!(sounds, [Some("Alarm"), Some("Reminder")]);
+        assert_eq!(fx.toasts().len(), 2);
     });
 }
 
@@ -796,7 +800,7 @@ fn a_ring_nobody_answers_stops_after_ten_minutes_and_the_rows_still_wait() {
 }
 
 #[test]
-fn a_new_item_joins_the_ring_without_restarting_it_and_gives_ten_more_minutes() {
+fn a_new_item_joins_the_ring_without_restarting_it_and_keeps_its_own_time() {
     let fx = Fx::new();
     run(async {
         fx.timer(1).await;
@@ -806,15 +810,18 @@ fn a_new_item_joins_the_ring_without_restarting_it_and_gives_ten_more_minutes() 
         fx.to(15 * MIN);
         fx.tick().await;
         assert_eq!((fx.starts(), fx.stops()), (1, 0));
-        fx.to(25 * MIN - 1);
+        // The first item leaves at its own time, the second one plays on.
+        fx.to(20 * MIN);
         fx.tick().await;
         assert!(fx.playing());
-        // Both items are part of the ring: the first one alone does not stop it.
-        acknowledge_session(&fx.ctx, uuid(2)).await.expect("ack");
+        assert_eq!(fx.ctx.ring.items(), [RingItem::Session(uuid(2))]);
+        fx.to(25 * MIN - 1);
+        fx.tick().await;
         assert!(fx.playing());
         fx.to(25 * MIN);
         fx.tick().await;
         assert!(!fx.playing());
+        assert_eq!((fx.starts(), fx.stops()), (1, 1));
     });
 }
 
@@ -933,7 +940,7 @@ fn a_silence_from_another_thread_never_leaves_a_sound_without_state() {
     let clock = FixedClock::new(at(NOW));
     for _ in 0..200 {
         std::thread::scope(|scope| {
-            scope.spawn(|| ring.add(vec![RingItem::Session(uuid(1))], &clock));
+            scope.spawn(|| ring.add(vec![entry(1, RING_MAX)], &clock));
             scope.spawn(|| ring.silence());
         });
         assert_eq!(ringer.is_playing(), !ring.items().is_empty());
@@ -949,7 +956,7 @@ fn acknowledging_again_still_stops_a_ring_left_behind() {
         fx.tick().await;
         acknowledge_session(&fx.ctx, uuid(1)).await.expect("ack");
         // What a failed check after the first acknowledgement would leave.
-        let left = vec![RingItem::Session(uuid(1))];
+        let left = vec![entry(1, RING_MAX)];
         let gate = fx.ctx.gate.lock().await;
         fx.ctx.ring.add(left, fx.clock.as_ref());
         drop(gate);
@@ -990,4 +997,661 @@ fn the_scheduler_does_not_sleep_past_the_limit_of_the_ring() {
         Duration::from_secs(3) + WAKE_MARGIN
     );
     assert_eq!(capped_by_ring(max, Some(Duration::ZERO)), WAKE_MARGIN);
+}
+
+// ---- reliable-reminders (redesign lot 2): what rings, how long, `rang` and the open lines ----
+
+impl Fx {
+    async fn sql(&self, sql: &str) {
+        let mut conn = store::connect(&self.ctx.db).await.expect("connect");
+        sqlx::raw_sql(sqlx::AssertSqlSafe(sql.to_owned()))
+            .execute(&mut conn)
+            .await
+            .expect("sql");
+        store::close(conn).await;
+    }
+
+    /// `(rang, alert_open)` of the deliveries of reminder `n`.
+    async fn marks(&self, n: u32) -> Vec<(i64, i64)> {
+        let mut conn = store::connect(&self.ctx.db).await.expect("connect");
+        let rows = sqlx::query_as(
+            "SELECT rang, alert_open FROM reminder_deliveries WHERE reminder_id = ?1 \
+             ORDER BY occurrence_key",
+        )
+        .bind(uuid(n))
+        .fetch_all(&mut conn)
+        .await
+        .expect("marks");
+        store::close(conn).await;
+        rows
+    }
+
+    /// Ids of the reminders and sessions whose line is open.
+    async fn open_lines(&self) -> Vec<String> {
+        let mut conn = store::connect(&self.ctx.db).await.expect("connect");
+        let rows = sqlx::query_scalar(
+            "SELECT reminder_id FROM reminder_deliveries WHERE alert_open = 1 \
+             UNION ALL SELECT id FROM time_sessions WHERE alert_open = 1 ORDER BY 1",
+        )
+        .fetch_all(&mut conn)
+        .await
+        .expect("lines");
+        store::close(conn).await;
+        rows
+    }
+
+    async fn mute(&self, value: &str) {
+        self.sql(&format!(
+            "INSERT OR REPLACE INTO settings (key, value, created_at, updated_at) \
+             VALUES ('sound.muted', '{value}', '{NOW}', '{NOW}')"
+        ))
+        .await;
+    }
+
+    async fn see_many(&self, ns: &[u32]) -> u64 {
+        mark_deliveries_seen(&self.ctx, many(ns))
+            .await
+            .expect("seen")
+    }
+}
+
+const KEY_0910: &str = "2026-11-16T09:10:00";
+
+fn many(ns: &[u32]) -> MarkSeenDto {
+    MarkSeenDto::Many {
+        items: ns
+            .iter()
+            .map(|n| SeenKeyDto {
+                reminder_id: uuid(*n),
+                occurrence_key: KEY_0910.to_owned(),
+            })
+            .collect(),
+    }
+}
+
+/// Every kind but the habit (`habit_commands_tests`), each due ten minutes after `NOW`.
+#[derive(Debug, Clone, Copy)]
+enum Kind {
+    Reminder,
+    Alarm,
+    Session(SessionKind),
+}
+
+const KINDS: [Kind; 6] = [
+    Kind::Reminder,
+    Kind::Alarm,
+    Kind::Session(SessionKind::Countdown),
+    Kind::Session(SessionKind::PomodoroWork),
+    Kind::Session(SessionKind::PomodoroShortBreak),
+    Kind::Session(SessionKind::PomodoroLongBreak),
+];
+
+async fn due_in_ten_minutes(fx: &Fx, n: u32, kind: Kind) {
+    match kind {
+        Kind::Reminder => fx.reminder(n, false).await,
+        Kind::Alarm => fx.reminder(n, true).await,
+        Kind::Session(kind) => {
+            fx.start(n, kind, Some(TEN_MIN_MS)).await;
+        }
+    }
+}
+
+/// CA-1.
+#[test]
+fn every_item_rings_on_time_and_up_to_five_minutes_late() {
+    for kind in KINDS {
+        for (late, starts) in [(0, 1), (5 * MIN, 1), (5 * MIN + 1, 0)] {
+            let fx = Fx::new();
+            run(async {
+                due_in_ten_minutes(&fx, 1, kind).await;
+                fx.to(10 * MIN + late);
+                fx.tick().await;
+                assert_eq!(fx.starts(), starts, "{kind:?} {late}");
+                // Late or not, the line is there.
+                assert_eq!(fx.open_lines().await, [uuid(1)], "{kind:?} {late}");
+            });
+        }
+    }
+}
+
+/// CA-2.
+#[test]
+fn every_item_alone_stops_at_its_own_limit() {
+    for kind in KINDS {
+        let limit = match kind {
+            Kind::Alarm | Kind::Session(SessionKind::Countdown) => 10 * MIN,
+            _ => MIN,
+        };
+        let fx = Fx::new();
+        run(async {
+            due_in_ten_minutes(&fx, 1, kind).await;
+            fx.to(10 * MIN);
+            fx.tick().await;
+            fx.to(10 * MIN + limit - 1);
+            fx.tick().await;
+            assert!(fx.playing(), "{kind:?}");
+            fx.to(10 * MIN + limit);
+            fx.tick().await;
+            assert!(!fx.playing(), "{kind:?}");
+            assert_eq!((fx.starts(), fx.stops()), (1, 1), "{kind:?}");
+            assert_eq!(fx.open_lines().await, [uuid(1)], "the line stays");
+        });
+    }
+}
+
+/// CA-3, the reminder second.
+#[test]
+fn a_reminder_leaving_the_ring_does_not_stop_the_timer() {
+    let fx = Fx::new();
+    run(async {
+        fx.timer(1).await;
+        create_reminder(&fx.ctx, reminder_dto(2, "2026-11-16T09:13:00", false))
+            .await
+            .expect("create");
+        fx.to(10 * MIN);
+        fx.tick().await;
+        fx.to(13 * MIN);
+        fx.tick().await;
+        assert_eq!(fx.ctx.ring.items().len(), 2);
+        // The thread wakes at the first deadline.
+        assert_eq!(
+            fx.ctx.ring.time_left(fx.clock.as_ref()),
+            Some(Duration::from_secs(60))
+        );
+        fx.to(14 * MIN);
+        fx.tick().await;
+        assert_eq!(fx.ctx.ring.items(), [RingItem::Session(uuid(1))]);
+        fx.to(20 * MIN - 1);
+        fx.tick().await;
+        assert!(fx.playing());
+        fx.to(20 * MIN);
+        fx.tick().await;
+        assert!(!fx.playing());
+        assert_eq!((fx.starts(), fx.stops()), (1, 1));
+    });
+}
+
+/// CA-3, the reminder first.
+#[test]
+fn a_timer_joining_a_reminder_plays_for_its_own_ten_minutes() {
+    let fx = Fx::new();
+    run(async {
+        fx.reminder(1, false).await;
+        fx.start(2, SessionKind::Countdown, Some(10 * 60_000 + 30_000))
+            .await;
+        fx.to(10 * MIN);
+        fx.tick().await;
+        fx.to(10 * MIN + 30);
+        fx.tick().await;
+        fx.to(11 * MIN);
+        fx.tick().await;
+        assert!(fx.playing());
+        fx.to(20 * MIN + 29);
+        fx.tick().await;
+        assert!(fx.playing());
+        fx.to(20 * MIN + 30);
+        fx.tick().await;
+        assert!(!fx.playing());
+        assert_eq!((fx.starts(), fx.stops()), (1, 1));
+    });
+}
+
+/// CA-4 (the habit check is in `habit_commands_tests`).
+#[test]
+fn only_a_new_phase_silences_a_ringing_pomodoro() {
+    let fx = Fx::new();
+    run(async {
+        fx.start(1, SessionKind::PomodoroWork, Some(TEN_MIN_MS))
+            .await;
+        fx.reminder(2, false).await;
+        fx.to(10 * MIN);
+        fx.tick().await;
+        assert_eq!(fx.see(2).await, 1);
+        assert!(fx.playing());
+        assert_eq!(fx.ctx.ring.items(), [RingItem::Session(uuid(1))]);
+
+        // A countdown is not a phase.
+        fx.timer(3).await;
+        assert!(fx.playing());
+
+        // A refused start changes nothing.
+        for n in 100..119 {
+            fx.start(n, SessionKind::Stopwatch, None).await;
+        }
+        assert_eq!(
+            start_session(
+                &fx.ctx,
+                start_dto(4, SessionKind::PomodoroShortBreak, Some(300_000))
+            )
+            .await
+            .err(),
+            Some(ScheduleError::LimitReached)
+        );
+        assert!(fx.playing());
+        assert_eq!(fx.open_lines().await, [uuid(1)]);
+
+        stop_session(&fx.ctx, uuid(100)).await.expect("stop");
+        fx.start(4, SessionKind::PomodoroShortBreak, Some(300_000))
+            .await;
+        assert!(!fx.playing());
+        assert!(fx.open_lines().await.is_empty());
+    });
+}
+
+/// CA-5 and CA-7 side of the scheduler.
+#[test]
+fn rang_records_that_the_sound_was_played() {
+    let fx = Fx::new();
+    run(async {
+        fx.timer(1).await;
+        fx.reminder(2, false).await;
+        create_reminder(&fx.ctx, reminder_dto(3, "2026-11-16T09:10:30", false))
+            .await
+            .expect("create");
+        fx.to(10 * MIN);
+        fx.tick().await;
+        assert_eq!(fx.marks(2).await, [(1, 1)]);
+        // Already playing: no new start, and the sound is heard.
+        fx.ringer.inner.set_failing(true);
+        fx.to(10 * MIN + 30);
+        fx.tick().await;
+        assert_eq!(fx.starts(), 1);
+        assert_eq!(fx.marks(3).await, [(1, 1)]);
+        let unseen = unseen_deliveries(&fx.ctx, 10).await.expect("unseen");
+        assert!(unseen.iter().all(|d| d.rang));
+    });
+}
+
+#[test]
+fn a_late_reminder_has_not_rung() {
+    let fx = Fx::new();
+    run(async {
+        fx.reminder(1, false).await;
+        fx.to(15 * MIN + 1);
+        fx.tick().await;
+        assert_eq!(fx.marks(1).await, [(0, 1)]);
+        assert!(!unseen_deliveries(&fx.ctx, 10).await.expect("unseen")[0].rang);
+    });
+}
+
+/// CA-5.
+#[test]
+fn a_sound_that_cannot_start_leaves_no_state_and_the_next_item_tries_again() {
+    let fx = Fx::new();
+    run(async {
+        fx.reminder(1, false).await;
+        create_reminder(&fx.ctx, reminder_dto(2, "2026-11-16T09:11:00", false))
+            .await
+            .expect("create");
+        fx.ringer.inner.set_failing(true);
+        fx.to(10 * MIN);
+        fx.tick().await;
+        assert_eq!(fx.starts(), 1);
+        assert!(fx.ctx.ring.items().is_empty());
+        assert_eq!(fx.marks(1).await, [(0, 1)]);
+
+        fx.ringer.inner.set_failing(false);
+        fx.to(11 * MIN);
+        fx.tick().await;
+        assert_eq!(fx.starts(), 2);
+        assert_eq!(fx.marks(2).await, [(1, 1)]);
+        assert_eq!(fx.marks(1).await, [(0, 1)]);
+    });
+}
+
+/// CA-5.
+#[test]
+fn a_failing_write_of_rang_lets_the_sound_play() {
+    let fx = Fx::new();
+    run(async {
+        fx.reminder(1, false).await;
+        fx.sql(
+            "CREATE TRIGGER no_rang BEFORE UPDATE OF rang ON reminder_deliveries \
+             BEGIN SELECT RAISE(ABORT, 'no'); END",
+        )
+        .await;
+        fx.to(10 * MIN);
+        fx.tick().await;
+        assert!(fx.playing());
+        assert_eq!(fx.marks(1).await, [(0, 1)]);
+    });
+}
+
+/// CA-5: the rules of the ring itself.
+#[test]
+fn the_ring_ignores_an_empty_list_and_never_stops_what_does_not_ring() {
+    let ringer = Arc::new(RecordingRinger::default());
+    let ring = Ring::new(ringer.clone());
+    let clock = FixedClock::new(at(NOW));
+    assert!(!ring.add(Vec::new(), &clock));
+    ring.forget(&[RingItem::Session(uuid(1))]);
+    ring.expire(&clock);
+    assert_eq!((ringer.starts(), ringer.stops()), (0, 0));
+
+    assert!(ring.add(vec![entry(1, RING_MAX)], &clock));
+    assert!(ring.add(vec![entry(2, Duration::from_secs(60))], &clock));
+    clock.advance(SignedDuration::from_secs(40));
+    let mut active = ring.active(&clock);
+    active.sort_by_key(|(_, left)| *left);
+    assert_eq!(
+        active,
+        [
+            (RingItem::Session(uuid(2)), Duration::from_secs(20)),
+            (RingItem::Session(uuid(1)), Duration::from_secs(560)),
+        ]
+    );
+    clock.advance(SignedDuration::from_secs(20));
+    assert_eq!(ring.active(&clock).len(), 1);
+    // An item already there is replaced.
+    assert!(ring.add(vec![entry(1, Duration::from_secs(5))], &clock));
+    assert_eq!(ring.time_left(&clock), Some(Duration::from_secs(5)));
+    assert_eq!((ringer.starts(), ringer.stops()), (1, 0));
+    // An expired ring is stopped before it starts again.
+    clock.advance(SignedDuration::from_secs(5));
+    assert!(ring.add(vec![entry(3, Duration::from_secs(5))], &clock));
+    assert_eq!((ringer.starts(), ringer.stops()), (2, 1));
+}
+
+/// CA-8.
+#[test]
+fn no_notification_asks_for_a_sound() {
+    assert!(!include_str!("../notifier.rs").contains(".sound("));
+}
+
+/// CA-9, CA-10 (nothing is replayed) and CA-32.
+#[test]
+fn muted_nothing_starts_and_every_item_still_opens_its_line() {
+    let fx = Fx::new();
+    run(async {
+        fx.mute("true").await;
+        fx.timer(1).await;
+        fx.reminder(2, false).await;
+        fx.start(3, SessionKind::PomodoroWork, Some(TEN_MIN_MS))
+            .await;
+        fx.to(10 * MIN);
+        fx.tick().await;
+        assert_eq!(fx.starts(), 0);
+        assert!(fx.ctx.ring.items().is_empty());
+        assert_eq!(fx.open_lines().await, [uuid(1), uuid(2), uuid(3)]);
+        assert_eq!(fx.marks(2).await, [(0, 1)]);
+        assert!(fx.session(1).await.ringing);
+        assert_eq!(fx.toasts().len(), 3);
+
+        fx.mute("false").await;
+        fx.to(10 * MIN + 30);
+        fx.tick().await;
+        assert_eq!(fx.starts(), 0);
+    });
+}
+
+/// CA-11.
+#[test]
+fn anything_but_true_rings() {
+    for value in [Some("false"), Some("1"), Some("\"true\""), None] {
+        let fx = Fx::new();
+        run(async {
+            if let Some(value) = value {
+                fx.mute(value).await;
+            }
+            fx.reminder(1, false).await;
+            fx.to(10 * MIN);
+            fx.tick().await;
+            assert_eq!(fx.starts(), 1, "{value:?}");
+        });
+    }
+}
+
+/// CA-11.
+#[test]
+fn an_unreadable_mute_rings() {
+    let fx = Fx::new();
+    run(async {
+        fx.mute("true").await;
+        fx.reminder(1, false).await;
+        fx.sql("ALTER TABLE settings RENAME TO gone").await;
+        fx.to(10 * MIN);
+        fx.tick().await;
+        assert_eq!(fx.starts(), 1);
+    });
+}
+
+/// CA-19.
+#[test]
+fn a_reminder_that_fell_while_the_app_was_closed_has_not_rung() {
+    let first = Fx::new();
+    run(async {
+        create_reminder(&first.ctx, reminder_dto(1, "2026-11-16T10:00:00", false))
+            .await
+            .expect("create");
+        let second = Fx::on(first.dir.clone(), &later(2 * 60 * MIN));
+        tick(&second.ctx, Phase::Startup).await.expect("startup");
+        assert_eq!(second.starts(), 0);
+        let unseen = unseen_deliveries(&second.ctx, 10).await.expect("unseen");
+        assert_eq!(unseen[0].outcome, "late");
+        assert!(!unseen[0].rang);
+        assert_eq!(second.marks(1).await, [(0, 1)]);
+    });
+}
+
+/// CA-36.
+#[test]
+fn open_lines_survive_a_restart_and_nothing_rings_again() {
+    let first = Fx::new();
+    run(async {
+        first.timer(1).await;
+        first.reminder(2, false).await;
+        first.reminder(3, false).await;
+        first
+            .start(4, SessionKind::PomodoroWork, Some(TEN_MIN_MS))
+            .await;
+        first.to(10 * MIN);
+        first.tick().await;
+        first.see(3).await;
+        assert!(first.playing());
+
+        // The process is gone while it rings.
+        let second = Fx::on(first.dir.clone(), &later(11 * MIN));
+        tick(&second.ctx, Phase::Startup).await.expect("startup");
+        assert_eq!(second.starts(), 0);
+        assert_eq!(second.open_lines().await, [uuid(1), uuid(2), uuid(4)]);
+        assert_eq!(second.marks(2).await, [(1, 1)]);
+    });
+}
+
+/// CA-35: every way of handling an item closes its line at once (habits apart).
+#[test]
+fn handling_an_item_closes_its_line() {
+    let fx = Fx::new();
+    run(async {
+        for n in 1..=3 {
+            fx.timer(n).await;
+        }
+        for n in 4..=8 {
+            fx.reminder(n, false).await;
+        }
+        fx.start(9, SessionKind::PomodoroWork, Some(TEN_MIN_MS))
+            .await;
+        fx.to(10 * MIN);
+        fx.tick().await;
+        let mut open: Vec<u32> = (1..=9).collect();
+        let lines = |open: &[u32]| open.iter().map(|n| uuid(*n)).collect::<Vec<_>>();
+        assert_eq!(fx.open_lines().await, lines(&open));
+
+        acknowledge_session(&fx.ctx, uuid(1)).await.expect("ack");
+        restart_session(&fx.ctx, uuid(2), uuid(20))
+            .await
+            .expect("restart");
+        delete_session(&fx.ctx, uuid(3)).await.expect("delete");
+        assert_eq!(fx.see(4).await, 1);
+        assert_eq!(fx.see_many(&[5, 6]).await, 2);
+        delete_reminder(&fx.ctx, uuid(7)).await.expect("delete");
+        fx.start(10, SessionKind::PomodoroShortBreak, Some(300_000))
+            .await;
+        open = vec![8];
+        assert_eq!(fx.open_lines().await, lines(&open));
+        assert_eq!(fx.ctx.ring.items().len(), 1);
+        // `All`, until lot R4.
+        mark_deliveries_seen(&fx.ctx, MarkSeenDto::All {})
+            .await
+            .expect("all");
+        assert!(fx.open_lines().await.is_empty());
+        assert!(!fx.playing());
+    });
+}
+
+/// CA-40.
+#[test]
+fn a_session_older_than_seven_days_opens_no_line() {
+    for kind in [SessionKind::Countdown, SessionKind::PomodoroWork] {
+        for (extra, open) in [(0, 1), (1, 0)] {
+            let fx = Fx::new();
+            run(async {
+                fx.start(1, kind, Some(TEN_MIN_MS)).await;
+                fx.to(10 * MIN + 7 * 24 * 60 * MIN + extra);
+                fx.tick().await;
+                assert_eq!(fx.open_lines().await.len(), open, "{kind:?} {extra}");
+                assert_eq!(fx.starts(), 0);
+            });
+        }
+    }
+}
+
+/// CA-20: "all seen" of one section leaves the rest alone.
+#[test]
+fn a_list_marks_only_what_it_names() {
+    let fx = Fx::new();
+    run(async {
+        for n in 1..=3 {
+            fx.reminder(n, false).await;
+        }
+        fx.to(10 * MIN);
+        fx.tick().await;
+        assert_eq!(fx.see_many(&[1, 2]).await, 2);
+        let unseen = unseen_deliveries(&fx.ctx, 10).await.expect("unseen");
+        assert_eq!(unseen.len(), 1);
+        assert_eq!(unseen[0].reminder_id, uuid(3));
+        // Already seen or unknown: ignored.
+        assert_eq!(fx.see_many(&[1, 99, 3]).await, 1);
+    });
+}
+
+/// CA-21.
+#[test]
+fn a_list_of_seen_items_is_bounded_and_refused_as_a_whole() {
+    let fx = Fx::new();
+    run(async {
+        fx.reminder(1, false).await;
+        fx.to(10 * MIN);
+        fx.tick().await;
+        let good = || SeenKeyDto {
+            reminder_id: uuid(1),
+            occurrence_key: KEY_0910.to_owned(),
+        };
+        let refused = [
+            (Vec::new(), "items"),
+            ((0..201).map(|_| good()).collect(), "items"),
+            (
+                vec![
+                    good(),
+                    SeenKeyDto {
+                        reminder_id: "nope".to_owned(),
+                        occurrence_key: KEY_0910.to_owned(),
+                    },
+                ],
+                "reminderId",
+            ),
+            (
+                vec![
+                    good(),
+                    SeenKeyDto {
+                        reminder_id: uuid(1),
+                        occurrence_key: "tomorrow".to_owned(),
+                    },
+                ],
+                "occurrenceKey",
+            ),
+        ];
+        for (items, field) in refused {
+            assert_eq!(
+                mark_deliveries_seen(&fx.ctx, MarkSeenDto::Many { items })
+                    .await
+                    .err(),
+                Some(ScheduleError::invalid(field))
+            );
+        }
+        assert_eq!(fx.open_lines().await, [uuid(1)]);
+        assert_eq!(
+            mark_deliveries_seen(
+                &fx.ctx,
+                MarkSeenDto::Many {
+                    items: (0..200).map(|_| good()).collect()
+                }
+            )
+            .await
+            .expect("200"),
+            1
+        );
+    });
+}
+
+#[test]
+fn the_list_of_seen_items_refuses_unknown_fields() {
+    let item = r#"{"reminderId":"a","occurrenceKey":"b"}"#;
+    let parse = |text: String| serde_json::from_str::<MarkSeenDto>(&text);
+    assert!(parse(format!(r#"{{"kind":"many","items":[{item}]}}"#)).is_ok());
+    assert!(parse(format!(r#"{{"kind":"many","items":[{item}],"x":1}}"#)).is_err());
+    assert!(parse(
+        r#"{"kind":"many","items":[{"reminderId":"a","occurrenceKey":"b","x":1}]}"#.to_owned()
+    )
+    .is_err());
+}
+
+/// One line per day: only a habit replaces the line of the day before.
+#[test]
+fn a_daily_reminder_keeps_a_line_for_each_day() {
+    let fx = Fx::new();
+    run(async {
+        let mut dto = reminder_dto(1, KEY_0910, false);
+        dto.rrule = Some("FREQ=DAILY".to_owned());
+        create_reminder(&fx.ctx, dto).await.expect("create");
+        fx.to(10 * MIN);
+        fx.tick().await;
+        fx.to(10 * MIN + 24 * 60 * MIN);
+        fx.tick().await;
+        assert_eq!(fx.marks(1).await, [(1, 1), (1, 1)]);
+    });
+}
+
+/// A due timer and three due reminders whose writes all fail: the pass completes the timer, then
+/// gives up.
+async fn timer_due_before_failing_reminders(fx: &Fx) {
+    fx.timer(1).await;
+    for n in 2..=4 {
+        fx.reminder(n, false).await;
+    }
+    fx.sql("CREATE TRIGGER boom BEFORE UPDATE ON reminders BEGIN SELECT RAISE(ABORT, 'x'); END")
+        .await;
+    fx.to(10 * MIN);
+}
+
+#[test]
+fn a_failed_pass_still_rings_for_what_was_written() {
+    let fx = Fx::new();
+    run(async {
+        timer_due_before_failing_reminders(&fx).await;
+        assert!(tick(&fx.ctx, Phase::Regular).await.is_err());
+        assert!(fx.playing());
+        assert_eq!(fx.open_lines().await, [uuid(1)]);
+    });
+}
+
+#[test]
+fn a_command_whose_settle_fails_still_rings_for_what_was_written() {
+    let fx = Fx::new();
+    run(async {
+        timer_due_before_failing_reminders(&fx).await;
+        assert!(delete_session(&fx.ctx, uuid(99)).await.is_err());
+        assert!(fx.playing());
+        assert_eq!(fx.open_lines().await, [uuid(1)]);
+    });
 }

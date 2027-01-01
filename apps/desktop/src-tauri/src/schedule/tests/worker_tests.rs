@@ -7,7 +7,7 @@ use crate::schedule::notice::Toast;
 use crate::schedule::notifier::Notifier;
 use crate::schedule::notifier::RecordingNotifier;
 use crate::schedule::reminder::ReminderRow;
-use crate::schedule::ring::{Ring, RingItem};
+use crate::schedule::ring::{Ring, RingEntry, RingItem};
 use crate::schedule::ringer::RecordingRinger;
 use crate::schedule::store;
 use crate::schedule::worker::{self, WaitOutcome, WakeSignal};
@@ -258,8 +258,13 @@ fn the_loop_itself_ends_the_ring_at_its_limit() {
         busy_timeout: Duration::from_millis(200),
         signal: WakeSignal::default(),
     };
-    ctx.ring
-        .add(vec![RingItem::Session("s".to_owned())], clock.as_ref());
+    ctx.ring.add(
+        vec![RingEntry {
+            item: RingItem::Session("s".to_owned()),
+            max: RING_MAX,
+        }],
+        clock.as_ref(),
+    );
     // 50 ms before the limit: without its deadline, the loop would sleep for an hour.
     let last = Duration::from_millis(50);
     clock.advance(jiff::SignedDuration::try_from(RING_MAX - last).expect("duration"));

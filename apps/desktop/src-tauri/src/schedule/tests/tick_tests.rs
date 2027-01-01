@@ -291,7 +291,6 @@ fn l1_l2_l3_a_one_off_reminder_fires_once_at_its_time() {
             vec![Toast {
                 title: "R1".to_owned(),
                 body: "Prévu à 09:00".to_owned(),
-                sound: Some("Reminder"),
             }]
         );
         let delivery = fx
@@ -339,7 +338,6 @@ fn l5_a_week_offline_gives_one_late_notice_with_the_skipped_count() {
             vec![Toast {
                 title: "Rappel manqué : R1".to_owned(),
                 body: "Prévu le 16/11 à 09:00 · 6 occurrences précédentes manquées".to_owned(),
-                sound: Some("Reminder"),
             }]
         );
         let delivery = fx
@@ -396,7 +394,6 @@ fn l7_six_due_reminders_give_three_toasts_and_a_summary() {
             toasts[3].body,
             "3 autres rappels. Ouvrez Homebase pour les voir."
         );
-        assert_eq!(toasts[3].sound, Some("Default"));
         assert_eq!(fx.deliveries().await, 6);
     });
 }
@@ -661,7 +658,6 @@ fn l20_a_timer_ended_while_the_app_was_closed_completes_at_its_own_end() {
             vec![Toast {
                 title: "Minuteur terminé pendant l'absence".to_owned(),
                 body: "Minuteur de 25 min · il y a 2 h".to_owned(),
-                sound: Some("Alarm"),
             }]
         );
         // Once only.
@@ -722,7 +718,6 @@ fn sessions_on_time_beyond_the_window_and_stopwatches() {
             vec![Toast {
                 title: "Pomodoro terminé".to_owned(),
                 body: "C'est l'heure de la pause.".to_owned(),
-                sound: Some("Alarm"),
             }]
         );
     });

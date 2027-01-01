@@ -8,7 +8,9 @@
 //! The SQL on `habits` and `habit_checks` is in `habit_store`, the SQL on `reminders` in `store`:
 //! this file has none.
 
-use super::commands::{bounded, cache_for, known_status, now_of, prepare, settle, Parts};
+use super::commands::{
+    bounded, cache_for, forget_handled, known_status, now_of, prepare, settle, Parts,
+};
 use super::error::ScheduleError;
 use super::habit::{
     check_window, days_of, habit_exdates, latest_allowed_day, mask_of, parse_time_of_day,
@@ -544,6 +546,8 @@ pub(crate) async fn update_habit(
         }
         let touched = write_habit_reminder(&mut tx, &row, valid.reminder.as_ref(), now).await?;
         tx.commit().await?;
+        // The reminder, and its deliveries with it, may be gone.
+        forget_handled(ctx, &mut conn, &[]).await;
         // Committed: the wake-up is owed even if the read-back fails.
         Ok((load_dto(&mut conn, &id).await, touched || settled))
     });
@@ -581,7 +585,13 @@ pub(crate) async fn set_habit_archived(
         } else {
             false
         };
+        if archived {
+            store::close_habit_alerts(&mut tx, &id, None, &stamp).await?;
+        }
         tx.commit().await?;
+        if archived {
+            forget_handled(ctx, &mut conn, &[]).await;
+        }
         // Committed: the wake-up is owed even if the read-back fails.
         Ok((load_dto(&mut conn, &id).await, touched || settled))
     });
@@ -599,7 +609,9 @@ pub(crate) async fn delete_habit(ctx: &SchedulerCtx, id: String) -> Result<bool,
     let mut notices: Vec<Notice> = Vec::new();
     let result = locked!(ctx, conn => {
         settle(ctx, &mut conn, now_of(ctx)?, &mut notices).await?;
-        habit_store::delete_habit(&mut conn, &id).await
+        let deleted = habit_store::delete_habit(&mut conn, &id).await?;
+        forget_handled(ctx, &mut conn, &[]).await;
+        Ok(deleted)
     });
     show_notices(ctx, notices);
     let deleted = result?;
@@ -670,7 +682,14 @@ pub(crate) async fn set_habit_check(
             habit_store::delete_check(&mut tx, &habit_id, &day).await?
         };
         let touched = changed && sync_habit_reminder(&mut tx, &habit_id, now).await?;
+        // Even if the day was checked already: its line may still be open.
+        if done {
+            store::close_habit_alerts(&mut tx, &habit_id, Some(&day), &stamp).await?;
+        }
         tx.commit().await?;
+        if done {
+            forget_handled(ctx, &mut conn, &[]).await;
+        }
         Ok((changed, touched || settled))
     });
     show_notices(ctx, notices);

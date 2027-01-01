@@ -35,6 +35,8 @@ pub const MAX_DUE_LIMIT: u32 = 1_000;
 pub const MIN_DATE: &str = "1900-01-01";
 pub const MAX_DATE: &str = "2199-12-31";
 const MAX_SETTING_KEY_CHARS: usize = 128;
+/// Setting of the general mute (spec reliable-reminders 3.3).
+pub const SOUND_MUTED_KEY: &str = "sound.muted";
 const MAX_ICON_CHARS: usize = 32;
 /// `widget_type` length in code points (the `CHECK`), same bound as the configuration import.
 pub const MAX_WIDGET_TYPE_CHARS: usize = 64;

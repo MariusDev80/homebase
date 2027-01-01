@@ -1,4 +1,5 @@
-//! The only file with SQL on `reminders`, `reminder_deliveries` and `time_sessions` (spec D2).
+//! The only file with SQL on `reminders`, `reminder_deliveries` and `time_sessions` (spec D2),
+//! and the scheduler's reading of the mute in `settings`.
 //! Reminders owned by a habit (`habit_id` set, spec habits) are invisible to `get_reminder`,
 //! `list_reminders`, `replace_reminder`, `delete_reminder` and `unseen_deliveries`; they are
 //! reachable through the `*_habit_reminder*` functions. The scheduler functions (`due_reminders`,
@@ -11,6 +12,7 @@ use super::error::ScheduleError;
 use super::reminder::{Outcome, ReminderRow};
 use super::ring::RingItem;
 use super::session::{SessionKind, SessionRow};
+use crate::data::validate::SOUND_MUTED_KEY;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteRow};
 use sqlx::{Connection, Row, SqliteConnection};
 use std::path::Path;
@@ -75,16 +77,21 @@ pub struct UnseenDelivery {
     pub seen_at: Option<String>,
     pub created_at: String,
     pub alarm: bool,
+    pub rang: bool,
+}
+
+/// One delivery, by its primary key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SeenKey {
+    pub reminder_id: String,
+    pub occurrence_key: String,
 }
 
 /// Which deliveries `mark_seen` touches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SeenTarget<'a> {
     All,
-    One {
-        reminder_id: &'a str,
-        occurrence_key: &'a str,
-    },
+    Keys(&'a [SeenKey]),
 }
 
 /// Keyset cursor of the session history: `(started_at, id)`.
@@ -188,6 +195,7 @@ fn unseen_from(row: &SqliteRow) -> Result<UnseenDelivery, ScheduleError> {
         seen_at: row.try_get("seen_at")?,
         created_at: row.try_get("created_at")?,
         alarm: row.try_get::<i64, _>("alarm")? != 0,
+        rang: row.try_get::<i64, _>("rang")? != 0,
     })
 }
 
@@ -357,7 +365,9 @@ pub async fn write_cache(
 }
 
 /// One transaction (`BEGIN IMMEDIATE`): records the delivery (if any) and advances the cache
-/// (D5). Returns `true` when the delivery row was created by this call (so the caller may show
+/// (D5). The line of the sound bar is opened with it (`alert_open`), except for a habit reminder
+/// that is not on time; an on time habit delivery closes the older lines of the same habit.
+/// Returns `true` when the delivery row was created by this call (so the caller may show
 /// its toast), `false` when it already existed, when there was no delivery, or when the cache
 /// no longer held `expected` (then nothing is written).
 #[cfg_attr(
@@ -405,10 +415,14 @@ pub async fn record_firing_detailed(
             inserted: false,
         });
     }
-    let inserted = match delivery {
-        Some(d) => {
-            sqlx::query(
-                "INSERT INTO reminder_deliveries (reminder_id, occurrence_key, due_at, outcome, \n                 skipped_count, seen_at, created_at, updated_at) \n                 VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6, ?6) \n                 ON CONFLICT (reminder_id, occurrence_key) DO NOTHING",
+    let inserted =
+        match delivery {
+            Some(d) => sqlx::query(
+                "INSERT INTO reminder_deliveries (reminder_id, occurrence_key, due_at, outcome, \
+                 skipped_count, seen_at, created_at, updated_at, alert_open) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6, ?6, \
+                 ?4 = 'on_time' OR (SELECT habit_id FROM reminders WHERE id = ?1) IS NULL) \
+                 ON CONFLICT (reminder_id, occurrence_key) DO NOTHING",
             )
             .bind(&d.reminder_id)
             .bind(&d.occurrence_key)
@@ -419,10 +433,22 @@ pub async fn record_firing_detailed(
             .execute(&mut *tx)
             .await?
             .rows_affected()
-                > 0
-        }
-        None => false,
-    };
+                > 0,
+            None => false,
+        };
+    // A habit has at most one line: the new one replaces those of the days before.
+    if let Some(d) = delivery.filter(|d| inserted && d.outcome == Outcome::OnTime) {
+        sqlx::query(
+            "UPDATE reminder_deliveries SET alert_open = 0, updated_at = ?3 \
+             WHERE reminder_id = ?1 AND occurrence_key <> ?2 AND alert_open = 1 \
+             AND (SELECT habit_id FROM reminders WHERE id = ?1) IS NOT NULL",
+        )
+        .bind(&d.reminder_id)
+        .bind(&d.occurrence_key)
+        .bind(&d.updated_at)
+        .execute(&mut *tx)
+        .await?;
+    }
     tx.commit().await?;
     Ok(Firing {
         written: true,
@@ -565,7 +591,7 @@ pub async fn unseen_deliveries(
 ) -> Result<Vec<UnseenDelivery>, ScheduleError> {
     let rows = sqlx::query(
         "SELECT d.reminder_id, r.title, r.time_zone, d.occurrence_key, d.due_at, d.outcome, \
-         d.skipped_count, d.seen_at, d.created_at, r.alarm \
+         d.skipped_count, d.seen_at, d.created_at, r.alarm, d.rang \
          FROM reminder_deliveries d JOIN reminders r ON r.id = d.reminder_id \
          WHERE d.seen_at IS NULL AND r.habit_id IS NULL \
          ORDER BY d.created_at DESC, d.reminder_id, d.occurrence_key LIMIT ?1",
@@ -576,29 +602,113 @@ pub async fn unseen_deliveries(
     rows.iter().map(unseen_from).collect()
 }
 
-/// Marks unseen deliveries as seen; returns the number of rows changed.
+/// Marks unseen deliveries as seen, which closes their line; returns the number of rows changed.
+/// A list is one transaction; an item already seen or deleted is ignored.
 pub async fn mark_seen(
     conn: &mut SqliteConnection,
     target: SeenTarget<'_>,
     now: &str,
 ) -> Result<u64, ScheduleError> {
-    let (reminder_id, occurrence_key) = match target {
-        SeenTarget::All => (None, None),
-        SeenTarget::One {
-            reminder_id,
-            occurrence_key,
-        } => (Some(reminder_id), Some(occurrence_key)),
-    };
+    match target {
+        SeenTarget::All => mark_seen_where(conn, None, now).await,
+        SeenTarget::Keys(keys) => {
+            let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
+            let mut changed = 0;
+            for key in keys {
+                changed += mark_seen_where(&mut tx, Some(key), now).await?;
+            }
+            tx.commit().await?;
+            Ok(changed)
+        }
+    }
+}
+
+async fn mark_seen_where(
+    conn: &mut SqliteConnection,
+    key: Option<&SeenKey>,
+    now: &str,
+) -> Result<u64, ScheduleError> {
     let result = sqlx::query(
-        "UPDATE reminder_deliveries SET seen_at = ?1, updated_at = ?1 \
+        "UPDATE reminder_deliveries SET seen_at = ?1, alert_open = 0, updated_at = ?1 \
          WHERE seen_at IS NULL AND (?2 IS NULL OR (reminder_id = ?2 AND occurrence_key = ?3))",
     )
     .bind(now)
-    .bind(reminder_id)
-    .bind(occurrence_key)
+    .bind(key.map(|k| k.reminder_id.as_str()))
+    .bind(key.map(|k| k.occurrence_key.as_str()))
     .execute(conn)
     .await?;
     Ok(result.rows_affected())
+}
+
+// ---------------------------------------------------------------------------------------------
+// sound bar (spec reliable-reminders)
+// ---------------------------------------------------------------------------------------------
+
+/// Muted only if the setting is exactly `true`: an absent or unreadable value rings.
+pub async fn sound_muted(conn: &mut SqliteConnection) -> Result<bool, ScheduleError> {
+    let value: Option<String> = sqlx::query_scalar("SELECT value FROM settings WHERE key = ?1")
+        .bind(SOUND_MUTED_KEY)
+        .fetch_optional(conn)
+        .await?;
+    Ok(value.as_deref() == Some("true"))
+}
+
+/// Records, in one transaction, that the sound was played for the deliveries of `items` (the
+/// sessions have no such mark).
+pub async fn mark_rang(
+    conn: &mut SqliteConnection,
+    items: &[&RingItem],
+    now: &str,
+) -> Result<(), ScheduleError> {
+    if !items
+        .iter()
+        .any(|item| matches!(item, RingItem::Delivery { .. }))
+    {
+        return Ok(());
+    }
+    let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
+    for item in items {
+        let RingItem::Delivery {
+            reminder_id,
+            occurrence_key,
+        } = item
+        else {
+            continue;
+        };
+        sqlx::query(
+            "UPDATE reminder_deliveries SET rang = 1, updated_at = ?3 \
+             WHERE reminder_id = ?1 AND occurrence_key = ?2",
+        )
+        .bind(reminder_id)
+        .bind(occurrence_key)
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Closes the open lines of the habit `habit_id`: those of the day `day` (`YYYY-MM-DD`, the
+/// date of the nominal time, as for the exceptions), or all of them.
+pub async fn close_habit_alerts(
+    conn: &mut SqliteConnection,
+    habit_id: &str,
+    day: Option<&str>,
+    now: &str,
+) -> Result<(), ScheduleError> {
+    sqlx::query(
+        "UPDATE reminder_deliveries SET alert_open = 0, updated_at = ?3 \
+         WHERE alert_open = 1 \
+         AND reminder_id IN (SELECT id FROM reminders WHERE habit_id = ?1) \
+         AND (?2 IS NULL OR substr(occurrence_key, 1, 10) = ?2)",
+    )
+    .bind(habit_id)
+    .bind(day)
+    .bind(now)
+    .execute(conn)
+    .await?;
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -666,6 +776,18 @@ pub async fn insert_session(
         }
     }
     insert_session_row(&mut tx, row).await?;
+    // Starting a phase handles the previous one: at most one pomodoro line.
+    if row.kind.is_pomodoro() {
+        sqlx::query(
+            "UPDATE time_sessions SET alert_open = 0, updated_at = ?2 \
+             WHERE alert_open = 1 AND id <> ?1 AND kind IN \
+             ('pomodoro_work', 'pomodoro_short_break', 'pomodoro_long_break')",
+        )
+        .bind(&row.id)
+        .bind(&row.created_at)
+        .execute(&mut *tx)
+        .await?;
+    }
     tx.commit().await?;
     Ok(())
 }
@@ -750,7 +872,8 @@ pub async fn acknowledge_session(
     now: &str,
 ) -> Result<bool, ScheduleError> {
     let result = sqlx::query(
-        "UPDATE time_sessions SET ringing = 0, updated_at = ?2 WHERE id = ?1 AND ringing = 1",
+        "UPDATE time_sessions SET ringing = 0, alert_open = 0, updated_at = ?2 \
+         WHERE id = ?1 AND ringing = 1",
     )
     .bind(id)
     .bind(now)
@@ -782,7 +905,8 @@ pub async fn restart_session(
     Ok(())
 }
 
-/// Those of `items` that no longer wait for the user: acknowledged, seen or deleted.
+/// Those of `items` that no longer wait for the user: their line is closed or their row is gone.
+/// One rule for all, as everything that handles an item closes its line.
 pub async fn handled_items(
     conn: &mut SqliteConnection,
     items: Vec<RingItem>,
@@ -791,14 +915,14 @@ pub async fn handled_items(
     for item in items {
         let query = match &item {
             RingItem::Session(id) => {
-                sqlx::query("SELECT 1 FROM time_sessions WHERE id = ?1 AND ringing = 1").bind(id)
+                sqlx::query("SELECT 1 FROM time_sessions WHERE id = ?1 AND alert_open = 1").bind(id)
             }
             RingItem::Delivery {
                 reminder_id,
                 occurrence_key,
             } => sqlx::query(
                 "SELECT 1 FROM reminder_deliveries \
-                 WHERE reminder_id = ?1 AND occurrence_key = ?2 AND seen_at IS NULL",
+                 WHERE reminder_id = ?1 AND occurrence_key = ?2 AND alert_open = 1",
             )
             .bind(reminder_id)
             .bind(occurrence_key),
@@ -872,22 +996,22 @@ pub async fn due_sessions(
 }
 
 /// Completes a running session at its own `ends_at`. `false` if it was not running (so the
-/// caller shows no toast). With `ringing`, a countdown then waits to be acknowledged; a
-/// pomodoro never does.
+/// caller shows no toast). With `recent` (ended within the catch-up window), its line is opened
+/// in the sound bar, and a countdown then waits to be acknowledged; a pomodoro never does.
 pub async fn complete_session(
     conn: &mut SqliteConnection,
     id: &str,
     now: &str,
-    ringing: bool,
+    recent: bool,
 ) -> Result<bool, ScheduleError> {
     let result = sqlx::query(
         "UPDATE time_sessions SET ended_at = ends_at, end_reason = 'completed', updated_at = ?2, \
-         ringing = (kind = 'countdown' AND ?3) \
+         ringing = (kind = 'countdown' AND ?3), alert_open = (kind <> 'stopwatch' AND ?3) \
          WHERE id = ?1 AND ended_at IS NULL AND paused_at IS NULL AND ends_at IS NOT NULL",
     )
     .bind(id)
     .bind(now)
-    .bind(i64::from(ringing))
+    .bind(i64::from(recent))
     .execute(conn)
     .await?;
     Ok(result.rows_affected() > 0)

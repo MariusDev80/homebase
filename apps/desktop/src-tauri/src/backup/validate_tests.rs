@@ -633,19 +633,19 @@ fn contiguous_history_beyond_the_supported_version_is_schema_too_new() {
         try_extract(&path).expect_err("refused"),
         BackupError::SchemaTooNew {
             archive: 99,
-            supported: 15
+            supported: 16
         }
     );
     // A schema that also differs from ours stays "too new" (R4).
     let dir = TempDir::new().expect("tmp");
     let path = db_archive(
         &dir,
-        15,
-        "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) VALUES (16, 'x', 1, X'00', 0); CREATE TABLE future (a)",
+        16,
+        "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) VALUES (17, 'x', 1, X'00', 0); CREATE TABLE future (a)",
     );
     assert!(matches!(
         try_extract(&path).expect_err("refused"),
-        BackupError::SchemaTooNew { archive: 16, .. }
+        BackupError::SchemaTooNew { archive: 17, .. }
     ));
 }
 
@@ -2383,4 +2383,78 @@ fn an_altered_live_view_is_refused() {
         let path = db_archive(&dir, supported_schema_version(), sql);
         assert_eq!(refused(&path), ArchiveProblem::UnexpectedSchema, "{label}");
     }
+}
+
+// ---- V16, the sound bar (spec reliable-reminders 3.1) ----
+
+/// CA-39: a line and a sound on the fixture's on time delivery and completed countdown.
+const V16_OPEN: &str = "UPDATE reminder_deliveries SET rang = 1, alert_open = 1; \
+     UPDATE time_sessions SET alert_open = 1";
+
+/// CA-7 and CA-39.
+#[test]
+fn every_forged_v16_mark_is_refused_by_the_schema_and_by_the_validation() {
+    for sql in [
+        "UPDATE reminder_deliveries SET rang = 2",
+        "UPDATE reminder_deliveries SET rang = 1, outcome = 'late'",
+        "UPDATE reminder_deliveries SET rang = 1, outcome = 'missed'",
+        "UPDATE reminder_deliveries SET alert_open = 2",
+        "UPDATE reminder_deliveries SET alert_open = 1, seen_at = '2026-06-30T08:00:00.000Z'",
+        "UPDATE time_sessions SET alert_open = 2",
+        "UPDATE time_sessions SET alert_open = 1, end_reason = 'stopped'",
+        "UPDATE time_sessions SET alert_open = 1, ended_at = NULL, end_reason = NULL",
+        "UPDATE time_sessions SET alert_open = 1, kind = 'stopwatch'",
+    ] {
+        let work = TempDir::new().expect("tmp");
+        let db = work.path().join("m.db");
+        make_healthy_database(&db);
+        let error = try_statement(&db, sql).expect_err(sql);
+        assert!(
+            error.to_string().contains("CHECK constraint"),
+            "{sql}: {error}"
+        );
+        let dir = TempDir::new().expect("tmp");
+        let path = healthy_archive(&dir, sql);
+        assert_eq!(refused(&path), ArchiveProblem::IntegrityFailed, "{sql}");
+    }
+}
+
+/// CA-39: the open lines of a V16 archive come back.
+#[test]
+fn a_v16_archive_keeps_its_open_lines() {
+    let dir = TempDir::new().expect("tmp");
+    try_extract(&healthy_archive(&dir, V16_OPEN)).expect("accepted");
+    let staged = dir.path().join("dest").join("homebase.db");
+    migrate_for_real(&staged);
+    let probe = "CREATE TEMP TABLE probe (ok INTEGER CHECK (ok = 1)); \
+        INSERT INTO probe SELECT \
+          (SELECT COUNT(*) FROM reminder_deliveries WHERE rang = 1 AND alert_open = 1) = 1 \
+          AND (SELECT COUNT(*) FROM time_sessions WHERE alert_open = 1) = 1";
+    try_statement(&staged, probe).expect("lines");
+}
+
+/// CA-39: a version 15 archive is accepted and migrated, with no line.
+#[test]
+fn a_v15_archive_is_accepted_and_migrated_without_any_line() {
+    let work = TempDir::new().expect("tmp");
+    let db = work.path().join("m.db");
+    make_database(&db, 15, false);
+    try_statement(&db, &v11_rows_sql()).expect("rows");
+    let bytes = fs::read(&db).expect("read");
+    let dir = TempDir::new().expect("tmp");
+    let path = archive(dir.path(), &bytes, &[], 15, |_| {});
+    try_extract(&path).expect("accepted");
+    let staged = dir.path().join("dest").join("homebase.db");
+    migrate_for_real(&staged);
+    assert_eq!(
+        schema_of(&staged),
+        run(expected_schema(supported_schema_version())).expect("latest")
+    );
+    let probe = "CREATE TEMP TABLE probe (ok INTEGER CHECK (ok = 1)); \
+        INSERT INTO probe SELECT \
+          (SELECT COUNT(*) FROM reminder_deliveries \
+             WHERE seen_at IS NULL AND rang = 0 AND alert_open = 0) = 1 \
+          AND (SELECT COUNT(*) FROM time_sessions \
+             WHERE end_reason = 'completed' AND alert_open = 0) = 1";
+    try_statement(&staged, probe).expect("defaults");
 }

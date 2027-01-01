@@ -5,7 +5,9 @@
 
 use crate::backup::sqlite::supported_schema_version;
 use crate::backup::test_support::{make_database, run};
-use crate::schedule::commands::{delete_reminder, list_reminders, unseen_deliveries};
+use crate::schedule::commands::{
+    delete_reminder, list_reminders, start_session, unseen_deliveries, SessionStartDto,
+};
 use crate::schedule::error::ScheduleError;
 use crate::schedule::habit::{HabitRow, HabitSchedule};
 use crate::schedule::habit_commands::{
@@ -16,8 +18,9 @@ use crate::schedule::habit_commands::{
 use crate::schedule::habit_store;
 use crate::schedule::notifier::RecordingNotifier;
 use crate::schedule::reminder::ReminderRow;
-use crate::schedule::ring::Ring;
+use crate::schedule::ring::{Ring, RingItem};
 use crate::schedule::ringer::RecordingRinger;
+use crate::schedule::session::SessionKind;
 use crate::schedule::store;
 use crate::schedule::text::check_id;
 use crate::schedule::tick::{tick, Phase};
@@ -48,6 +51,7 @@ struct Fx {
     ctx: Arc<SchedulerCtx>,
     clock: Arc<FixedClock>,
     notifier: Arc<RecordingNotifier>,
+    ringer: Arc<RecordingRinger>,
 }
 
 impl Fx {
@@ -69,11 +73,12 @@ impl Fx {
     fn with_db(dir: TempDir, db: std::path::PathBuf) -> Self {
         let clock = Arc::new(FixedClock::new(parse_instant(NOW).expect("instant")));
         let notifier = Arc::new(RecordingNotifier::default());
+        let ringer = Arc::new(RecordingRinger::default());
         let ctx = Arc::new(SchedulerCtx {
             db,
             clock: clock.clone(),
             notifier: notifier.clone(),
-            ring: Ring::new(Arc::new(RecordingRinger::default())),
+            ring: Ring::new(ringer.clone()),
             gate: tokio::sync::Mutex::new(()),
             busy_timeout: Duration::from_millis(200),
             signal: WakeSignal::default(),
@@ -83,6 +88,7 @@ impl Fx {
             ctx,
             clock,
             notifier,
+            ringer,
         }
     }
 
@@ -1419,5 +1425,293 @@ fn the_reminder_id_comes_from_the_front_and_an_existing_one_is_kept() {
             err(create_habit(&fx.ctx, create_dto(3, Some(bad))).await),
             invalid("reminder.id")
         );
+    });
+}
+
+// ---------------------------------------------------------------------------------------------
+// The sound of the habit reminders (spec reliable-reminders, CA-46 to CA-48, CA-6)
+// ---------------------------------------------------------------------------------------------
+
+/// 20:00 in Paris on `TODAY`, then on the next day.
+const AT_20H: &str = "2026-11-16T19:00:00.000Z";
+const TOMORROW_20H: &str = "2026-11-17T19:00:00.000Z";
+const TOMORROW: &str = "2026-11-17";
+
+impl Fx {
+    /// `(day, rang, alert_open)` of every habit delivery, oldest first.
+    async fn lines(&self) -> Vec<(String, i64, i64)> {
+        let mut conn = store::connect(&self.ctx.db).await.expect("connect");
+        let rows = sqlx::query_as(
+            "SELECT substr(occurrence_key, 1, 10), rang, alert_open FROM reminder_deliveries \
+             ORDER BY occurrence_key",
+        )
+        .fetch_all(&mut conn)
+        .await
+        .expect("lines");
+        store::close(conn).await;
+        rows
+    }
+
+    fn playing(&self) -> bool {
+        self.ringer.is_playing()
+    }
+
+    /// Makes habit 1, its reminder at 20:00, ring.
+    async fn ring_habit(&self) {
+        self.make(1, "20:00").await;
+        self.set(AT_20H);
+        self.tick().await;
+        assert!(self.playing());
+    }
+}
+
+fn line(day: &str, rang: i64, open: i64) -> (String, i64, i64) {
+    (day.to_owned(), rang, open)
+}
+
+/// CA-1, CA-2 and CA-6.
+#[test]
+fn an_unchecked_habit_rings_for_a_minute_and_is_in_neither_section() {
+    for (late_z, starts) in [
+        ("2026-11-16T19:00:00.000Z", 1),
+        ("2026-11-16T19:05:00.000Z", 1),
+        ("2026-11-16T19:05:01.000Z", 0),
+    ] {
+        let fx = Fx::new();
+        run(async {
+            fx.make(1, "20:00").await;
+            fx.set(late_z);
+            fx.tick().await;
+            assert_eq!(fx.ringer.starts(), starts, "{late_z}");
+            let open = i64::from(starts == 1);
+            assert_eq!(fx.lines().await, [line(TODAY, open, open)], "{late_z}");
+            assert!(unseen_deliveries(&fx.ctx, 10)
+                .await
+                .expect("unseen")
+                .is_empty());
+        });
+    }
+    let fx = Fx::new();
+    run(async {
+        fx.ring_habit().await;
+        fx.set("2026-11-16T19:00:59.000Z");
+        fx.tick().await;
+        assert!(fx.playing());
+        fx.set("2026-11-16T19:01:00.000Z");
+        fx.tick().await;
+        assert!(!fx.playing());
+        assert_eq!(fx.lines().await, [line(TODAY, 1, 1)]);
+    });
+}
+
+/// CA-6 and CA-32.
+#[test]
+fn muted_a_habit_opens_its_line_without_a_sound() {
+    let fx = Fx::new();
+    run(async {
+        fx.exec(
+            "INSERT INTO settings (key, value, created_at, updated_at) VALUES \
+             ('sound.muted', 'true', '2026-11-16T08:00:00.000Z', '2026-11-16T08:00:00.000Z')",
+        )
+        .await;
+        fx.make(1, "20:00").await;
+        fx.set(AT_20H);
+        fx.tick().await;
+        assert_eq!(fx.ringer.starts(), 0);
+        assert_eq!(fx.lines().await, [line(TODAY, 0, 1)]);
+    });
+}
+
+/// CA-46.
+#[test]
+fn a_day_checked_before_the_time_gives_no_delivery_and_no_sound() {
+    let fx = Fx::new();
+    run(async {
+        fx.make(1, "20:00").await;
+        fx.check(1, TODAY, true).await;
+        // The time of the reminder changes afterwards: the day stays silent.
+        update_habit(
+            &fx.ctx,
+            uuid(1),
+            input_dto("Méditer", reminder("21:00", &WEEK, true)),
+        )
+        .await
+        .expect("update");
+        // Back from a sleep, past both times.
+        fx.set("2026-11-16T20:00:30.000Z");
+        tick(&fx.ctx, Phase::Startup).await.expect("startup");
+        assert_eq!(fx.ringer.starts(), 0);
+        assert!(fx.lines().await.is_empty());
+    });
+}
+
+/// CA-46.
+#[test]
+fn unchecked_before_the_time_it_rings_and_after_the_time_nothing_comes_back() {
+    let fx = Fx::new();
+    let late = Fx::new();
+    run(async {
+        fx.make(1, "20:00").await;
+        fx.check(1, TODAY, true).await;
+        fx.check(1, TODAY, false).await;
+        fx.set(AT_20H);
+        fx.tick().await;
+        assert_eq!(fx.ringer.starts(), 1);
+
+        late.make(1, "20:00").await;
+        late.check(1, TODAY, true).await;
+        late.set("2026-11-16T19:01:00.000Z");
+        late.tick().await;
+        late.check(1, TODAY, false).await;
+        late.tick().await;
+        assert_eq!(late.ringer.starts(), 0);
+        assert!(late.lines().await.is_empty());
+    });
+}
+
+/// CA-47.
+#[test]
+fn checking_the_day_silences_the_habit_and_closes_its_line() {
+    let fx = Fx::new();
+    run(async {
+        fx.ring_habit().await;
+        // Another day changes nothing.
+        fx.check(1, START, true).await;
+        assert!(fx.playing());
+        assert_eq!(fx.lines().await, [line(TODAY, 1, 1)]);
+
+        fx.check(1, TODAY, true).await;
+        assert!(!fx.playing());
+        assert_eq!(fx.lines().await, [line(TODAY, 1, 0)]);
+
+        // Unchecking reopens nothing; checking a day already checked still closes its line.
+        fx.check(1, TODAY, false).await;
+        assert_eq!(fx.lines().await, [line(TODAY, 1, 0)]);
+        fx.check(1, TODAY, true).await;
+        fx.exec("UPDATE reminder_deliveries SET alert_open = 1")
+            .await;
+        assert!(!fx.check(1, TODAY, true).await, "not a new check");
+        assert_eq!(fx.lines().await, [line(TODAY, 1, 0)]);
+    });
+}
+
+/// CA-4: a check leaves what else rings.
+#[test]
+fn checking_a_habit_does_not_cut_a_ringing_pomodoro() {
+    let fx = Fx::new();
+    run(async {
+        fx.make(1, "20:00").await;
+        fx.set("2026-11-16T18:35:00.000Z");
+        start_session(
+            &fx.ctx,
+            SessionStartDto {
+                id: uuid(900),
+                kind: SessionKind::PomodoroWork,
+                label: String::new(),
+                duration_ms: Some(25 * 60_000),
+            },
+        )
+        .await
+        .expect("start");
+        fx.set(AT_20H);
+        fx.tick().await;
+        fx.check(1, TODAY, true).await;
+        assert!(fx.playing());
+        assert_eq!(fx.ctx.ring.items(), [RingItem::Session(uuid(900))]);
+    });
+}
+
+/// CA-47.
+#[test]
+fn archiving_deleting_or_removing_the_reminder_silences_the_habit() {
+    let (archived, deleted, removed) = (Fx::new(), Fx::new(), Fx::new());
+    run(async {
+        archived.ring_habit().await;
+        set_habit_archived(&archived.ctx, uuid(1), true)
+            .await
+            .expect("archive");
+        assert!(!archived.playing());
+        assert_eq!(archived.lines().await, [line(TODAY, 1, 0)]);
+
+        deleted.ring_habit().await;
+        delete_habit(&deleted.ctx, uuid(1)).await.expect("delete");
+        assert!(!deleted.playing());
+        assert!(deleted.lines().await.is_empty());
+
+        removed.ring_habit().await;
+        update_habit(&removed.ctx, uuid(1), input_dto("Méditer", None))
+            .await
+            .expect("update");
+        assert!(!removed.playing());
+        assert!(removed.lines().await.is_empty());
+    });
+}
+
+/// CA-47.
+#[test]
+fn a_failed_check_leaves_the_sound_and_the_line() {
+    let fx = Fx::new();
+    run(async {
+        fx.ring_habit().await;
+        fx.exec(
+            "CREATE TRIGGER no_check BEFORE INSERT ON habit_checks \
+             BEGIN SELECT RAISE(ABORT, 'no'); END",
+        )
+        .await;
+        assert!(set_habit_check(&fx.ctx, uuid(1), TODAY.to_owned(), true)
+            .await
+            .is_err());
+        assert!(fx.playing());
+        assert_eq!(fx.lines().await, [line(TODAY, 1, 1)]);
+    });
+}
+
+/// CA-40 and CA-48.
+#[test]
+fn a_habit_has_one_line_which_a_missed_day_does_not_replace() {
+    let (fx, missed) = (Fx::new(), Fx::new());
+    run(async {
+        fx.ring_habit().await;
+        fx.set(TOMORROW_20H);
+        fx.tick().await;
+        assert_eq!(fx.lines().await, [line(TODAY, 1, 0), line(TOMORROW, 1, 1)]);
+
+        missed.ring_habit().await;
+        missed.set("2026-11-17T19:06:00.000Z");
+        missed.tick().await;
+        assert_eq!(
+            missed.lines().await,
+            [line(TODAY, 1, 1), line(TOMORROW, 0, 0)]
+        );
+    });
+}
+
+#[test]
+fn a_failing_read_back_after_the_commit_still_silences_the_habit() {
+    let (archived, updated) = (Fx::new(), Fx::new());
+    run(async {
+        // The write of the reminder deletes the habit: the commit succeeds, the read-back fails.
+        let vanish = "CREATE TRIGGER vanish AFTER UPDATE ON reminders \
+                      BEGIN DELETE FROM habits WHERE id = new.habit_id; END";
+        archived.ring_habit().await;
+        archived.exec(vanish).await;
+        assert_eq!(
+            err(set_habit_archived(&archived.ctx, uuid(1), true).await),
+            ScheduleError::NotFound
+        );
+        assert!(!archived.playing(), "habit_set_archived");
+
+        updated.ring_habit().await;
+        updated.exec(vanish).await;
+        assert_eq!(
+            err(update_habit(
+                &updated.ctx,
+                uuid(1),
+                input_dto("Autre", reminder("21:00", &WEEK, true))
+            )
+            .await),
+            ScheduleError::NotFound
+        );
+        assert!(!updated.playing(), "habit_update");
     });
 }

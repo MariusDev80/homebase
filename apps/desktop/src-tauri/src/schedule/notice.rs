@@ -15,7 +15,6 @@ pub enum Notice {
         outcome: Outcome,
         skipped: u32,
         due_at: Timestamp,
-        alarm: bool,
     },
     SessionEnded {
         kind: SessionKind,
@@ -31,25 +30,24 @@ pub enum Notice {
 }
 
 impl Notice {
-    /// True if Homebase rings for it (T-D2): a countdown or an alarm that is on time.
+    /// True if Homebase rings for it: a reminder or a habit reminder, a countdown or a pomodoro
+    /// phase, that is on time.
     pub fn rings(&self) -> bool {
         match self {
-            Self::Reminder { alarm, outcome, .. } => *alarm && *outcome == Outcome::OnTime,
+            Self::Reminder { outcome, .. } => *outcome == Outcome::OnTime,
             Self::SessionEnded { kind, late_by, .. } => {
-                *kind == SessionKind::Countdown && late_by.is_none()
+                *kind != SessionKind::Stopwatch && late_by.is_none()
             }
             Self::Summary { .. } => false,
         }
     }
 }
 
+/// A Windows notification. Always silent: Homebase plays the sound itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Toast {
     pub title: String,
     pub body: String,
-    /// Windows sound name (`Reminder`, `Alarm` or `Default`), or `None` for a silent toast
-    /// (Homebase rings instead).
-    pub sound: Option<&'static str>,
 }
 
 fn truncate(s: &str, max_chars: usize) -> String {
@@ -95,11 +93,7 @@ fn reminder_toast(
         1 => body.push_str(" · 1 occurrence précédente manquée"),
         n => body.push_str(&format!(" · {n} occurrences précédentes manquées")),
     }
-    Toast {
-        title,
-        body,
-        sound: Some("Reminder"),
-    }
+    Toast { title, body }
 }
 
 fn session_toast(
@@ -136,11 +130,7 @@ fn session_toast(
         title.push_str(" pendant l'absence");
         body.push_str(&format!(" · il y a {}", format_duration_fr(late)));
     }
-    Toast {
-        title,
-        body,
-        sound: Some("Alarm"),
-    }
+    Toast { title, body }
 }
 
 fn count_phrase(n: u32, one: &str, many: &str) -> String {
@@ -172,19 +162,10 @@ fn summary_toast(reminders: u32, sessions: u32) -> Toast {
     Toast {
         title: "Homebase".to_owned(),
         body,
-        sound: Some("Default"),
     }
 }
 
 pub fn render(notice: &Notice) -> Toast {
-    let mut toast = text_of(notice);
-    if notice.rings() {
-        toast.sound = None;
-    }
-    toast
-}
-
-fn text_of(notice: &Notice) -> Toast {
     match notice {
         Notice::Reminder {
             title,

@@ -23,16 +23,13 @@ impl<R: Runtime> TauriNotifier<R> {
 
 impl<R: Runtime> Notifier for TauriNotifier<R> {
     fn show(&self, toast: &Toast) {
-        let mut builder = self
+        // No sound name: the toast is silent.
+        let builder = self
             .app
             .notification()
             .builder()
             .title(&toast.title)
             .body(&toast.body);
-        // Without a sound name the toast is silent.
-        if let Some(sound) = toast.sound {
-            builder = builder.sound(sound);
-        }
         if builder.show().is_err() {
             eprintln!("schedule: showing a notification failed");
         }

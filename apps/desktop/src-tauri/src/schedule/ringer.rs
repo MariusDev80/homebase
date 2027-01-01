@@ -1,5 +1,6 @@
-//! The ring of the timers and alarms (spec timers-ringing, T-D1): Homebase plays it itself, so
-//! that it does not depend on the Windows notifications. The sound is generated in memory: no
+//! The ring of the reminders, habits, timers, alarms and pomodoro phases (specs timers-ringing
+//! T-D1 and reliable-reminders): Homebase plays it itself, so that it does not depend on the
+//! Windows notifications. The sound is generated in memory: no
 //! file, name or path ever comes from an input. The scheduler only knows the [`Ringer`] trait.
 //!
 //! The only file of the module with `unsafe` (see `play`).
@@ -7,10 +8,10 @@
 use std::sync::LazyLock;
 use tauri::{AppHandle, Manager, Runtime, UserAttentionType};
 
-/// Starts and stops the looping ring. Both are safe to repeat and never fail for the caller.
-/// Only `ring::Ring` calls them, under its own mutex.
+/// Starts and stops the looping ring. Both are safe to repeat and never fail for the caller:
+/// `start` only says whether the sound plays. Only `ring::Ring` calls them, under its own mutex.
 pub trait Ringer: Send + Sync {
-    fn start(&self);
+    fn start(&self) -> bool;
     fn stop(&self);
 }
 
@@ -106,8 +107,9 @@ impl<R: Runtime> SystemRinger<R> {
 }
 
 impl<R: Runtime> Ringer for SystemRinger<R> {
-    fn start(&self) {
-        if !play(Some(CHIME.as_slice())) {
+    fn start(&self) -> bool {
+        let playing = play(Some(CHIME.as_slice()));
+        if !playing {
             eprintln!("schedule: playing the ring failed");
         }
         if let Some(window) = self.app.get_webview_window("main") {
@@ -118,6 +120,7 @@ impl<R: Runtime> Ringer for SystemRinger<R> {
                 eprintln!("schedule: requesting attention failed");
             }
         }
+        playing
     }
 
     fn stop(&self) {
@@ -133,10 +136,17 @@ pub struct RecordingRinger {
     starts: std::sync::atomic::AtomicUsize,
     stops: std::sync::atomic::AtomicUsize,
     playing: std::sync::atomic::AtomicBool,
+    failing: std::sync::atomic::AtomicBool,
 }
 
 #[cfg(test)]
 impl RecordingRinger {
+    /// Makes the next starts fail, as a refused `PlaySoundW` does.
+    pub fn set_failing(&self, failing: bool) {
+        self.failing
+            .store(failing, std::sync::atomic::Ordering::SeqCst);
+    }
+
     pub fn starts(&self) -> usize {
         self.starts.load(std::sync::atomic::Ordering::SeqCst)
     }
@@ -152,11 +162,13 @@ impl RecordingRinger {
 
 #[cfg(test)]
 impl Ringer for RecordingRinger {
-    fn start(&self) {
+    fn start(&self) -> bool {
         self.starts
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let playing = !self.failing.load(std::sync::atomic::Ordering::SeqCst);
         self.playing
-            .store(true, std::sync::atomic::Ordering::SeqCst);
+            .store(playing, std::sync::atomic::Ordering::SeqCst);
+        playing
     }
 
     fn stop(&self) {

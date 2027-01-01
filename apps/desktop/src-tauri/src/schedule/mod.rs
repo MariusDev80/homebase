@@ -60,8 +60,15 @@ pub const GRACE: SignedDuration = SignedDuration::from_mins(5);
 pub const CATCHUP_WINDOW: SignedDuration = SignedDuration::from_hours(7 * 24);
 /// Look-back used to count the occurrences skipped in one pass (D6).
 pub const COUNT_WINDOW: SignedDuration = SignedDuration::from_hours(399 * 24);
-/// A ring nobody answers stops after this long (T-D2).
+/// A timer or an alarm nobody answers stops ringing after this long (T-D2). Each item of the
+/// ring has its own time.
 pub const RING_MAX: Duration = Duration::from_secs(10 * 60);
+/// Same for a reminder or a habit reminder.
+pub const RING_REMINDER: Duration = Duration::from_secs(60);
+/// Same for the end of a pomodoro phase (R-10).
+pub const RING_POMODORO: Duration = RING_REMINDER;
+// A ring started by a command that does not wake the thread is still seen before its end.
+const _: () = assert!(MAX_SLEEP.as_secs() < RING_REMINDER.as_secs());
 pub const MAX_TOASTS_PER_TICK: usize = 4;
 pub const DUE_BATCH: i64 = 200;
 pub const MAX_REMINDERS: i64 = 1000;
