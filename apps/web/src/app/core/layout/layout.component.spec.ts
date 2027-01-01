@@ -9,6 +9,8 @@ import { FakeWidgetInstanceRepository } from '../testing/fake-widget-instance.re
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { provideAppI18n } from '../i18n';
+import { SOUND_REPOSITORY } from '../../data/schedule.tokens';
+import { FakeSoundRepository } from '../testing/fake-sound.repository';
 
 import { UndoNotice } from '../trash/undo-notice';
 import { LayoutComponent } from './layout.component';
@@ -117,6 +119,51 @@ describe('LayoutComponent', () => {
       fixture.detectChanges();
       expect(el.querySelector('[data-testid="backup-alert-region"]')).not.toBeNull();
     });
+  });
+
+  it('loads the sound bar before <main>, outside the inert area, inside the desktop shell', async () => {
+    (globalThis as Record<string, unknown>)['__TAURI_INTERNALS__'] = {};
+    const sound = new FakeSoundRepository();
+    sound.muted = true;
+    TestBed.configureTestingModule({
+      providers: [
+        provideAppI18n(),
+        provideRouter([]),
+        {
+          provide: BackupService,
+          useValue: { isAvailable: () => false, overview: vi.fn(), acknowledge: vi.fn() },
+        },
+        ...fakeRepositories(),
+        { provide: SOUND_REPOSITORY, useValue: sound },
+        { provide: SYSTEM_TIME_ZONE_READER, useValue: () => 'Europe/Paris' },
+      ],
+    });
+    TestBed.configureTestingModule({ imports: [LayoutComponent] });
+    await TestBed.compileComponents();
+    await TestBed.inject(ApplicationInitStatus).donePromise;
+    const fixture = TestBed.createComponent(LayoutComponent);
+    const el = fixture.nativeElement as HTMLElement;
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(el.querySelector('app-sound-bar[data-sound-bar]')).not.toBeNull();
+    });
+    const bar = el.querySelector('app-sound-bar') as HTMLElement;
+    const main = el.querySelector('main') as HTMLElement;
+    // Next element sibling: the selector that shrinks the top margin of <main> relies on it.
+    expect(bar.nextElementSibling).toBe(main);
+    expect(main.className).toContain('[[data-sound-bar]+&]:pt-1');
+    expect(main.getAttribute('tabindex')).toBe('-1');
+    expect(main.classList.contains('focus:outline-none')).toBe(true);
+    TestBed.inject(AppLock).lock('restore');
+    TestBed.tick();
+    expect(bar.closest('[inert]')).toBeNull();
+  });
+
+  it('loads no sound bar outside the desktop shell', async () => {
+    const el = await render();
+    await Promise.resolve();
+    TestBed.tick();
+    expect(el.querySelector('app-sound-bar')).toBeNull();
   });
 
   it('renders a sidebar and a main landmark, with no header, app name or theme button', async () => {

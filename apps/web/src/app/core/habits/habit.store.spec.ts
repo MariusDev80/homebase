@@ -3,6 +3,7 @@ import { CLOCK, DataError, SETTINGS_REPOSITORY, type Habit, type HabitInput } fr
 import { HABIT_REPOSITORY } from '../../data/schedule.tokens';
 import { FakeHabitRepository } from '../testing/fake-habit.repository';
 import { FakeSettingsRepository } from '../testing/fake-settings.repository';
+import { SoundChanges } from '../sound/sound-changes';
 import { ManualClock } from '../time/testing/manual-clock';
 import { SYSTEM_TIME_ZONE_READER } from '../time/time-zone';
 import { CalendarChanges } from '../calendar/calendar-changes';
@@ -64,6 +65,25 @@ describe('HabitStore', () => {
     vi.restoreAllMocks();
     vi.useRealTimers();
   });
+
+  it.each(['success', 'failure'])(
+    'notifies the sound bar before re-reading after an action and a check, on %s',
+    async (outcome) => {
+      const habit = await repo.create(INPUT);
+      const store = await create();
+      const readsAtNotify: number[] = [];
+      vi.spyOn(TestBed.inject(SoundChanges), 'notify').mockImplementation(() => {
+        readsAtNotify.push(repo.calls.list);
+      });
+      const id = outcome === 'success' ? habit.id : 'missing';
+      let before = repo.calls.list;
+      await store.setArchived(id, false).catch(() => undefined);
+      expect(readsAtNotify).toEqual([before]);
+      before = repo.calls.list;
+      await store.setCheck(id, '2026-11-17', true).catch(() => undefined);
+      expect(readsAtNotify.slice(1)).toEqual([before]);
+    },
+  );
 
   it('reads habits and the 400-day window of checks at first use', async () => {
     const habit = await repo.create(INPUT);

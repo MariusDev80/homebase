@@ -236,6 +236,73 @@
       "dark": "Sombre"
     }
   },
+  "sound": {
+    "ringing": "Sonne : ",
+    "stop": "Arrêter la sonnerie",
+    "stopTitle": "Arrête le son et retire la ligne, sans rien valider.",
+    "close": "Fermer",
+    "closeAll": "Tout fermer",
+    "closeTitle": "Retire de la barre sans rien valider.",
+    "stopError": "Impossible d'arrêter la sonnerie. Utilisez l'icône de Homebase près de l'horloge.",
+    "closeAfterStopError": "Son arrêté, mais la ligne n'a pas pu être retirée.",
+    "closeError": "Impossible de fermer. Réessayez.",
+    "others_one": "et {{ count }} autre",
+    "others_other": "et {{ count }} autres",
+    "muted": "Sourdine",
+    "mutedLink": "Sourdine active. Ouvrir les réglages du son.",
+    "announce": {
+      "muted": "Sourdine active",
+      "unmuted": "Sourdine désactivée",
+      "stopButton": "Bouton « Arrêter la sonnerie » en haut de la page."
+    },
+    "named": "« {{ name }} »",
+    "reminder": "rappel",
+    "when": {
+      "time": "à {{ time }}",
+      "day": "le {{ date }} à {{ time }}"
+    },
+    "habitWhen": {
+      "time": "de {{ time }}",
+      "day": "du {{ date }} à {{ time }}"
+    },
+    "phase": {
+      "work": "travail",
+      "shortBreak": "pause courte",
+      "longBreak": "pause longue"
+    },
+    "phaseDone": {
+      "work": "travail terminé",
+      "shortBreak": "pause courte terminée",
+      "longBreak": "pause longue terminée"
+    },
+    "full": {
+      "rang": "{{ name }} a sonné, prévu {{ when }}",
+      "silent": "{{ name }}, prévu {{ when }}, sans son",
+      "habitRang": "Habitude {{ name }} : rappel {{ when }}",
+      "habitSilent": "Habitude {{ name }} : rappel {{ when }}, sans son",
+      "timer": "Minuteur {{ name }} terminé {{ when }}",
+      "pomodoro": "Pomodoro {{ name }} : {{ phase }} {{ when }}",
+      "missed": "Rappel manqué : {{ name }}, prévu {{ when }}"
+    },
+    "short": {
+      "reminder": "{{ name }} {{ at }}",
+      "habit": "habitude {{ name }} {{ at }}",
+      "timer": "minuteur {{ name }} {{ at }}",
+      "pomodoro": "Pomodoro, {{ phase }} {{ at }}",
+      "pomodoroNamed": "Pomodoro {{ name }}, {{ phase }} {{ at }}"
+    },
+    "item": {
+      "reminder": "{{ name }}",
+      "habit": "habitude {{ name }}",
+      "timer": "minuteur {{ name }}",
+      "pomodoro": "Pomodoro, {{ phase }}",
+      "pomodoroNamed": "Pomodoro {{ name }}, {{ phase }}"
+    },
+    "missed": {
+      "one": "1 rappel manqué",
+      "many": "{{ count }} rappels manqués"
+    }
+  },
   "settings": {
     "heading": "Réglages",
     "resourceLinks": {
@@ -252,6 +319,13 @@
     },
     "theme": {
       "label": "Thème"
+    },
+    "sound": {
+      "title": "Son",
+      "muted": "Sourdine",
+      "help": "Coupe la sonnerie des rappels, des habitudes, du Pomodoro, des minuteurs et des alarmes. Ce qui tombe en sourdine s'affiche toujours en haut de la page, et les rappels vont dans « Manqués ».",
+      "volume": "Homebase ne peut pas savoir si le volume de Windows est à zéro.",
+      "error": "Impossible de changer la sourdine."
     },
     "system": {
       "label": "Système",

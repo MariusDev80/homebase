@@ -3,6 +3,7 @@ import { CLOCK, DataError, type Reminder, type ReminderInput } from '../../data'
 import { REMINDER_REPOSITORY } from '../../data/schedule.tokens';
 import { CalendarChanges } from '../calendar/calendar-changes';
 import { FakeReminderRepository } from '../testing/fake-reminder.repository';
+import { SoundChanges } from '../sound/sound-changes';
 import { ManualClock } from '../time/testing/manual-clock';
 import { MAX_EXDATES, ReminderStore } from './reminder.store';
 
@@ -56,6 +57,22 @@ describe('ReminderStore', () => {
     vi.restoreAllMocks();
     vi.useRealTimers();
   });
+
+  it.each(['success', 'failure'])(
+    'notifies the sound bar before re-reading, on %s',
+    async (outcome) => {
+      const store = await create();
+      const readsAtNotify: number[] = [];
+      vi.spyOn(TestBed.inject(SoundChanges), 'notify').mockImplementation(() => {
+        readsAtNotify.push(repo.calls.list);
+      });
+      const before = repo.calls.list;
+      if (outcome === 'failure') repo.failNext(new DataError('busy', 'Busy'));
+      await store.markSeen({ kind: 'all' }).catch(() => undefined);
+      expect(readsAtNotify).toEqual([before]);
+      expect(repo.calls.list).toBe(before + 1);
+    },
+  );
 
   it('reads reminders and unseen deliveries at first use', async () => {
     const seeded = await repo.create(INPUT);

@@ -438,3 +438,38 @@ describe('fr.json', () => {
     expect(lookup('widgetHost.unknownType')).toContain('{{ type }}');
   });
 });
+
+// Spec reliable-reminders 5.1 and 5.2: the exact words.
+describe('fr.json sound texts', () => {
+  it.each([
+    ['sound.ringing', 'Sonne : '],
+    ['sound.stop', 'Arrêter la sonnerie'],
+    ['sound.stopTitle', 'Arrête le son et retire la ligne, sans rien valider.'],
+    ['sound.close', 'Fermer'],
+    ['sound.closeAll', 'Tout fermer'],
+    ['sound.closeTitle', 'Retire de la barre sans rien valider.'],
+    [
+      'sound.stopError',
+      "Impossible d'arrêter la sonnerie. Utilisez l'icône de Homebase près de l'horloge.",
+    ],
+    ['sound.closeAfterStopError', "Son arrêté, mais la ligne n'a pas pu être retirée."],
+    ['sound.closeError', 'Impossible de fermer. Réessayez.'],
+    ['sound.others_one', 'et {{ count }} autre'],
+    ['sound.others_other', 'et {{ count }} autres'],
+    ['sound.mutedLink', 'Sourdine active. Ouvrir les réglages du son.'],
+    ['sound.missed.one', '1 rappel manqué'],
+    ['sound.missed.many', '{{ count }} rappels manqués'],
+    ['sound.announce.stopButton', 'Bouton « Arrêter la sonnerie » en haut de la page.'],
+    ['sound.announce.muted', 'Sourdine active'],
+    ['sound.announce.unmuted', 'Sourdine désactivée'],
+    ['settings.sound.muted', 'Sourdine'],
+    [
+      'settings.sound.help',
+      "Coupe la sonnerie des rappels, des habitudes, du Pomodoro, des minuteurs et des alarmes. Ce qui tombe en sourdine s'affiche toujours en haut de la page, et les rappels vont dans « Manqués ».",
+    ],
+    ['settings.sound.volume', 'Homebase ne peut pas savoir si le volume de Windows est à zéro.'],
+    ['settings.sound.error', 'Impossible de changer la sourdine.'],
+  ])('writes %s', (key, text) => {
+    expect(lookup(key)).toBe(text);
+  });
+});

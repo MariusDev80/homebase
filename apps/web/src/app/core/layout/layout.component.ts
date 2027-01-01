@@ -45,6 +45,9 @@ export class LayoutComponent {
   /** Anchor of the backup banner: its chunk is only loaded inside the desktop shell. */
   private readonly alertHost = viewChild.required('alertHost', { read: ViewContainerRef });
 
+  /** Anchor of the sound bar, before `<main>`: its chunk is only loaded inside the desktop shell. */
+  private readonly soundHost = viewChild.required('soundHost', { read: ViewContainerRef });
+
   constructor() {
     void this.dashboards.load(this.transloco.translate('dashboard.defaultName'));
     if (isTauriRuntime()) {
@@ -54,6 +57,14 @@ export class LayoutComponent {
           void import('../backup/backup-alert.component')
             .then((m) => host.createComponent(m.BackupAlertComponent))
             .catch((error: unknown) => console.error('Backup banner unavailable', error));
+        });
+      });
+      effect(() => {
+        const host = this.soundHost();
+        untracked(() => {
+          void import('../sound/sound-bar.component')
+            .then((m) => host.createComponent(m.SoundBarComponent))
+            .catch((error: unknown) => console.error('Sound bar unavailable', error));
         });
       });
     }

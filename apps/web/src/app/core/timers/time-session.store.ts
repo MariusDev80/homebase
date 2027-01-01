@@ -8,6 +8,7 @@ import {
   type TimeSessionKind,
 } from '../../data';
 import { TIME_SESSION_REPOSITORY } from '../../data/schedule.tokens';
+import { SoundChanges } from '../sound/sound-changes';
 import { DueRefresher } from '../time';
 
 /** Size of one history page (Rust accepts up to 200). */
@@ -28,6 +29,7 @@ function asDataError(error: unknown): DataError {
 @Injectable({ providedIn: 'root' })
 export class TimeSessionStore {
   private readonly repository = inject(TIME_SESSION_REPOSITORY);
+  private readonly soundChanges = inject(SoundChanges);
   private readonly refresher = new DueRefresher(
     inject(DOCUMENT),
     inject(CLOCK),
@@ -173,11 +175,13 @@ export class TimeSessionStore {
   private async act<T>(action: () => Promise<T>): Promise<T> {
     try {
       const result = await action();
+      this.soundChanges.notify();
       await this.refresh();
       await this.latest;
       return result;
     } catch (error) {
       const failure = asDataError(error);
+      this.soundChanges.notify();
       await this.refresh();
       await this.latest;
       throw failure;

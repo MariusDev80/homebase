@@ -11,6 +11,7 @@ import {
 } from '../../data';
 import { HABIT_REPOSITORY } from '../../data/schedule.tokens';
 import { CalendarChanges } from '../calendar/calendar-changes';
+import { SoundChanges } from '../sound/sound-changes';
 import { DueRefresher } from '../time/due-refresher';
 import { addDays } from '../time/local-date';
 import { Today } from '../time/today';
@@ -69,6 +70,7 @@ export class HabitStore {
   private readonly repository = inject(HABIT_REPOSITORY);
   private readonly today = inject(Today);
   private readonly calendarChanges = inject(CalendarChanges);
+  private readonly soundChanges = inject(SoundChanges);
   // Visibility and focus: re-read (no deadline to watch, so `arm` is never called).
   private readonly refresher = new DueRefresher(
     inject(DOCUMENT),
@@ -173,6 +175,7 @@ export class HabitStore {
     this.applyCheck(habitId, dayOn, done);
     try {
       const changed = await this.repository.setCheck(habitId, dayOn, done);
+      this.soundChanges.notify();
       if (this.pendingChecks.get(key) === entry) this.pendingChecks.delete(key);
       this.calendarChanges.notify('habits');
       // A read still in flight may have been answered before the commit: read again.
@@ -180,6 +183,7 @@ export class HabitStore {
       return changed;
     } catch (error) {
       const failure = asDataError(error);
+      this.soundChanges.notify();
       // A newer check of the same day owns the display now: do not undo it.
       if (this.pendingChecks.get(key) === entry) {
         this.pendingChecks.delete(key);
@@ -209,12 +213,14 @@ export class HabitStore {
   private async act<T>(action: () => Promise<T>): Promise<T> {
     try {
       const result = await action();
+      this.soundChanges.notify();
       this.calendarChanges.notify('habits');
       await this.refresh();
       await this.latest;
       return result;
     } catch (error) {
       const failure = asDataError(error);
+      this.soundChanges.notify();
       await this.refresh();
       await this.latest;
       throw failure;

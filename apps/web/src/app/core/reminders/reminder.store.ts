@@ -12,6 +12,7 @@ import {
 } from '../../data';
 import { REMINDER_REPOSITORY } from '../../data/schedule.tokens';
 import { CalendarChanges } from '../calendar/calendar-changes';
+import { SoundChanges } from '../sound/sound-changes';
 import { DueRefresher } from '../time';
 
 /** Rust accepts at most 200 deliveries per read (spec 4.4). */
@@ -35,6 +36,7 @@ function asDataError(error: unknown): DataError {
 export class ReminderStore {
   private readonly repository = inject(REMINDER_REPOSITORY);
   private readonly calendarChanges = inject(CalendarChanges);
+  private readonly soundChanges = inject(SoundChanges);
   private readonly refresher = new DueRefresher(
     inject(DOCUMENT),
     inject(CLOCK),
@@ -141,12 +143,14 @@ export class ReminderStore {
   private async act<T>(action: () => Promise<T>, calendarChange: boolean): Promise<T> {
     try {
       const result = await action();
+      this.soundChanges.notify();
       if (calendarChange) this.calendarChanges.notify('reminders');
       await this.refresh();
       await this.latest;
       return result;
     } catch (error) {
       const failure = asDataError(error);
+      this.soundChanges.notify();
       await this.refresh();
       await this.latest;
       throw failure;

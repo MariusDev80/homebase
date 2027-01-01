@@ -2,8 +2,11 @@
   <app-sidebar [attr.inert]="lock.isLocked() ? '' : null" />
 
   <div class="relative flex min-h-0 min-w-0 flex-1 flex-col">
+    <!-- Sound bar, loaded on demand: above the page, outside the inert area and the scroll. -->
+    <ng-container #soundHost />
     <main
-      class="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto py-4 pr-4 pl-2"
+      tabindex="-1"
+      class="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto py-4 pr-4 pl-2 focus:outline-none [[data-sound-bar]+&]:pt-1"
       [attr.inert]="lock.isLocked() ? '' : null"
     >
       <ng-container #alertHost />
