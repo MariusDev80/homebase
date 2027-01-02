@@ -13,7 +13,7 @@ import {
 } from '@angular/core';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { ReminderStore } from '../../core/reminders';
-import { GestureGuard, ignoreKeyRepeat } from '../../core/sound/sound.store';
+import { GestureGuard, ignoreKeyRepeat } from '../../core/sound/gesture-guard';
 import { TimeDisplay, UserTimeZone, createNowSignal } from '../../core/time';
 import { injectWidgetContext } from '../../core/widgets';
 import { CLOCK, type Reminder, type ReminderDelivery } from '../../data';

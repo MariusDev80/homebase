@@ -255,6 +255,20 @@
       "unmuted": "Sourdine désactivée",
       "stopButton": "Bouton « Arrêter la sonnerie » en haut de la page."
     },
+    "list": {
+      "show": "Voir la liste ({{ total }})",
+      "title": "Rappels et minuteurs",
+      "hide": "Masquer la liste",
+      "ringing": "sonne",
+      "missed": "Manqués pendant que Homebase était fermé ou en veille",
+      "planned": "Prévu : {{ date }}, {{ time }}",
+      "skipped": "+{{ count }}",
+      "skippedTextOne": "{{ count }} occurrence précédente sautée",
+      "skippedTextMany": "{{ count }} occurrences précédentes sautées",
+      "newest": "Les 200 plus récents sur {{ total }}",
+      "closeOf": "Fermer : ",
+      "closeMissed": "Fermer : rappels manqués"
+    },
     "named": "« {{ name }} »",
     "reminder": "rappel",
     "when": {

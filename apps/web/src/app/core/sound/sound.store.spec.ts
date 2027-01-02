@@ -7,7 +7,8 @@ import { SOUND_NOW, reminderAlert, sessionAlert } from '../testing/sound-alerts'
 import { ManualClock } from '../time/testing/manual-clock';
 import { addDuration } from '../time/zoned';
 import { SoundChanges } from './sound-changes';
-import { GestureGuard, SoundStore, alertKey, ignoreKeyRepeat } from './sound.store';
+import { GestureGuard, ignoreKeyRepeat } from './gesture-guard';
+import { SoundStore, alertKey } from './sound.store';
 
 describe('SoundStore', () => {
   let clock: ManualClock;
