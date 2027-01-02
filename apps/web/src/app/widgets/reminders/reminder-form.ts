@@ -233,9 +233,9 @@ function buildRule(
 
 /**
  * Everything but the title: anchor, rule, exceptions, activation. `baseline` is the form of the
- * reminder as opened: the "date is past" check only applies when the date, the time or the
- * repetition changed (a finished reminder can be renamed). May throw on unreadable values: callers
- * route the exception through `problemOf`.
+ * reminder as opened, null for a new one: the "date is past" check only applies when the date, the
+ * time or the repetition changed (a finished reminder can be renamed). May throw on unreadable
+ * values: callers route the exception through `problemOf`.
  */
 export function scheduleOf(
   state: FormState,
@@ -272,7 +272,7 @@ export function scheduleOf(
     if (start > horizon) {
       errors.date = ERR + 'tooFar';
     } else if (moved && state.repeat === 'none' && start <= now) {
-      if (state.date === toLocalDate(now, timeZone)) errors.time = ERR + 'past';
+      if (state.date === toLocalDate(now, timeZone)) errors.time = ERR + 'pastTime';
       else errors.date = ERR + 'past';
     }
   }
