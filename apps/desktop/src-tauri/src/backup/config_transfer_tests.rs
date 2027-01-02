@@ -575,6 +575,46 @@ fn the_mute_setting_is_never_written() {
     }
 }
 
+/// Spec sound-volume 2.3: same for the volume of this installation.
+#[test]
+fn the_volume_setting_is_never_written() {
+    for existing in [false, true] {
+        let (_dir, root) = seeded();
+        if existing {
+            let mut c = db_conn(&root);
+            exec(
+                &mut c,
+                "INSERT INTO settings (key, value, created_at, updated_at) \
+                 VALUES ('sound.volume', '30', ?1, ?1)",
+                &[AT],
+            );
+            run(c.close()).expect("close");
+        }
+        let mut p = base_plan();
+        p.settings = vec![
+            PlanSetting {
+                key: "sound.volume".into(),
+                value: "90".into(),
+            },
+            PlanSetting {
+                key: "theme".into(),
+                value: "\"light\"".into(),
+            },
+        ];
+        let out = apply(&root, &p).expect("apply");
+        assert_eq!(written(&out), (1, 1, 1));
+        let mut c = db_conn(&root);
+        let volume: Option<String> = run(sqlx::query(
+            "SELECT value FROM settings WHERE key = 'sound.volume'",
+        )
+        .fetch_optional(&mut c))
+        .expect("query")
+        .map(|row| row.get(0));
+        assert_eq!(volume.as_deref(), existing.then_some("30"));
+        run(c.close()).expect("close");
+    }
+}
+
 #[test]
 fn dashboard_last_setting_is_never_written() {
     let (_dir, root) = seeded();

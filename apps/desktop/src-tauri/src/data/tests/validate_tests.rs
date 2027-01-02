@@ -197,6 +197,13 @@ fn setting_keys() {
     );
     assert!(!is_secret_setting_key("sound.muted"));
     assert_eq!(setting_key_for_write("sound.muted2"), Ok(()));
+    // Same for the volume, reserved to `sound_set_volume`.
+    assert_eq!(
+        setting_key_for_write("sound.volume"),
+        Err(DataError::Forbidden)
+    );
+    assert!(!is_secret_setting_key("sound.volume"));
+    assert_eq!(setting_key_for_write("sound.volume2"), Ok(()));
     assert_eq!(
         setting_key_for_write("github.token"),
         Err(DataError::Forbidden)

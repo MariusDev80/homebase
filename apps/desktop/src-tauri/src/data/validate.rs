@@ -37,6 +37,8 @@ pub const MAX_DATE: &str = "2199-12-31";
 const MAX_SETTING_KEY_CHARS: usize = 128;
 /// Setting of the general mute (spec reliable-reminders 3.3).
 pub const SOUND_MUTED_KEY: &str = "sound.muted";
+/// Setting of the volume of the rings (spec sound-volume 2.3).
+pub const SOUND_VOLUME_KEY: &str = "sound.volume";
 const MAX_ICON_CHARS: usize = 32;
 /// `widget_type` length in code points (the `CHECK`), same bound as the configuration import.
 pub const MAX_WIDGET_TYPE_CHARS: usize = 64;
@@ -270,10 +272,15 @@ pub fn json_text(text: &str, field: &str) -> Result<(), DataError> {
     }
 }
 
-/// Key of `setting_set`: secret first (`forbidden`), then reserved (`forbidden`: the mute is only
-/// written by `sound_set_muted`, which also stops the ring), then shape (`invalid_input`).
+/// A setting of the sound is only written by its own command, which also acts on the ring.
+pub fn is_reserved_setting_key(key: &str) -> bool {
+    key == SOUND_MUTED_KEY || key == SOUND_VOLUME_KEY
+}
+
+/// Key of `setting_set`: secret first (`forbidden`), then reserved (`forbidden`: `sound_set_muted`
+/// and `sound_set_volume`), then shape (`invalid_input`).
 pub fn setting_key_for_write(key: &str) -> Result<(), DataError> {
-    if is_secret_setting_key(key) || key == SOUND_MUTED_KEY {
+    if is_secret_setting_key(key) || is_reserved_setting_key(key) {
         return Err(DataError::Forbidden);
     }
     if !is_setting_key_shape(key) {

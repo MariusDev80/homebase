@@ -39,6 +39,7 @@ pub mod sound_commands;
 pub mod store;
 pub mod text;
 pub mod tick;
+pub mod volume;
 pub mod worker;
 
 use notifier::{Notifier, TauriNotifier};
@@ -178,5 +179,6 @@ mod tests {
     mod sound_commands_tests;
     mod store_tests;
     mod tick_tests;
+    mod volume_tests;
     mod worker_tests;
 }

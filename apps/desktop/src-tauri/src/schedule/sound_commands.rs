@@ -1,14 +1,16 @@
-//! The four commands of the sound bar (spec reliable-reminders 4.4). Same shape as `commands`:
-//! a thin Tauri wrapper over a business function that takes the [`SchedulerCtx`]. The inputs, a
-//! boolean and a bounded list of keys, are checked before any disk access. Titles and labels are
-//! returned to the front and never logged.
+//! The commands of the sound bar and of the ring volume (specs reliable-reminders 4.4 and
+//! sound-volume 2.3). Same shape as `commands`: a thin Tauri wrapper over a business function that
+//! takes the [`SchedulerCtx`]. The inputs, a boolean, a volume from a fixed list and a bounded
+//! list of keys, are checked before any disk access. Titles and labels are returned to the front
+//! and never logged.
 
 use super::commands::{forget_handled, now_of, seen_key};
 use super::error::ScheduleError;
-use super::ring::RingItem;
+use super::ring::{RingItem, TestOutcome};
 use super::session::SessionKind;
 use super::store::{self, OpenAlert};
 use super::text::check_id;
+use super::volume::{self, Volume};
 use super::{SchedulerCtx, SchedulerState, LIST_MAX_LIMIT};
 use crate::time::formats::format_instant;
 use std::collections::HashMap;
@@ -49,6 +51,8 @@ pub enum AlertDto {
 #[serde(rename_all = "camelCase")]
 pub struct SoundStateDto {
     pub muted: bool,
+    /// From 10 to 100, in steps of 10.
+    pub volume: u8,
     /// By `due_at` descending, [`LIST_MAX_LIMIT`] at most.
     pub alerts: Vec<AlertDto>,
     /// Number of all the open lines.
@@ -136,11 +140,13 @@ fn alert_dto(alert: OpenAlert, ringing: &HashMap<RingItem, Duration>) -> AlertDt
 pub(crate) async fn read_sound_state(ctx: &SchedulerCtx) -> Result<SoundStateDto, ScheduleError> {
     locked!(ctx, conn => {
         let muted = store::sound_muted(&mut conn).await?;
+        let volume = volume::sound_volume(&mut conn).await?.value();
         let (alerts, total) = store::open_alerts(&mut conn, LIST_MAX_LIMIT).await?;
         let next_due_at = store::next_due(&mut conn).await?;
         let ringing: HashMap<_, _> = ctx.ring.active(ctx.clock.as_ref()).into_iter().collect();
         Ok(SoundStateDto {
             muted,
+            volume,
             alerts: alerts
                 .into_iter()
                 .map(|alert| alert_dto(alert, &ringing))
@@ -168,6 +174,31 @@ pub(crate) async fn set_muted(ctx: &SchedulerCtx, muted: bool) -> Result<(), Sch
         }
         Ok(())
     })
+}
+
+fn checked_volume(value: i64) -> Result<Volume, ScheduleError> {
+    u8::try_from(value)
+        .ok()
+        .and_then(Volume::new)
+        .ok_or_else(|| ScheduleError::invalid("volume"))
+}
+
+/// Writes, then applies to the sound, under the gate like the mute. A failed write changes
+/// nothing, in the database or in what is heard.
+pub(crate) async fn set_volume(ctx: &SchedulerCtx, volume: i64) -> Result<(), ScheduleError> {
+    let volume = checked_volume(volume)?;
+    locked!(ctx, conn => {
+        let now = format_instant(now_of(ctx)?);
+        volume::set_sound_volume(&mut conn, volume, &now).await?;
+        ctx.ring.set_volume(volume, ctx.clock.as_ref());
+        Ok(())
+    })
+}
+
+/// Plays the ring once at the level shown by the front, muted or not. Neither the gate nor the
+/// database, and no line.
+pub(crate) fn test_sound(ctx: &SchedulerCtx, volume: i64) -> Result<TestOutcome, ScheduleError> {
+    Ok(ctx.ring.test(checked_volume(volume)?, ctx.clock.as_ref()))
 }
 
 /// Closes lines, then stops their sound: only once the write is committed. Neither `seen_at`,
@@ -208,6 +239,22 @@ pub async fn sound_set_muted(
     muted: bool,
 ) -> Result<(), ScheduleError> {
     set_muted(&state.ctx, muted).await
+}
+
+#[tauri::command]
+pub async fn sound_set_volume(
+    state: State<'_, SchedulerState>,
+    volume: i64,
+) -> Result<(), ScheduleError> {
+    set_volume(&state.ctx, volume).await
+}
+
+#[tauri::command]
+pub async fn sound_test(
+    state: State<'_, SchedulerState>,
+    volume: i64,
+) -> Result<TestOutcome, ScheduleError> {
+    test_sound(&state.ctx, volume)
 }
 
 #[tauri::command]
