@@ -1,6 +1,6 @@
 # Spec : rappels fiables (refonte, lot 2)
 
-- **Statut** : **validée par Marius le 2027-01-01**, avec les interprétations I-1 à I-8 et quatre changements (R-18 à R-21), intégrés ici. Relue une seconde fois le même jour : aucun problème technique. Le code commence après la fusion de la PR 66 et l'intégration de `main` dans la branche.
+- **Statut** : **validée par Marius le 2027-01-01**, avec les interprétations I-1 à I-8 et quatre changements (R-18 à R-21), intégrés ici. Relue une seconde fois le même jour : aucun problème technique. Le code commence après la fusion de la PR 66 et l'intégration de `main` dans la branche. Deux ajouts du 2027-01-02 (R-22, R-23) sont dans `sound-volume.md`.
 - **Source** : `docs/specs/redesign.md`, « Lot 2 ». Contexte : `timers-reminders.md`, `timers-ringing.md`, `habits.md`, ADR-003 §3.10.
 - **Amende** : `timers-reminders.md`, `timers-ringing.md`, `habits.md`, `typed-data-commands.md`, `redesign.md` et `DESIGN.md` (liste exacte au §13).
 - **Dépend de** : V15 (corbeille, figée) ; corbeille et lot 6 (`tint-contrast.md`) fusionnés avant tout code de ce lot.
@@ -34,8 +34,9 @@ Inclus :
 6. Résumé, sur une seule ligne, des rappels tombés pendant que l'application était fermée, avec leur liste.
 7. « Manqués », séparé de « Sonnés » et placé avant, selon que le son a été joué ou non.
 8. Avertissement de « Quitter » si un rappel tombe dans les 24 heures.
+9. Nouveau rappel à l'heure qu'il est, et volume des sonneries : `sound-volume.md`.
 
-Exclu : savoir si Windows bloque les notifications ; une option de son par rappel ou par habitude ; un choix de son ou de volume ; la sourdine depuis la zone de notification ; la **reprise du son** après un redémarrage (la ligne, elle, est retrouvée) ; un signal de Rust vers le front ; un raccourci clavier pour arrêter le son (§5.1) ; acquitter un rappel ou cocher une habitude depuis la barre ; les rappels d'habitudes dans le widget Rappels ; la page d'accueil (lot 7), qui réutilisera `missed` (§6.1).
+Exclu : savoir si Windows bloque les notifications ; une option de son par rappel ou par habitude ; un choix de son ; un volume par rappel ou par habitude ; la sourdine depuis la zone de notification ; la **reprise du son** après un redémarrage (la ligne, elle, est retrouvée) ; un signal de Rust vers le front ; un raccourci clavier pour arrêter le son (§5.1) ; acquitter un rappel ou cocher une habitude depuis la barre ; les rappels d'habitudes dans le widget Rappels ; la page d'accueil (lot 7), qui réutilisera `missed` (§6.1).
 
 ## 2. Décisions
 
@@ -66,6 +67,10 @@ Le 2027-01-01, en validant la spec :
 - **R-19** « Arrêter la sonnerie » retire aussi la ligne de la barre, « puisque je l'ai vue ». La ligne reste seulement si le son s'arrête tout seul. Le rappel reste dans « Sonnés ».
 - **R-20** Fenêtre étroite : **un seul nom** après le résumé dès que la place manque. Les autres restent dans la liste.
 - **R-21** Une habitude « N fois par semaine » dont l'objectif de la semaine est atteint **ne sonne plus et n'ouvre plus de ligne jusqu'à la semaine suivante**. Si un jour est décoché et que l'objectif n'est plus atteint, les rappels reprennent. Même début de semaine et même fuseau que le widget Habitudes.
+
+Le 2027-01-02 (détail dans `sound-volume.md`) :
+- **R-22** Nouveau rappel : date et heure de l'ouverture du formulaire ; une heure déjà passée est refusée avec un message à côté du champ.
+- **R-23** Volume des sonneries de 10 à 100 %, dans Réglages, avec « Tester ». La sourdine reste séparée.
 
 ### 2.2 Durée de la sonnerie du Pomodoro
 
@@ -179,6 +184,7 @@ Un minuteur dont la ligne est ouverte a toujours `ringing = 1` : les deux sont m
 - **Clé réservée** : `setting_set` et `setting_delete` refusent `sound.muted` par `DataError::Forbidden`, avant tout accès au disque. Aujourd'hui, elles acceptent toute clé non secrète [V, `data/settings.rs`, `data/validate.rs`] : sans ce refus, un appel pourrait changer la sourdine sans prendre `gate` ni arrêter le son. `setting_get` et `setting_list` ne changent pas.
   - Le refus est dans `validate::setting_key_for_write` et dans `settings::delete_setting`. **Jamais** dans `is_secret_setting_key` : l'import l'utilise et refuserait alors le fichier entier (`SecretSetting`) [V, `config_transfer.rs`], au lieu d'ignorer la clé.
   - Le commentaire de `DataError::Forbidden` (`data/error.rs`), « "Secret" setting key », devient « clé secrète ou réservée » (en anglais dans le code).
+- **Volume** : clé `sound.volume`, réservée et exclue de l'export et de l'import comme `sound.muted` (`sound-volume.md` §2.3).
 
 ## 4. Rust
 
@@ -221,7 +227,7 @@ L'état devient une table `RingItem` → échéance, vide quand rien ne sonne. A
 - Précision : l'arrêt a lieu à la passe suivante, donc à l'heure, ou 5 s plus tard environ si une passe attend une base occupée.
 - L'horloge est monotone et compte le temps de veille (documentation Microsoft de `QueryPerformanceCounter`) [V pour l'API ; S pour `Instant` de Rust]. Au réveil, une sonnerie échue s'arrête dès la première passe.
 
-`Ringer::start` rend un `bool`. `SystemRinger::start` rend le résultat de `PlaySoundW`, que `play` connaît déjà et qui n'est aujourd'hui que journalisé [V]. La demande d'attention dans la barre des tâches reste, réussie ou non.
+`Ringer::start` rend un `bool`. `SystemRinger::start` rend le résultat de `PlaySoundW`, que `play` connaît déjà et qui n'est aujourd'hui que journalisé [V]. La demande d'attention dans la barre des tâches reste, réussie ou non. Le volume ajoute `set_volume` et `play_once` au trait (`sound-volume.md` §2.3).
 
 ### 4.2 Une passe (`tick.rs`) et `settle` (`commands.rs`)
 
@@ -229,7 +235,7 @@ Fonction commune `announce(ctx, conn, now, ringing)`, sous `gate`, connexion ouv
 
 1. Rien à sonner : ne rien lire.
 2. Lire la sourdine (`store::sound_muted`). Une erreur est journalisée et vaut « pas de sourdine ».
-3. Hors sourdine, `ring.add(ringing)`. S'il rend `true`, `store::mark_rang` met `rang = 1` et `updated_at` sur les livraisons concernées, habitudes comprises, dans une transaction. Une erreur est journalisée : le son continue et le rappel reste « Manqué ».
+3. Hors sourdine, lire le volume et l'appliquer (`sound-volume.md` §2.3), puis `ring.add(ringing)`. S'il rend `true`, `store::mark_rang` met `rang = 1` et `updated_at` sur les livraisons concernées, habitudes comprises, dans une transaction. Une erreur est journalisée : le son continue et le rappel reste « Manqué ».
 
 - Le son démarre avant l'écriture de `rang` : une base occupée à ce moment ne retarde pas le son.
 - `tick` appelle `announce` **avant** de fermer sa connexion (aujourd'hui, `ring.add` vient après), puis montre les notifications comme aujourd'hui. Il l'appelle aussi si la passe a échoué en route, pour ce qui a été écrit, comme aujourd'hui.
@@ -267,10 +273,12 @@ Textes et regroupement ne changent pas. Une habitude en retard affiche encore «
 
 | Commande | Entrée | Sortie | `gate` |
 |---|---|---|---|
-| `sound_state` | aucune | `{ muted, alerts: AlertDto[], total, nextDueAt }` | oui |
+| `sound_state` | aucune | `{ muted, volume, alerts: AlertDto[], total, nextDueAt }` | oui |
 | `sound_stop` | aucune | rien ; ne peut pas échouer | non |
 | `sound_set_muted` | `{ muted: boolean }` | rien, ou erreur | oui |
 | `sound_close` | `{ items: AlertKey[] }`, 1 à 200 | nombre de lignes fermées, ou erreur | oui |
+| `sound_set_volume` | `{ volume: number }` | rien, ou erreur (`sound-volume.md` §2.3) | oui |
+| `sound_test` | `{ volume: number }` | `'played'`, `'ringing'` ou `'failed'` | non |
 
 ```ts
 type AlertDto =
@@ -304,7 +312,7 @@ type AlertKey =
 
 SQL dans `store.rs` (`sound_muted`, `set_sound_muted`, `mark_rang`, `open_alerts`, `close_alerts`, `close_habit_alerts`), seul fichier à contenir du SQL sur ces tables. `open_alerts` exige `alert_open = 1` en littéral (§3.1) et lit `habit_id` pour remplir `habit` ; elle ne filtre **pas** les habitudes. Aucune garde n'interdit `settings` hors de `data/settings.rs` [V].
 
-Permissions : `allow-sound-state`, `allow-sound-stop`, `allow-sound-set-muted`, `allow-sound-close`, rien d'autre. À mettre à jour : `build.rs`, les deux listes `invoke_handler` de `lib.rs`, `default.json`, `permissions/autogenerated/`, `capability_tests.rs`.
+Permissions : `allow-sound-state`, `allow-sound-stop`, `allow-sound-set-muted`, `allow-sound-close`, puis `allow-sound-set-volume` et `allow-sound-test` (V1), rien d'autre. À mettre à jour : `build.rs`, les deux listes `invoke_handler` de `lib.rs`, `default.json`, `permissions/autogenerated/`, `capability_tests.rs`.
 
 ### 4.5 `reminder_mark_seen` et `DeliveryDto`
 
@@ -485,11 +493,11 @@ Nouvelle carte « Son » (`id="sound"`, composant `features/settings/sound-setti
 
 - Interrupteur `role="switch"` « Sourdine », `data-testid="sound-muted"`, même forme que le démarrage automatique. Désactivé tant que l'état n'est pas lu et hors Tauri. En cas d'échec, il revient à sa valeur et un message `flash-danger` s'affiche : « Impossible de changer la sourdine. »
 - Aide : « Coupe la sonnerie des rappels, des habitudes, du Pomodoro, des minuteurs et des alarmes. Ce qui tombe en sourdine s'affiche toujours en haut de la page, et les rappels vont dans « Manqués ». »
-- Seconde ligne : « Homebase ne peut pas savoir si le volume de Windows est à zéro. »
+- Volume et « Tester », puis seconde ligne : « Ce volume s'ajoute à celui de Windows. Homebase ne peut pas savoir si celui de Windows est à zéro. » (`sound-volume.md` §2.5)
 
 ### 5.3 Quand la barre apparaît et disparaît
 
-`core/sound/sound.store.ts` (`providedIn: 'root'`, importé seulement par la barre, la liste et les Réglages) expose `state` (`null` avant la première lecture), `stop(named)`, `close(keys)`, `setMuted()` et `refresh()`. `stop(named)` enchaîne `sound_stop` et `sound_close` (§5.1). Il réutilise `DueRefresher`, qui relit au retour de la fenêtre et 1 s après l'instant armé, et ne programme rien fenêtre cachée [V].
+`core/sound/sound.store.ts` (`providedIn: 'root'`, importé seulement par la barre, la liste et les Réglages) expose `state` (`null` avant la première lecture), `stop(named)`, `close(keys)`, `setMuted()`, `setVolume()`, `test()` et `refresh()`. `stop(named)` enchaîne `sound_stop` et `sound_close` (§5.1). Il réutilise `DueRefresher`, qui relit au retour de la fenêtre et 1 s après l'instant armé, et ne programme rien fenêtre cachée [V].
 
 Après chaque lecture, il arme l'instant le plus proche entre `nextDueAt`, 29 s plus tard, et, si quelque chose sonne, le plus court de 4 s et du temps restant. Les instants se calculent avec `addDuration` (`core/time/zoned.ts`).
 
@@ -524,7 +532,7 @@ Après chaque lecture, il arme l'instant le plus proche entre `nextDueAt`, 29 s 
 - Après « OK », le focus va au premier « OK » restant des deux sections, sinon au titre (mécanisme `data-focus-key="rung"`, commun aux deux).
 - Une alarme en retard ou tombée en sourdine apparaît dans « Manqués » et dans le bloc de Minuteurs, qui montre toute alarme `on_time` ou `late` non vue (`timers.component.ts`) : comportement conservé.
 - Le widget ne montre pas si la ligne de la barre est ouverte ou fermée : cela ne change rien à ce qu'il faut faire.
-- Le formulaire d'un rappel et les gabarits de Minuteurs, de Pomodoro et d'Habitudes ne changent pas.
+- Les gabarits de Minuteurs, de Pomodoro et d'Habitudes ne changent pas. Le formulaire d'un rappel change seulement d'heure par défaut et de message (`sound-volume.md` §1).
 
 | Clé (`widgets.reminders.*`) | Texte |
 |---|---|
@@ -685,18 +693,18 @@ Un minuteur ou un Pomodoro fini pendant la fermeture garde une ligne ordinaire (
 
 ## 9. Sécurité
 
-- Quatre commandes sans plugin ni permission large. Deux prennent un argument : un booléen, et une liste bornée de clés. Aucun SQL, nom de table, clé de réglage ni chemin ne vient du front.
+- Six commandes sans plugin ni permission large. Quatre prennent un argument : un booléen, une liste bornée de clés, et deux fois un volume pris dans dix valeurs. Aucun SQL, nom de table, clé de réglage ni chemin ne vient du front.
 - `items` (`sound_close` et `reminder_mark_seen`) : 1 à 200 éléments, champs vérifiés avant le disque, champs inconnus refusés, valeurs toujours liées (`bind`).
-- `sound.muted` ne se change que par `sound_set_muted` : les commandes génériques de réglages et l'import la refusent ou l'ignorent (§3.3).
+- `sound.muted` ne se change que par `sound_set_muted`, et `sound.volume` que par `sound_set_volume` : les commandes génériques de réglages et l'import la refusent ou l'ignorent (§3.3).
 - Un script malveillant dans la WebView pourrait activer la sourdine, arrêter une sonnerie ou fermer une ligne. L'icône rend la sourdine visible, et les rappels concernés restent dans « Sonnés » ou « Manqués ». Il pouvait déjà supprimer les rappels.
-- Gardes de `capability_tests.rs` : liste exacte des permissions, exactement 4 `allow-sound-`. Les compteurs actuels (16 `allow-reminder-` et `allow-session-`, 7 `allow-habit-`) et les interdits (`core:`, `notification:`, `sql:`) restent. `unsafe` reste limité à `ringer.rs` et `task_dialog.rs`.
+- Gardes de `capability_tests.rs` : liste exacte des permissions, exactement 6 `allow-sound-` (4 avant V1). Les compteurs actuels (16 `allow-reminder-` et `allow-session-`, 7 `allow-habit-`) et les interdits (`core:`, `notification:`, `sql:`) restent. `unsafe` reste limité à `ringer.rs` et `task_dialog.rs`.
 - Titres et libellés affichés par interpolation, jamais en HTML, et isolés par `<bdi>`. Aucun titre dans les journaux.
 - Le titre du rappel entre dans un dialogue natif : texte brut, sans hyperlien, caractères invisibles remplacés, coupé (§7.2). Un NUL qui passerait quand même donne `Failed`.
 - Le dialogue de consentement et celui de « Quitter » peuvent coexister ; « Quitter » ne passe volontairement pas par `ConsentGate`. Ni la barre ni la liste ne peuvent couvrir un dialogue de consentement : c'est une fenêtre de Windows, pas de la page.
 
 ## 10. Critères d'acceptation
 
-Numéros stables. CA-30 à CA-43 ont été ajoutés le 2027-01-01 avec R-11 à R-17, CA-44 à CA-48 avec R-18 à R-20, CA-49 avec R-21 ; CA-4, CA-6, CA-8, CA-12, CA-14, CA-17, CA-29, CA-31, CA-34 et CA-41 ont changé sur place.
+Numéros stables. CA-30 à CA-43 ont été ajoutés le 2027-01-01 avec R-11 à R-17, CA-44 à CA-48 avec R-18 à R-20, CA-49 avec R-21, CA-50 à CA-62 avec R-22 et R-23 (dans `sound-volume.md`) ; CA-4, CA-6, CA-8, CA-12, CA-14, CA-17, CA-29, CA-31, CA-34 et CA-41 ont changé sur place.
 
 **Sonnerie**
 - **CA-1** Un rappel ordinaire, un rappel d'habitude, une alarme, un minuteur et chacune des trois phases de Pomodoro sonnent à l'heure et à 5 minutes de retard exactement ; pas à 5 min 1 s.
@@ -772,7 +780,7 @@ Numéros stables. CA-30 à CA-43 ont été ajoutés le 2027-01-01 avec R-11 à R
 **Commun**
 - **CA-28** Vérifications communes de `redesign.md` : clair et sombre, 12 teintes, 800 × 600, tailles minimales, clavier, titres longs. Bundle initial à ±2 kB sans relever la référence (estimation non mesurée : 1 à 1,5 kB, surtout des textes). S'il dépasse, relever la référence dans un commit dédié, selon `CLAUDE.md`.
 
-Commandes, depuis la racine du worktree avec `F:` en majuscule : `npm run format:check`, `npm run lint`, `npm run test`, `npm run rust:fmt:check`, `npm run rust:lint`, `npm run rust:test`, puis `npm run web:build` et `npm run web:check-bundle`.
+Chaque sous-lot : tests ciblés seulement, selon `CLAUDE.md`. Suite complète, une seule fois, en fin de lot, par la session principale, depuis la racine du worktree avec `F:` en majuscule : `npm run format:check`, `npm run lint`, `npm run test`, `npm run rust:fmt:check`, `npm run rust:lint`, `npm run rust:test`, puis `npm run web:build` et `npm run web:check-bundle`.
 
 ## 11. Sous-lots
 
@@ -788,8 +796,10 @@ Chaque sous-lot : Sonnet, revue Opus. En parallèle, un worktree par agent (sino
 | **R3** | « Quitter », libellé du menu | `src/quit.rs` (nouveau), `src/tray.rs`, `src/lib.rs` (`mod`, garde CA-27), `src/net/targets/{task_dialog,consent}.rs`, `src/schedule/{store,mod}.rs`, `src/schedule/tests/store_tests.rs` | R2 |
 | **F3** | La liste et « Voir la liste » | `core/sound/sound-list.component.ts` (nouveau), `core/sound/sound-bar.component.ts`, leurs `.spec.ts`, `core/i18n/fr.{json,spec.ts}` | R2, F2 |
 | **R4** | Retrait de `All`, de `SeenTarget::All` et de leurs tests | `src/schedule/{commands,store}.rs`, `src/schedule/tests/{commands,ringing,store}_tests.rs` | R3, F2 |
+| **F4** | Nouveau rappel à l'heure qu'il est | `sound-volume.md` §3 | F3 |
+| **V1**, **V2** | Volume : Rust, puis front | `sound-volume.md` §3 | R3 pour V1 ; F4 pour V2 |
 
-- **Vague 1** : R1 et F1 en parallèle (F1 s'appuie sur le contrat du §4.4). **Vague 2** : R1b, R2 et F2. **Vague 3** : R3 et F3. **Vague 4** : R4. Les fichiers sont disjoints dans chaque vague.
+- **Vague 1** : R1 et F1 en parallèle (F1 s'appuie sur le contrat du §4.4). **Vague 2** : R1b, R2 et F2. **Vague 3** : R3 et F3. **Vague 4** : R4, V1 et F4. **Vague 5** : V2. Les fichiers sont disjoints dans chaque vague.
 - Les habitudes n'ont pas de sous-lot à elles : leur code Rust est dans les fichiers de R1, leur code front tient dans une notification de F1. Le widget Habitudes ne change pas.
 - Chaque étape laisse l'application utilisable. Après R1, l'ancien front marche : il ignore `rang` et envoie `all`. F1 sans R2 : aucune barre, interrupteur désactivé ; une habitude qui sonne s'arrête alors par le menu près de l'horloge, en la cochant, ou au bout d'une minute. Avant F3, la barre compte les autres éléments sans pouvoir les montrer : ne pas livrer le lot sans F3.
 - La règle des clics répétés (§5.1) est écrite une seule fois dans F1, à côté du `SoundStore`, et réutilisée par la liste dans F3.
@@ -867,6 +877,7 @@ Avec l'application **installée**, haut-parleurs allumés, **notifications Windo
 - **M-R-17** Même habitude, **déjà cochée** avant l'heure : aucun son, aucune ligne. Puis une habitude non cochée, application quittée à l'heure du rappel et relancée dix minutes après : ni son, ni ligne, ni résumé.
 - **M-R-19** Habitude « 1 fois par semaine » avec un rappel à deux minutes. La cocher avant l'heure : rien ne sonne. La décocher, mettre le rappel à deux minutes : il sonne. Cocher hier pendant la sonnerie : le son cesse et la ligne disparaît (à faire du mardi au dimanche, pour qu'hier soit dans la même semaine).
 - **M-R-18** Arrêter une sonnerie **dans la barre** : silence, la ligne disparaît, le rappel est dans « Sonnés ». Arrêter la suivante **près de l'horloge**, fenêtre cachée, puis ouvrir la fenêtre : la ligne est là et dit ce qui a sonné. Refaire dans la barre avec un minuteur : « Terminer » est toujours là. Double-cliquer sur « Arrêter la sonnerie » avec une autre ligne ouverte : elle reste.
+- **M-R-20**, **M-R-21** : formulaire et volume, dans `sound-volume.md` §5.
 
 ## 15. Non vérifié
 

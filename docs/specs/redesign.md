@@ -117,6 +117,8 @@ Homebase fait sonner lui-même ses rappels, sans dépendre des notifications de 
 
 *Précisions validées ensuite :* dans la barre, seules partent les lignes dont le nom est écrit ; une habitude a une seule ligne à la fois ; une habitude manquée n’est visible que dans son widget ; une habitude « N fois par semaine » ne sonne plus une fois son objectif atteint, jusqu’à la semaine suivante.
 
+*Ajouts de Marius du 2027-01-02 :* un nouveau rappel propose la date et l’heure du moment, et refuse une heure déjà passée avec un message à côté du champ. Un volume des sonneries, de 10 à 100 %, est dans les Réglages à côté de la sourdine, avec un bouton « Tester » (`sound-volume.md`).
+
 **C’est fini quand**
 
 - Notifications coupées dans Windows, un rappel sonne quand même, et le rappel d’une habitude non cochée aussi.
