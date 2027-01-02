@@ -568,8 +568,8 @@ export interface TimeSession {
 `data/repositories.ts` (ajouts) :
 ```ts
 export type MarkSeenTarget =
-  | { readonly kind: 'all' }
-  | { readonly kind: 'one'; readonly reminderId: string; readonly occurrenceKey: LocalDateTimeIso };
+  | { readonly kind: 'one'; readonly reminderId: string; readonly occurrenceKey: LocalDateTimeIso }
+  | { readonly kind: 'many'; readonly items: readonly DeliveryKey[] }; // refonte, lot 2 : remplace 'all'
 export interface ReminderRepository {
   list(): Promise<Reminder[]>;
   /** id généré par IdGenerator s'il est absent. */

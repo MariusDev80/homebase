@@ -270,9 +270,10 @@ pub fn json_text(text: &str, field: &str) -> Result<(), DataError> {
     }
 }
 
-/// Key of `setting_set`: secret first (`forbidden`), then shape (`invalid_input`).
+/// Key of `setting_set`: secret first (`forbidden`), then reserved (`forbidden`: the mute is only
+/// written by `sound_set_muted`, which also stops the ring), then shape (`invalid_input`).
 pub fn setting_key_for_write(key: &str) -> Result<(), DataError> {
-    if is_secret_setting_key(key) {
+    if is_secret_setting_key(key) || key == SOUND_MUTED_KEY {
         return Err(DataError::Forbidden);
     }
     if !is_setting_key_shape(key) {

@@ -325,7 +325,8 @@ Permissions : `allow-sound-state`, `allow-sound-stop`, `allow-sound-set-muted`, 
 - Même moyen que pour un jour coché (`habits.md`, D3) : des exceptions dérivées, recalculées par `sync_habit_reminder` dans la transaction de la coche ou de l'habitude. Le planificateur ne change pas.
 - Semaine = semaine ISO, du lundi au dimanche, comme `startOfIsoWeek`. Une coche est une date murale : sa semaine ne dépend d'aucun fuseau. Exigence = celle de `weekRequired` (`core/habits/habit-stats.ts`) : N, ou `min(N, jours restants)` dans la semaine de début ; les coches d'avant `start_on` ne comptent pas.
 - Pour chaque semaine qui touche `[J−1, J+1]`, si l'exigence est atteinte, **tous les jours de cette semaine** s'ajoutent aux jours cochés avant `habit_exdates`, qui ne garde que ce qui est à venir. 14 exceptions au plus. La semaine suivante n'est jamais touchée : les rappels y reprennent seuls.
-- Quand une coche ou une modification de l'habitude fait atteindre l'exigence, les lignes ouvertes de l'habitude se ferment (`close_habit_alerts(conn, habit_id, None)`) et le son cesse.
+- Quand une coche ou une modification de l'habitude fait atteindre l'exigence, les lignes ouvertes de l'habitude se ferment (`close_habit_alerts(conn, habit_id, None, now)`) et le son cesse. Si c'est une semaine **passée** qui devient atteinte (un jour oublié, coché le lundi), seules les lignes de ses sept jours se ferment : le rappel du jour continue.
+- **Limite acceptée** : les exceptions ne sont recalculées qu'à une écriture. Un objectif déjà atteint au moment de la mise à jour, ou dans une sauvegarde plus ancienne restaurée, n'est pris en compte qu'à la coche ou à la modification suivante, au plus tard le lundi.
 - **Fuseau** : J et l'heure du rappel suivent le fuseau enregistré dans le rappel, qui est celui de l'utilisateur à sa création. Les deux ne diffèrent que si le fuseau est changé ensuite : approximation déjà acceptée (`habits.md`, L13).
 
 ## 5. Interface globale

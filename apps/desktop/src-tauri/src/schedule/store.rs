@@ -1,5 +1,5 @@
 //! The only file with SQL on `reminders`, `reminder_deliveries` and `time_sessions` (spec D2),
-//! and the scheduler's reading of the mute in `settings`.
+//! and the mute in `settings`: read by the scheduler, written by `sound_set_muted` only.
 //! Reminders owned by a habit (`habit_id` set, spec habits) are invisible to `get_reminder`,
 //! `list_reminders`, `replace_reminder`, `delete_reminder` and `unseen_deliveries`; they are
 //! reachable through the `*_habit_reminder*` functions. The scheduler functions (`due_reminders`,
@@ -651,6 +651,159 @@ pub async fn sound_muted(conn: &mut SqliteConnection) -> Result<bool, ScheduleEr
         .fetch_optional(conn)
         .await?;
     Ok(value.as_deref() == Some("true"))
+}
+
+/// Writes the mute. The caller holds the module gate (spec reliable-reminders R-T5); the generic
+/// settings commands refuse this key. Deliberately outside the `MAX_SETTINGS` bound: refusing the
+/// row would leave no way to mute the sound.
+pub async fn set_sound_muted(
+    conn: &mut SqliteConnection,
+    muted: bool,
+    now: &str,
+) -> Result<(), ScheduleError> {
+    sqlx::query(
+        "INSERT INTO settings (key, value, created_at, updated_at) VALUES (?1, ?2, ?3, ?3) \
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+    )
+    .bind(SOUND_MUTED_KEY)
+    .bind(if muted { "true" } else { "false" })
+    .bind(now)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// An open line of the sound bar, with the current title or label.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OpenAlert {
+    /// A reminder, an alarm or a habit reminder.
+    Reminder {
+        reminder_id: String,
+        occurrence_key: String,
+        habit: bool,
+        name: String,
+        time_zone: String,
+        due_at: String,
+        outcome: Outcome,
+        rang: bool,
+        skipped_count: u32,
+    },
+    /// A timer or a pomodoro phase.
+    Session {
+        id: String,
+        kind: SessionKind,
+        name: String,
+        due_at: String,
+    },
+}
+
+impl OpenAlert {
+    /// What it is in the ring.
+    pub fn item(&self) -> RingItem {
+        match self {
+            Self::Reminder {
+                reminder_id,
+                occurrence_key,
+                ..
+            } => RingItem::Delivery {
+                reminder_id: reminder_id.clone(),
+                occurrence_key: occurrence_key.clone(),
+            },
+            Self::Session { id, .. } => RingItem::Session(id.clone()),
+        }
+    }
+}
+
+/// `alert_open = 1` must stay a literal: with a bound parameter, SQLite does not use the partial
+/// indexes of V16, and the whole history would be read every time. `CROSS JOIN` is only a
+/// precaution that pins the deliveries as the outer loop: the plan is the same without it.
+/// Habits are not filtered out.
+pub(crate) const OPEN_ALERTS_SQL: &str = "\
+    SELECT a.*, COUNT(*) OVER () AS total FROM (\
+    SELECT d.reminder_id AS id, d.occurrence_key AS occurrence_key, \
+    r.habit_id IS NOT NULL AS habit, r.title AS name, r.time_zone AS time_zone, \
+    d.due_at AS due_at, d.outcome AS outcome, d.rang AS rang, \
+    d.skipped_count AS skipped_count, NULL AS kind \
+    FROM reminder_deliveries d CROSS JOIN reminders r ON r.id = d.reminder_id \
+    WHERE d.alert_open = 1 \
+    UNION ALL \
+    SELECT id, NULL, 0, label, NULL, ends_at, NULL, 0, 0, kind \
+    FROM time_sessions WHERE alert_open = 1) AS a \
+    ORDER BY a.due_at DESC, a.id, a.occurrence_key LIMIT ?1";
+
+fn open_alert_from(row: &SqliteRow) -> Result<OpenAlert, ScheduleError> {
+    if let Some(kind) = row.try_get::<Option<String>, _>("kind")? {
+        return Ok(OpenAlert::Session {
+            id: row.try_get("id")?,
+            kind: SessionKind::from_sql(&kind).ok_or_else(corrupt)?,
+            name: row.try_get("name")?,
+            due_at: row.try_get("due_at")?,
+        });
+    }
+    let outcome: String = row.try_get("outcome")?;
+    let skipped: i64 = row.try_get("skipped_count")?;
+    Ok(OpenAlert::Reminder {
+        reminder_id: row.try_get("id")?,
+        occurrence_key: row.try_get("occurrence_key")?,
+        habit: row.try_get::<i64, _>("habit")? != 0,
+        name: row.try_get("name")?,
+        time_zone: row.try_get("time_zone")?,
+        due_at: row.try_get("due_at")?,
+        outcome: Outcome::from_sql(&outcome).ok_or_else(corrupt)?,
+        rang: row.try_get::<i64, _>("rang")? != 0,
+        skipped_count: u32::try_from(skipped).map_err(|_| corrupt())?,
+    })
+}
+
+/// The `limit` most recent open lines, by `due_at` descending, and the number of all of them.
+pub async fn open_alerts(
+    conn: &mut SqliteConnection,
+    limit: u32,
+) -> Result<(Vec<OpenAlert>, u64), ScheduleError> {
+    let rows = sqlx::query(OPEN_ALERTS_SQL)
+        .bind(i64::from(limit))
+        .fetch_all(conn)
+        .await?;
+    let total = match rows.first() {
+        Some(row) => u64::try_from(row.try_get::<i64, _>("total")?).map_err(|_| corrupt())?,
+        None => 0,
+    };
+    let alerts = rows.iter().map(open_alert_from).collect::<Result<_, _>>()?;
+    Ok((alerts, total))
+}
+
+/// Closes, in one transaction, the lines of `items` that are still open, and returns their number.
+/// An item already closed, seen or deleted is ignored. Nothing is acknowledged.
+pub async fn close_alerts(
+    conn: &mut SqliteConnection,
+    items: &[RingItem],
+    now: &str,
+) -> Result<u64, ScheduleError> {
+    let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
+    let mut closed = 0;
+    for item in items {
+        let query = match item {
+            RingItem::Session(id) => sqlx::query(
+                "UPDATE time_sessions SET alert_open = 0, updated_at = ?2 \
+                 WHERE id = ?1 AND alert_open = 1",
+            )
+            .bind(id)
+            .bind(now),
+            RingItem::Delivery {
+                reminder_id,
+                occurrence_key,
+            } => sqlx::query(
+                "UPDATE reminder_deliveries SET alert_open = 0, updated_at = ?3 \
+                 WHERE reminder_id = ?1 AND occurrence_key = ?2 AND alert_open = 1",
+            )
+            .bind(reminder_id)
+            .bind(occurrence_key)
+            .bind(now),
+        };
+        closed += query.execute(&mut *tx).await?.rows_affected();
+    }
+    tx.commit().await?;
+    Ok(closed)
 }
 
 /// Records, in one transaction, that the sound was played for the deliveries of `items` (the

@@ -539,7 +539,7 @@ pub(crate) async fn unseen_deliveries(
 }
 
 /// A checked and canonical delivery key (before any disk access).
-fn seen_key(reminder_id: &str, occurrence_key: &str) -> Result<SeenKey, ScheduleError> {
+pub(super) fn seen_key(reminder_id: &str, occurrence_key: &str) -> Result<SeenKey, ScheduleError> {
     check_id(reminder_id).map_err(|_| ScheduleError::invalid("reminderId"))?;
     let occurrence_key = format_local_date_time(
         parse_local_date_time(occurrence_key)

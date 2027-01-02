@@ -13,8 +13,9 @@ use super::commands::{
 };
 use super::error::ScheduleError;
 use super::habit::{
-    check_window, days_of, habit_exdates, latest_allowed_day, mask_of, parse_time_of_day,
-    reminder_mask, reminder_rule, HabitRow, HabitSchedule,
+    check_window, days_of, habit_exdates, latest_allowed_day, mask_of, muted_days,
+    parse_time_of_day, reminder_mask, reminder_rule, week_reached, week_start, HabitRow,
+    HabitSchedule, ALL_DAYS,
 };
 use super::habit_store;
 use super::notice::Notice;
@@ -32,9 +33,9 @@ use crate::time::formats::{
 };
 use crate::time::recurrence::{parse_rule, AnchorKind};
 use jiff::civil::{Date, DateTime, Time};
-use jiff::Timestamp;
+use jiff::{Timestamp, ToSpan};
 use sqlx::{Connection, SqliteConnection};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use tauri::State;
 
 /// Longest accepted text for a date or a time zone name (checked before parsing).
@@ -297,10 +298,79 @@ fn cache_refs(cache: &Option<Cache>) -> Option<(&str, &str)> {
 // Reminder owned by a habit (inside a transaction, under the gate)
 // ---------------------------------------------------------------------------------------------
 
-/// D3: rewrites the exceptions of the habit's reminder so that they are the checked days of
-/// `[J-1, J+1]` still to come, then recomputes the cache from `now`. `false` if the habit has no
-/// reminder (or an unreadable one), or if nothing had to change. The caller holds the gate and
-/// runs it inside the same transaction as the check or the habit write.
+/// The checked days of the habit in the weeks (Monday to Sunday) of `from` to `to`.
+async fn checks_of_weeks(
+    conn: &mut SqliteConnection,
+    habit_id: &str,
+    from: Date,
+    to: Date,
+) -> Result<Vec<Date>, ScheduleError> {
+    let days = habit_store::checked_days(
+        conn,
+        habit_id,
+        &format_local_date(week_start(from)),
+        &format_local_date(week_start(to).saturating_add(6.days())),
+    )
+    .await?;
+    Ok(days
+        .iter()
+        .filter_map(|day| parse_local_date(day).ok())
+        .collect())
+}
+
+/// R-21: closes the open lines that the goal of a week makes moot. The goal of the current week
+/// (that of today in the reminder's zone) closes every line. Otherwise each reached week among
+/// those of the checks from `from` to `to` closes the lines of its seven days only, so that
+/// today's reminder goes on: `day` for a check, `None` (from the start date to the latest day)
+/// after an edit, which may reach any past week. Nothing for a `days` habit, and without a
+/// readable reminder: it has no line.
+async fn close_reached_weeks(
+    conn: &mut SqliteConnection,
+    habit_id: &str,
+    day: Option<Date>,
+    now: Timestamp,
+) -> Result<(), ScheduleError> {
+    let Some(habit) = habit_store::get_habit(conn, habit_id).await? else {
+        return Ok(());
+    };
+    let HabitSchedule::Weekly { target } = habit.schedule else {
+        return Ok(());
+    };
+    let Some(reminder) = store::get_habit_reminder(conn, habit_id).await? else {
+        return Ok(());
+    };
+    let (Ok(tz), Ok(start_on)) = (
+        parse_time_zone(&reminder.time_zone),
+        parse_local_date(&habit.start_on),
+    ) else {
+        return Ok(());
+    };
+    let stamp = format_instant(now);
+    let today = tz.to_datetime(now).date();
+    let checked = checks_of_weeks(conn, habit_id, today, today).await?;
+    if week_reached(&checked, target, week_start(today), start_on) {
+        return store::close_habit_alerts(conn, habit_id, None, &stamp).await;
+    }
+    let (from, to) = day.map_or((start_on, latest_allowed_day(now)), |day| (day, day));
+    let checked = checks_of_weeks(conn, habit_id, from, to).await?;
+    // A week without a check is never reached.
+    let weeks: BTreeSet<Date> = checked.iter().map(|day| week_start(*day)).collect();
+    for week in weeks {
+        if !week_reached(&checked, target, week, start_on) {
+            continue;
+        }
+        for offset in 0..7i64 {
+            let day = format_local_date(week.saturating_add(offset.days()));
+            store::close_habit_alerts(conn, habit_id, Some(&day), &stamp).await?;
+        }
+    }
+    Ok(())
+}
+
+/// D3 and R-21: rewrites the exceptions of the habit's reminder so that they are the muted days
+/// (see [`muted_days`]) of `[J-1, J+1]` still to come, then recomputes the cache from `now`.
+/// `false` if the habit has no reminder (or an unreadable one), or if nothing had to change. The
+/// caller holds the gate and runs it inside the same transaction as the check or the habit write.
 pub(crate) async fn sync_habit_reminder(
     conn: &mut SqliteConnection,
     habit_id: &str,
@@ -317,19 +387,15 @@ pub(crate) async fn sync_habit_reminder(
         eprintln!("schedule: habit reminder {} is unreadable", row.id);
         return Ok(false);
     };
+    let habit = habit_store::get_habit(conn, habit_id).await?;
     let (from, to) = check_window(now, &tz);
-    let days = habit_store::checked_days(
-        conn,
-        habit_id,
-        &format_local_date(from),
-        &format_local_date(to),
-    )
-    .await?;
-    let checked: Vec<Date> = days
-        .iter()
-        .filter_map(|day| parse_local_date(day).ok())
-        .collect();
-    let Ok(wanted) = habit_exdates(&checked, anchor.time(), &tz, now) else {
+    let checked = checks_of_weeks(conn, habit_id, from, to).await?;
+    // An unreadable habit or start date has no weekly goal: only its checked days are muted.
+    let (schedule, start_on) = habit
+        .and_then(|h| Some((h.schedule, parse_local_date(&h.start_on).ok()?)))
+        .unwrap_or((HabitSchedule::Days { mask: ALL_DAYS }, from));
+    let muted = muted_days(schedule, start_on, &checked, from, to);
+    let Ok(wanted) = habit_exdates(&muted, anchor.time(), &tz, now) else {
         eprintln!("schedule: habit reminder {} is unreadable", row.id);
         return Ok(false);
     };
@@ -545,8 +611,10 @@ pub(crate) async fn update_habit(
             return Err(ScheduleError::NotFound);
         }
         let touched = write_habit_reminder(&mut tx, &row, valid.reminder.as_ref(), now).await?;
+        // R-21: the edit may have made the goal of a week reached.
+        close_reached_weeks(&mut tx, &id, None, now).await?;
         tx.commit().await?;
-        // The reminder, and its deliveries with it, may be gone.
+        // Lines may be closed; the reminder, and its deliveries with it, may be gone.
         forget_handled(ctx, &mut conn, &[]).await;
         // Committed: the wake-up is owed even if the read-back fails.
         Ok((load_dto(&mut conn, &id).await, touched || settled))
@@ -662,7 +730,8 @@ pub(crate) async fn set_habit_check(
     done: bool,
 ) -> Result<bool, ScheduleError> {
     check_id(&habit_id).map_err(|_| ScheduleError::invalid("habitId"))?;
-    let day = format_local_date(parse_day("dayOn", &day_on, now_of(ctx)?)?);
+    let checked_day = parse_day("dayOn", &day_on, now_of(ctx)?)?;
+    let day = format_local_date(checked_day);
     let mut notices: Vec<Notice> = Vec::new();
     let result = locked!(ctx, conn => {
         let now = now_of(ctx)?;
@@ -685,6 +754,8 @@ pub(crate) async fn set_habit_check(
         // Even if the day was checked already: its line may still be open.
         if done {
             store::close_habit_alerts(&mut tx, &habit_id, Some(&day), &stamp).await?;
+            // R-21: the goal of a week may be reached, and other lines with it.
+            close_reached_weeks(&mut tx, &habit_id, Some(checked_day), now).await?;
         }
         tx.commit().await?;
         if done {
