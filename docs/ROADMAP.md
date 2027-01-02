@@ -207,7 +207,11 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
 - [ ] **Lot 8 : recherche Ctrl+K partout** (S)
 - [ ] **Lot 9 : Minuteurs et Pomodoro** (S) ; « Démarrer » du Pomodoro reste l'action la plus visible de la carte, sans être vert
 - [ ] **Lot 10 : Lanceur** (O pour la spec, S) : remplace Raccourcis et Applications, sans reprise des anciens widgets ni conversion à l'import
-- [ ] **Lot 11 : Ressources et Réglages** (S)
+- [ ] **Lot 11 : Ressources et Réglages** (S ; `docs/specs/resources-settings.md`, validée le 2027-01-02)
+  - [x] (O) Spec relue contre le code par un second architecte, validée par Marius (2027-01-02)
+  - [ ] (S) S1 : Réglages en sept sections
+  - [ ] (S) S2 : lecture et édition des Ressources
+  - [ ] (O) Revue unique des deux sous-lots
 
 **Sortie** : rien ne se perd, aucun rappel ne rate en silence, l'application s'ouvre sur l'accueil.
 

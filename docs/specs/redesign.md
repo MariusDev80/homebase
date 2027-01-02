@@ -323,7 +323,7 @@ Raccourcis et Applications deviennent un seul widget, qui mélange sites et prog
 **Réglages**
 
 - Un sommaire fixe de 200 px à gauche, et une seule section affichée à la fois.
-- Six sections : Apparence, Données, Accès réseau, Applications, Liens, Système.
+- Sept sections : Apparence, Son, Données, Accès réseau, Applications, Liens, Système.
 - « Données » regroupe Sauvegardes, Configuration et Corbeille. Chacune dit ce qu’elle contient : la sauvegarde prend tout, images comprises, alors que la configuration exclut notamment les notes, les tâches et les raccourcis.
 - À 800 px de large, le sommaire devient une liste déroulante en haut.
 
@@ -331,7 +331,7 @@ Raccourcis et Applications deviennent un seul widget, qui mélange sites et prog
 
 - Une ligne d’article ne dépasse pas environ 85 caractères.
 - Un lien « Autoriser dans les Réglages » ouvre directement la bonne section.
-- Tous les réglages des huit sections actuelles se retrouvent dans les six nouvelles.
+- Tous les réglages des dix blocs actuels se retrouvent dans les sept sections.
 
 ## Règles communes à tous les lots
 
