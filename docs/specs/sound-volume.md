@@ -1,6 +1,6 @@
 # Spec : heure par défaut d'un rappel, volume des sonneries (refonte, lot 2, ajouts)
 
-- **Statut** : relue contre le code par un second architecte le 2027-01-02 (3 points importants et 5 mineurs, corrigés). I-10 et I-11 attendent Marius.
+- **Statut** : relue contre le code par un second architecte le 2027-01-02 (3 points importants et 5 mineurs, corrigés). **Validée par Marius le 2027-01-02**, avec I-10 et I-11.
 - **Source** : demandes de Marius du 2027-01-02. Complète et amende `reliable-reminders.md` (même vocabulaire, numéros à la suite).
 - **Trois sous-lots** : F4 (formulaire), V1 (volume, Rust), V2 (volume, front).
 - **Pas de migration, pas de nouvelle dépendance.**
@@ -11,7 +11,7 @@
 - **R-22** Nouveau rappel : date et heure du moment où le formulaire s'ouvre, à la minute près, dans son fuseau. Un rappel existant garde les siennes. Une heure déjà passée pour un rappel unique donne un message clair à côté du champ, sans perdre la saisie.
 - **R-23** Volume des sonneries de 10 à 100 %, dans Réglages, à côté de la sourdine, avec un bouton « Tester » qui joue le son une fois. Il vaut pour les rappels, habitudes, Pomodoro, minuteurs et alarmes, même pendant une sonnerie. La sourdine reste séparée : la retirer rend le volume choisi.
 
-**Interprétations à valider**
+**Interprétations validées par Marius (2027-01-02)**
 - **I-10** « Tester » joue **même en sourdine** : c'est un geste volontaire, et c'est le seul moyen de régler le volume sans retirer la sourdine. Un texte rappelle alors qu'elle est active.
 - **I-11** 100 % est le volume **actuel**, qui reste la valeur par défaut. Le curseur sert à baisser le son, pas à le monter plus haut.
 
