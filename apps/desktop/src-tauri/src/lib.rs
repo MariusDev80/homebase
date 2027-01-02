@@ -7,6 +7,7 @@ mod db;
 mod feed;
 mod net;
 mod probe;
+mod quit;
 mod schedule;
 mod spike;
 mod time;
@@ -460,6 +461,26 @@ mod tests {
             "--other",
             "--minimized"
         ])));
+    }
+
+    /// CA-27: the tray goes through the warning of « Quitter », and no other way out does (a
+    /// Windows shutdown or the restart after a restoration must never open a dialog).
+    #[test]
+    fn only_the_tray_entry_goes_through_the_quit_warning() {
+        let tray = include_str!("tray.rs");
+        assert!(!tray.contains("exit("));
+        assert!(tray.contains("MENU_QUIT => crate::quit::request(app),"));
+
+        let source = include_str!("lib.rs").replace("\r\n", "\n");
+        let production = source
+            .split("#[cfg(test)]\nmod tests")
+            .next()
+            .expect("production part");
+        let run = production.split(".run(|app, event|").nth(1).expect(".run(");
+        assert!(!run.contains("quit::"));
+        assert!(!run.contains("ExitRequested"));
+        // Nor the window events, nor the startup.
+        assert!(!production.contains("quit::"));
     }
 
     #[test]

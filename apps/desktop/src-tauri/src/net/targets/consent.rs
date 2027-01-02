@@ -7,6 +7,7 @@
 use super::super::command_error::NetCommandError;
 use super::super::resolver::{resolve_public, ResolveError};
 use super::super::url_policy::TargetScope;
+use super::task_dialog::Labels;
 use super::{NetTarget, PendingTarget, TargetKind};
 use crate::time::clock::Clock;
 use std::future::Future;
@@ -16,6 +17,12 @@ use std::time::Duration;
 use tokio::sync::Mutex as AsyncMutex;
 
 pub const DIALOG_TITLE: &str = "Homebase : accès réseau";
+/// Buttons of every consent dialog (network, applications, restoration). « Annuler » is the safe
+/// one, so the default one.
+pub const CONSENT_LABELS: Labels = Labels {
+    proceed: "Autoriser",
+    stay: "Annuler",
+};
 /// After a refusal, any new request (add or modify) waits this long (§5.4).
 pub const DECLINE_COOLDOWN_MS: i64 = 10_000;
 /// `retryAfterMs` announced when a dialog is already open (the spec leaves the value free).
@@ -325,8 +332,8 @@ pub fn update_consent_text(current: &NetTarget, next: &PendingTarget) -> (String
 
 #[cfg(not(test))]
 mod native {
-    use super::super::task_dialog;
-    use super::{ConsentPrompt, WindowState};
+    use super::super::task_dialog::{self, Answer};
+    use super::{ConsentPrompt, WindowState, CONSENT_LABELS};
     use std::panic::{catch_unwind, AssertUnwindSafe};
     use std::sync::mpsc;
     use tauri::{AppHandle, Manager, Runtime};
@@ -341,7 +348,7 @@ mod native {
         /// task dialog (`task_dialog.rs`) with « Annuler » as default button: Enter refuses,
         /// Escape and the close box return IDCANCEL (refusal).
         /// Consent only if the call succeeds AND the pressed button is « Autoriser »
-        /// (`task_dialog::decision`); a missing window, an unavailable HWND, a panic, a failed
+        /// (`task_dialog::decision` is `Proceed`); a missing window, an unavailable HWND, a panic, a failed
         /// post to the main thread or a closed channel are refusals.
         /// The dialog is shown from the main thread (`run_on_main_thread`), so that it is modal
         /// for the main window, which owns it (rfd, for its part, shows its dialogs from a
@@ -357,7 +364,11 @@ mod native {
             let posted = self.0.run_on_main_thread(move || {
                 // The HWND is read on the main thread, where the window lives.
                 let allowed = catch_unwind(AssertUnwindSafe(|| match window.hwnd() {
-                    Ok(hwnd) => task_dialog::show(hwnd.0 as isize, &title, &body),
+                    Ok(hwnd) => {
+                        let answer =
+                            task_dialog::show(hwnd.0 as isize, &title, &body, CONSENT_LABELS);
+                        answer == Answer::Proceed
+                    }
                     Err(_) => false,
                 }))
                 .unwrap_or(false);
@@ -423,5 +434,18 @@ mod stub {
         fn is_minimized(&self) -> bool {
             true
         }
+    }
+}
+
+#[cfg(test)]
+mod label_tests {
+    use super::CONSENT_LABELS;
+
+    #[test]
+    fn the_consent_buttons_are_allow_and_cancel() {
+        assert_eq!(
+            (CONSENT_LABELS.proceed, CONSENT_LABELS.stay),
+            ("Autoriser", "Annuler")
+        );
     }
 }

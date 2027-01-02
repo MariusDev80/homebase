@@ -1,3 +1,4 @@
+use jiff::tz::TimeZone;
 use jiff::Timestamp;
 use std::time::Duration;
 
@@ -8,6 +9,13 @@ pub trait Clock: Send + Sync {
     /// Time since an arbitrary fixed origin, never affected by a change of the system time. For
     /// delays only: never stored, never compared between two processes.
     fn monotonic(&self) -> Duration;
+}
+
+/// The zone of the computer, for display only (the city shown by the warning of « Quitter »).
+/// Nothing is ever computed or scheduled from it (ADR-003).
+#[allow(clippy::disallowed_methods)]
+pub fn display_system_zone() -> TimeZone {
+    TimeZone::system()
 }
 
 pub struct SystemClock;

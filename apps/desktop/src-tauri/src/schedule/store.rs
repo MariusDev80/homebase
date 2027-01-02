@@ -868,6 +868,44 @@ pub async fn close_habit_alerts(
 // sessions
 // ---------------------------------------------------------------------------------------------
 
+/// What « Quitter » has to warn about (spec reliable-reminders 7.1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Imminent {
+    /// How many reminders are due within the bound.
+    pub count: u32,
+    /// Title, time zone and nominal key of the first one.
+    pub title: String,
+    pub time_zone: String,
+    pub key: String,
+}
+
+/// Enabled reminders and alarms, habit reminders excluded, due at `until` at the latest: an
+/// overdue one that no pass has handled yet counts too. `until` must be written by
+/// `format_instant`, as the texts are compared.
+pub async fn imminent_reminders(
+    conn: &mut SqliteConnection,
+    until: &str,
+) -> Result<Option<Imminent>, ScheduleError> {
+    let row = sqlx::query(
+        "SELECT title, time_zone, next_fire_key, COUNT(*) OVER () AS total FROM reminders \
+         WHERE enabled = 1 AND habit_id IS NULL AND next_fire_at IS NOT NULL \
+         AND next_fire_at <= ?1 ORDER BY next_fire_at, id LIMIT 1",
+    )
+    .bind(until)
+    .fetch_optional(conn)
+    .await?;
+    row.map(|row| {
+        let total: i64 = row.try_get("total")?;
+        Ok(Imminent {
+            count: u32::try_from(total).unwrap_or(u32::MAX),
+            title: row.try_get("title")?,
+            time_zone: row.try_get("time_zone")?,
+            key: row.try_get("next_fire_key")?,
+        })
+    })
+    .transpose()
+}
+
 /// Sessions that are running or wait for an acknowledgement: what the limit of
 /// `MAX_RUNNING_SESSIONS` counts.
 async fn count_active_sessions(conn: &mut SqliteConnection) -> Result<i64, ScheduleError> {
