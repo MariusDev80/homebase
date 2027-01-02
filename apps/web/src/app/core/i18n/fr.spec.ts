@@ -232,6 +232,7 @@ const WIDGET_KEYS = [
     'preview',
     'empty',
     'errors.past',
+    'errors.pastTime',
     'errors.tooFar',
     'repeat.monthlyNth',
     'label.weekly',
@@ -438,6 +439,19 @@ describe('fr.json', () => {
   it('uses Transloco interpolation for parameters', () => {
     expect(lookup('widgets.hello.greeting')).toContain('{{ name }}');
     expect(lookup('widgetHost.unknownType')).toContain('{{ type }}');
+  });
+});
+
+// Spec sound-volume 1.1: the exact words.
+describe('fr.json past reminder texts', () => {
+  it.each([
+    [
+      'widgets.reminders.errors.pastTime',
+      'Cette heure est déjà passée. Choisissez une heure à venir.',
+    ],
+    ['widgets.reminders.errors.past', 'Cette date est déjà passée. Choisissez une date à venir.'],
+  ])('writes %s', (key, text) => {
+    expect(lookup(key)).toBe(text);
   });
 });
 

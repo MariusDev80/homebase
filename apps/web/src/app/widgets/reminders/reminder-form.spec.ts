@@ -140,7 +140,7 @@ describe('formToInput', () => {
 
   it('refuses a one-shot reminder in the past (time today, date before)', () => {
     const today = formToInput(state({ date: '2026-11-16', time: '10:00' }), ZONE, NOW);
-    expect('errors' in today && today.errors.time).toBe('widgets.reminders.errors.past');
+    expect('errors' in today && today.errors.time).toBe('widgets.reminders.errors.pastTime');
     const before = formToInput(state({ date: '2026-11-10' }), ZONE, NOW);
     expect('errors' in before && before.errors.date).toBe('widgets.reminders.errors.past');
   });
@@ -322,6 +322,33 @@ describe('scheduleOf', () => {
     expect('errors' in scheduleOf(past, ZONE, NOW, null)).toBe(true);
     expect('schedule' in scheduleOf(past, ZONE, NOW, past)).toBe(true);
     expect('errors' in scheduleOf(past, ZONE, NOW, { ...past, time: '08:00' })).toBe(true);
+  });
+});
+
+describe('one-shot reminder around the current minute', () => {
+  const pastTime = { errors: { time: 'widgets.reminders.errors.pastTime' } };
+  const pastDate = { errors: { date: 'widgets.reminders.errors.past' } };
+  const at = (date: string, time: string, now: string, zone = ZONE) =>
+    scheduleOf(state({ date, time }), zone, now);
+
+  it('refuses the current minute and accepts the next one', () => {
+    expect(at('2026-11-16', '11:00', NOW)).toEqual(pastTime);
+    expect(at('2026-11-16', '11:01', NOW)).toHaveProperty('schedule');
+  });
+
+  it('puts the error on the date once midnight has passed, in the zone given', () => {
+    expect(at('2026-11-16', '23:59', '2026-11-16T23:00:10.000Z')).toEqual(pastDate);
+    // Still the 16th in New York at the same instant.
+    expect(at('2026-11-16', '18:00', '2026-11-16T23:00:10.000Z', 'America/New_York')).toEqual(
+      pastTime,
+    );
+  });
+
+  it('reads 02:30 as the first one on the day the clocks go back', () => {
+    // The second 02:30 in Paris.
+    const now = '2026-10-25T01:30:00.000Z';
+    expect(at('2026-10-25', '02:30', now)).toEqual(pastTime);
+    expect(at('2026-10-25', '03:00', now)).toHaveProperty('schedule');
   });
 });
 
