@@ -19,10 +19,26 @@ export interface MarkdownContext {
   readonly missingArticle: (text: string) => string;
 }
 
+export interface RenderedHeading {
+  readonly element: HTMLElement;
+  /** 2 to 6: the level of the element. */
+  readonly level: number;
+  readonly text: string;
+}
+
+export interface RenderedCodeBlock {
+  readonly element: HTMLPreElement;
+  readonly language: string | null;
+}
+
 export interface RenderedMarkdown {
   readonly fragment: DocumentFragment;
   readonly links: ReadonlyMap<Element, ResourceLink>;
   readonly images: readonly { readonly element: HTMLImageElement; readonly imageId: string }[];
+  /** Top level headings with a text, in order: one in a quote or a list is not a section. */
+  readonly headings: readonly RenderedHeading[];
+  /** In document order, those inside a list or a quote included. */
+  readonly codeBlocks: readonly RenderedCodeBlock[];
 }
 
 /** Class of the text that stands for a missing image or article. */
@@ -62,7 +78,10 @@ const INVISIBLE_CHARS = new RegExp(REMOVED_TEXT_CHARS.source, 'gu');
 const MAX_TABLE_CELLS = 20_000;
 /** Some inline nestings are quadratic; past this, the view falls back to the plain source. */
 const MAX_PARSE_MS = 1_000;
+const MAX_LANGUAGE_CHARS = 40;
 let tableCells = 0;
+/** Sanitising drops the `language-…` class: collected while rendering, in document order. */
+let codeLanguages: (string | null)[] = [];
 let deadline = 0;
 
 function checkDeadline(): void {
@@ -95,6 +114,12 @@ markdown.use({
     html({ text, block }) {
       return block ? `<p>${escapeText(text)}</p>\n` : escapeText(text);
     },
+    code({ text, lang }) {
+      codeLanguages.push(languageOf(lang));
+      // The content of the block, then exactly one line end: an empty last line stays. `marked`
+      // already ends `text` with a line end when the block ends with empty lines.
+      return `<pre><code>${escapeText(text.replace(/\n$/, ''))}\n</code></pre>\n`;
+    },
     heading({ tokens, depth }) {
       const level = Math.min(depth + 1, 6);
       return `<h${level}>${this.parser.parseInline(tokens)}</h${level}>\n`;
@@ -119,6 +144,15 @@ markdown.use({
     },
   },
 });
+
+/** First word of the info string, without invisible characters. */
+function languageOf(info: string | undefined): string | null {
+  const word = (info ?? '')
+    .split(/[ \t]+/)
+    .map((part) => part.replace(INVISIBLE_CHARS, ''))
+    .find((part) => part !== '');
+  return word === undefined ? null : Array.from(word).slice(0, MAX_LANGUAGE_CHARS).join('');
+}
 
 // Exactly the configuration of spec resources 4.1. Never add to it.
 const SANITIZE_CONFIG: Config & { RETURN_DOM_FRAGMENT: true } = {
@@ -160,11 +194,17 @@ const SANITIZE_CONFIG: Config & { RETURN_DOM_FRAGMENT: true } = {
 export function renderMarkdown(source: string, context: MarkdownContext): RenderedMarkdown {
   tableCells = 0;
   deadline = performance.now() + MAX_PARSE_MS;
-  return sanitizeRendered(markdown.parse(source, { async: false }), context);
+  codeLanguages = [];
+  const markup = markdown.parse(source, { async: false });
+  return sanitizeRendered(markup, context, codeLanguages);
 }
 
 /** Sanitising and finishing only, exported for the tests of spec resources 4.3. */
-export function sanitizeRendered(markup: string, context: MarkdownContext): RenderedMarkdown {
+export function sanitizeRendered(
+  markup: string,
+  context: MarkdownContext,
+  languages: readonly (string | null)[] = [],
+): RenderedMarkdown {
   const fragment = DOMPurify.sanitize(markup, SANITIZE_CONFIG);
   // null: input that cannot be parsed (the typing of the XML mode). Fail closed.
   if (fragment === null) throw new Error('Markdown could not be sanitised');
@@ -195,7 +235,34 @@ export function sanitizeRendered(markup: string, context: MarkdownContext): Rend
   for (const [element, link] of links) {
     if (link.kind === 'external') links.set(element, { ...link, text: visibleText(element) });
   }
-  return { fragment, links, images };
+  const codeBlocks = codeBlocksOf(fragment, languages);
+  return { fragment, links, images, headings: topHeadings(fragment), codeBlocks };
+}
+
+/** A language is shown only when each block can be matched with its own. */
+function codeBlocksOf(
+  fragment: DocumentFragment,
+  languages: readonly (string | null)[],
+): RenderedCodeBlock[] {
+  const blocks = Array.from(fragment.querySelectorAll('pre'));
+  const matched = blocks.length === languages.length;
+  return blocks.map((element, index) => ({
+    element,
+    language: matched ? languages[index] : null,
+  }));
+}
+
+function topHeadings(fragment: DocumentFragment): RenderedHeading[] {
+  const headings: RenderedHeading[] = [];
+  for (const element of fragment.children) {
+    const level = /^h([2-6])$/.exec(element.localName)?.[1];
+    if (level === undefined) continue;
+    const text = visibleText(element).replace(INVISIBLE_CHARS, '').trim();
+    if (text !== '') {
+      headings.push({ element: element as HTMLElement, level: Number(level), text });
+    }
+  }
+  return headings;
 }
 
 /** Turns a sanitised `a` into an inert element with a known target, or removes it. */

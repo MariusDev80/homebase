@@ -330,6 +330,42 @@ describe('article images', () => {
     });
   });
 
+  describe('side by side editor', () => {
+    afterEach(() => {
+      delete (document.defaultView as unknown as Record<string, unknown>)['matchMedia'];
+    });
+
+    it('does not read again an image shown twice, and leaves no address', async () => {
+      Object.defineProperty(document.defaultView, 'matchMedia', {
+        configurable: true,
+        value: () => ({
+          matches: true,
+          addEventListener: () => undefined,
+          removeEventListener: () => undefined,
+        }),
+      });
+      await withImages(A, ['webp']);
+      const body = stored(A)!.body;
+      repository.articles = repository.articles.map((a) =>
+        a.id === A ? { ...a, body: `${body} ${body}` } : a,
+      );
+      const read = vi.spyOn(repository, 'readImage');
+      await render(`/resources/${A}/edit`);
+      const shown = images().map((i) => i.getAttribute('src'));
+      expect(new Set(shown).size).toBe(2);
+      const reads = read.mock.calls.length;
+      type(area(), `${area().value} suite`);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      await flush();
+      expect(query('.hb-markdown')!.textContent).toContain('suite');
+      expect(new Set(images().map((i) => i.getAttribute('src')))).toEqual(new Set(shown));
+      expect(read).toHaveBeenCalledTimes(reads);
+      expect(alive()).toHaveLength(2);
+      await navigate('/resources');
+      expect(alive()).toEqual([]);
+    });
+  });
+
   describe('reading page', () => {
     it('watches the images against the scrolling <main> of the page', async () => {
       const roots: unknown[] = [];
@@ -439,13 +475,56 @@ describe('article images', () => {
     }
 
     // The view may render once more when the article titles arrive: only the live addresses count.
-    it('revokes the address of the former rendering', async () => {
+    it('keeps the address of an image still cited, and revokes it otherwise', async () => {
       const { fixture, settle, image } = await host();
       const [former] = alive();
+      const read = vi.spyOn(repository, 'readImage');
       fixture.componentInstance.source.set(`encore ![a](${image.path})`);
       await settle();
+      expect(alive()).toEqual([former]);
+      expect(fixture.nativeElement.querySelector('img').getAttribute('src')).toBe(former);
+      expect(read).not.toHaveBeenCalled();
+      fixture.componentInstance.source.set('sans image');
+      await settle();
       expect(revoked).toContain(former);
+      expect(alive()).toEqual([]);
+    });
+
+    it('gives each element of a repeated image its own address', async () => {
+      const { fixture, settle, image } = await host();
+      const sources = () =>
+        [...fixture.nativeElement.querySelectorAll('img')].map((i: Element) =>
+          i.getAttribute('src'),
+        );
+      const cited = `![a](${image.path})`;
+      fixture.componentInstance.source.set(`${cited} ${cited}`);
+      await settle();
+      const two = alive();
+      expect(two).toHaveLength(2);
+      expect(new Set(sources())).toEqual(new Set(two));
+      const read = vi.spyOn(repository, 'readImage');
+      fixture.componentInstance.source.set(`${cited} texte ${cited}`);
+      await settle();
+      expect(alive()).toEqual(two);
+      expect(read).not.toHaveBeenCalled();
+      fixture.componentInstance.source.set(cited);
+      await settle();
       expect(alive()).toHaveLength(1);
+      expect(sources()).toEqual(alive());
+      fixture.destroy();
+      expect(alive()).toEqual([]);
+    });
+
+    it('creates one address when a rendering overtakes a read', async () => {
+      const held = hold('readImage');
+      const { fixture, settle, image } = await host();
+      fixture.componentInstance.source.set(`encore ![a](${image.path})`);
+      await settle();
+      expect(held.length).toBeGreaterThan(1);
+      for (const release of held) release();
+      await settle();
+      expect(created).toHaveLength(1);
+      expect([fixture.nativeElement.querySelector('img').getAttribute('src')]).toEqual(alive());
     });
 
     it('revokes when the view falls back to plain text, which emits nothing', async () => {

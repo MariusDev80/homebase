@@ -108,7 +108,8 @@
       "confirm": "Supprimer définitivement cet article ?",
       "cancel": "Annuler",
       "confirmRemove": "Confirmer la suppression",
-      "removeFailed": "La suppression a échoué."
+      "removeFailed": "La suppression a échoué.",
+      "outline": "Sommaire"
     },
     "editor": {
       "create": "Créer",
@@ -175,7 +176,12 @@
     },
     "markdown": {
       "missingImage": "image introuvable",
-      "missingArticle": "article introuvable"
+      "missingArticle": "article introuvable",
+      "copy": "Copier le code",
+      "copied": "Copié",
+      "copyFailed": "Échec de la copie",
+      "codeCopied": "Code copié",
+      "codeCopyFailed": "Impossible de copier le code"
     },
     "images": {
       "insert": "Image",
@@ -210,7 +216,7 @@
       "openedNotRemembered": "Lien ouvert, mais votre choix n'a pas été gardé",
       "notRemembered": "Votre choix n'a pas été gardé",
       "openFailed": "Impossible d'ouvrir le lien",
-      "limitReached": "Vous avez atteint la limite de liens mémorisés. Vous pouvez en oublier dans Réglages, section « Liens des ressources »."
+      "limitReached": "Vous avez atteint la limite de liens mémorisés. Vous pouvez en oublier dans Réglages › Liens."
     },
     "picker": {
       "button": "Lien vers une ressource",
@@ -319,6 +325,23 @@
   },
   "settings": {
     "heading": "Réglages",
+    "sectionsLabel": "Sections des réglages",
+    "sectionSelect": "Section",
+    "sectionShown": "Section {{ section }} affichée",
+    "sections": {
+      "appearance": "Apparence",
+      "sound": "Son",
+      "data": "Données",
+      "network-access": "Accès réseau",
+      "apps": "Applications",
+      "resource-links": "Liens",
+      "system": "Système"
+    },
+    "data": {
+      "backups": "Tout ce que Homebase enregistre, corbeille comprise, avec les images des articles. Seules les sauvegardes faites avant une mise à jour, un import ou une suppression définitive sont sans images.",
+      "configuration": "Les tableaux de bord, la place et les réglages des widgets, le thème, le fuseau horaire et l'intervalle de vérification des services. Pas le contenu (notes, tâches, raccourcis, rappels, habitudes, objectifs, minuteurs, articles, images), ni les accès réseau, les applications, les liens mémorisés, le son et la corbeille.",
+      "trash": "Les widgets et les tableaux supprimés ou remplacés par un import, avec leurs notes et leurs tâches, pendant 30 jours. Une tâche, un rappel ou un article supprimé n'y va pas."
+    },
     "resourceLinks": {
       "title": "Liens des ressources",
       "trusted": "De confiance",
@@ -349,7 +372,7 @@
       "error": "Impossible de changer la sourdine."
     },
     "system": {
-      "label": "Système",
+      "label": "Démarrage",
       "unavailable": "Disponible uniquement dans l'application Windows.",
       "testNotification": "Envoyer une notification de test dans 10 s",
       "autostart": "Lancer Homebase au démarrage de Windows (réduit dans la zone de notification)",
@@ -1838,7 +1861,7 @@
       "declined": "Restauration annulée : rien n'a été modifié.",
       "dialog_busy": "Une fenêtre de confirmation est déjà ouverte ou vient d'être refusée. Réessayez dans {{ s }} s.",
       "window_hidden": "Affichez la fenêtre de Homebase et restez dessus pour confirmer la restauration.",
-      "invalid_time_zone": "Fuseau horaire invalide : vérifiez Réglages, Fuseau horaire.",
+      "invalid_time_zone": "Fuseau horaire invalide : vérifiez Réglages › Système › Fuseau horaire.",
       "unavailable": "Disponible uniquement dans l'application Windows.",
       "unknown": "L'opération a échoué.",
       "bad_extension": "Extension de fichier refusée : choisissez un nom en .zip (sauvegarde) ou .json (configuration).",

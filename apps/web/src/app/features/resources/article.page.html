@@ -1,146 +1,177 @@
-<div class="flex flex-wrap items-center gap-2">
-  @if (trail().length > 0) {
-    <button
-      type="button"
-      class="btn btn-invisible btn-compact"
-      data-testid="article-back-previous"
-      (click)="openPrevious()"
-    >
-      <i class="pi pi-arrow-left" aria-hidden="true"></i>
-      {{ 'resources.article.backToPrevious' | transloco }}
-    </button>
-  }
-  <a routerLink="/resources" class="btn btn-invisible btn-compact" data-testid="article-back">
-    <i class="pi pi-arrow-left" aria-hidden="true"></i>
-    {{ 'resources.article.back' | transloco }}
-  </a>
-</div>
-
-@switch (state()) {
-  @case ('loading') {
-    <p role="status" class="text-fg-muted" data-testid="article-loading">
-      <i class="pi pi-spin pi-spinner" aria-hidden="true"></i>
-      {{ 'resources.article.loading' | transloco }}
-    </p>
-  }
-  @case ('absent') {
-    <div class="empty-state" data-testid="article-missing">
-      <i class="pi pi-book" aria-hidden="true"></i>
-      <p role="alert">{{ 'resources.article.missing' | transloco }}</p>
-      <a routerLink="/resources" class="btn">{{ 'resources.article.back' | transloco }}</a>
-    </div>
-  }
-  @case ('unavailable') {
-    <p role="alert" class="flash flash-attention" data-testid="article-unavailable">
-      <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
-      {{ 'resources.article.unavailable' | transloco }}
-    </p>
-  }
-  @case ('error') {
-    <p role="alert" class="flash flash-danger" data-testid="article-error">
-      <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
-      {{ 'resources.article.loadError' | transloco }}
-      <button type="button" class="btn btn-compact" data-testid="article-retry" (click)="load()">
-        {{ 'resources.article.retry' | transloco }}
+<div class="hb-article" [class.hb-article-outlined]="outline().length > 0">
+  <div class="flex flex-wrap items-center gap-2">
+    @if (trail().length > 0) {
+      <button
+        type="button"
+        class="btn btn-invisible btn-compact"
+        data-testid="article-back-previous"
+        (click)="openPrevious()"
+      >
+        <i class="pi pi-arrow-left" aria-hidden="true"></i>
+        {{ 'resources.article.backToPrevious' | transloco }}
       </button>
-    </p>
-  }
-  @default {
-    @if (article(); as current) {
-      <div class="page-header">
-        <h1
-          #heading
-          class="page-title min-w-0 break-words"
-          tabindex="-1"
-          data-testid="article-title"
-        >
-          <bdi>{{ current.title }}</bdi>
-        </h1>
-        <div class="flex gap-2">
-          <a
-            class="btn"
-            data-testid="article-edit"
-            [routerLink]="['/resources', current.id, 'edit']"
-            [state]="editState()"
-          >
-            {{ 'resources.article.edit' | transloco }}
-          </a>
-          <button
-            #removeButton
-            type="button"
-            class="btn btn-danger"
-            data-testid="article-remove"
-            [attr.aria-expanded]="confirming()"
-            (click)="askRemove()"
-          >
-            {{ 'resources.article.remove' | transloco }}
-          </button>
-        </div>
-      </div>
+    }
+    <a routerLink="/resources" class="btn btn-invisible btn-compact" data-testid="article-back">
+      <i class="pi pi-arrow-left" aria-hidden="true"></i>
+      {{ 'resources.article.back' | transloco }}
+    </a>
+  </div>
 
-      <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-muted">
-        @if (path()) {
-          <bdi data-testid="article-path">{{ path() }}</bdi>
-        }
-        @for (tag of current.tags; track tag) {
-          <span class="rounded-pill border border-default px-2" data-testid="article-tag">
-            <bdi>{{ tag }}</bdi>
-          </span>
-        }
-        <span data-testid="article-created">{{
-          'resources.article.createdOn' | transloco: { date: createdOn() }
-        }}</span>
-        <span data-testid="article-updated">{{
-          'resources.article.updatedOn' | transloco: { date: updatedOn() }
-        }}</span>
-      </div>
-
-      @if (confirming()) {
-        <div class="flash flash-attention mt-1 flex-wrap" data-testid="article-confirm">
-          <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
-          <p class="min-w-0 flex-1 break-words">
-            {{ 'resources.article.confirm' | transloco }}
-            <bdi class="font-semibold">{{ current.title }}</bdi>
-          </p>
-          <button
-            #cancelButton
-            type="button"
-            class="btn btn-compact"
-            data-testid="article-confirm-cancel"
-            [disabled]="busy()"
-            (click)="cancelRemove()"
-          >
-            {{ 'resources.article.cancel' | transloco }}
-          </button>
-          <button
-            type="button"
-            class="btn btn-compact btn-danger"
-            data-testid="article-confirm-remove"
-            [disabled]="busy()"
-            (click)="remove()"
-          >
-            {{ 'resources.article.confirmRemove' | transloco }}
-          </button>
-        </div>
-      }
-      @if (removeFailed()) {
-        <p role="alert" class="field-error" data-testid="article-remove-error">
-          {{ 'resources.article.removeFailed' | transloco }}
-        </p>
-      }
-
-      <div class="box mt-4">
-        <div class="box-body">
-          <app-markdown-view
-            appArticleImages
-            #articleImages="articleImages"
-            [source]="current.body"
-            [images]="current.images"
-            (rendered)="articleImages.show($event)"
-            (articleActivated)="openArticle($event)"
-          />
-        </div>
+  @switch (state()) {
+    @case ('loading') {
+      <p role="status" class="text-fg-muted" data-testid="article-loading">
+        <i class="pi pi-spin pi-spinner" aria-hidden="true"></i>
+        {{ 'resources.article.loading' | transloco }}
+      </p>
+    }
+    @case ('absent') {
+      <div class="empty-state" data-testid="article-missing">
+        <i class="pi pi-book" aria-hidden="true"></i>
+        <p role="alert">{{ 'resources.article.missing' | transloco }}</p>
+        <a routerLink="/resources" class="btn">{{ 'resources.article.back' | transloco }}</a>
       </div>
     }
+    @case ('unavailable') {
+      <p role="alert" class="flash flash-attention" data-testid="article-unavailable">
+        <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
+        {{ 'resources.article.unavailable' | transloco }}
+      </p>
+    }
+    @case ('error') {
+      <p role="alert" class="flash flash-danger" data-testid="article-error">
+        <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
+        {{ 'resources.article.loadError' | transloco }}
+        <button type="button" class="btn btn-compact" data-testid="article-retry" (click)="load()">
+          {{ 'resources.article.retry' | transloco }}
+        </button>
+      </p>
+    }
+    @default {
+      @if (article(); as current) {
+        <div class="page-header">
+          <h1
+            #heading
+            class="page-title min-w-0 break-words"
+            tabindex="-1"
+            data-testid="article-title"
+          >
+            <bdi>{{ current.title }}</bdi>
+          </h1>
+          <div class="flex gap-2">
+            <a
+              class="btn"
+              data-testid="article-edit"
+              [routerLink]="['/resources', current.id, 'edit']"
+              [state]="editState()"
+            >
+              {{ 'resources.article.edit' | transloco }}
+            </a>
+            <button
+              #removeButton
+              type="button"
+              class="btn btn-danger"
+              data-testid="article-remove"
+              [attr.aria-expanded]="confirming()"
+              (click)="askRemove()"
+            >
+              {{ 'resources.article.remove' | transloco }}
+            </button>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-muted">
+          @if (path()) {
+            <bdi data-testid="article-path">{{ path() }}</bdi>
+          }
+          @for (tag of current.tags; track tag) {
+            <span class="rounded-pill border border-default px-2" data-testid="article-tag">
+              <bdi>{{ tag }}</bdi>
+            </span>
+          }
+          <span data-testid="article-created">{{
+            'resources.article.createdOn' | transloco: { date: createdOn() }
+          }}</span>
+          <span data-testid="article-updated">{{
+            'resources.article.updatedOn' | transloco: { date: updatedOn() }
+          }}</span>
+        </div>
+
+        @if (confirming()) {
+          <div class="flash flash-attention mt-1 flex-wrap" data-testid="article-confirm">
+            <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
+            <p class="min-w-0 flex-1 break-words">
+              {{ 'resources.article.confirm' | transloco }}
+              <bdi class="font-semibold">{{ current.title }}</bdi>
+            </p>
+            <button
+              #cancelButton
+              type="button"
+              class="btn btn-compact"
+              data-testid="article-confirm-cancel"
+              [disabled]="busy()"
+              (click)="cancelRemove()"
+            >
+              {{ 'resources.article.cancel' | transloco }}
+            </button>
+            <button
+              type="button"
+              class="btn btn-compact btn-danger"
+              data-testid="article-confirm-remove"
+              [disabled]="busy()"
+              (click)="remove()"
+            >
+              {{ 'resources.article.confirmRemove' | transloco }}
+            </button>
+          </div>
+        }
+        @if (removeFailed()) {
+          <p role="alert" class="field-error" data-testid="article-remove-error">
+            {{ 'resources.article.removeFailed' | transloco }}
+          </p>
+        }
+
+        <div class="hb-article-body mt-4">
+          <!-- Before the article: reached by keyboard without going through the whole text. -->
+          @if (outline().length > 0) {
+            <nav
+              class="hb-article-outline"
+              aria-labelledby="article-outline-title"
+              data-testid="article-outline"
+            >
+              <h2 id="article-outline-title" class="text-xs font-semibold">
+                {{ 'resources.article.outline' | transloco }}
+              </h2>
+              <ul class="mt-1">
+                @for (entry of outline(); track $index) {
+                  <li [class.pl-3]="entry.nested">
+                    <button
+                      type="button"
+                      class="hb-outline-link"
+                      data-testid="article-outline-entry"
+                      [title]="entry.heading.text"
+                      (click)="goToSection(entry.heading.element)"
+                    >
+                      <span class="line-clamp-2">{{ entry.heading.text }}</span>
+                    </button>
+                  </li>
+                }
+              </ul>
+            </nav>
+          }
+          <div class="box">
+            <div class="box-body">
+              <app-markdown-view
+                appArticleImages
+                #articleImages="articleImages"
+                [source]="current.body"
+                [images]="current.images"
+                (rendered)="articleImages.show($event); showOutline($event)"
+                (articleActivated)="openArticle($event)"
+              />
+            </div>
+          </div>
+        </div>
+      }
+    }
   }
-}
+</div>

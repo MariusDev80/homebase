@@ -12,6 +12,7 @@ import {
   untracked,
   viewChild,
 } from '@angular/core';
+import { DOCUMENT } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
@@ -39,6 +40,10 @@ import { MarkdownViewComponent } from './markdown/markdown-view.component';
 
 /** An addition shorter than this does not flash a banner when leaving. */
 export const IMAGE_WAIT_BANNER_DELAY_MS = 500;
+/** Side by side, the preview follows the typing after this pause. */
+export const PREVIEW_DELAY_MS = 300;
+/** From this width of the window, the text and the preview are side by side. */
+const WIDE_QUERY = '(min-width: 1100px)';
 
 type State = 'loading' | 'ready' | 'absent' | 'error' | 'unavailable';
 type Tab = 'write' | 'preview';
@@ -79,10 +84,12 @@ export class ArticleEditorPage implements LeavableEditor {
   private readonly transloco = inject(TranslocoService);
   private readonly pendingWrites = inject(PendingWrites);
   private readonly injector = inject(Injector);
+  private readonly document = inject(DOCUMENT);
   private readonly textarea = viewChild<ElementRef<HTMLTextAreaElement>>('bodyArea');
   private readonly retryButton = viewChild<ElementRef<HTMLButtonElement>>('retryButton');
   private readonly writeTab = viewChild<ElementRef<HTMLButtonElement>>('writeTab');
   private readonly previewTab = viewChild<ElementRef<HTMLButtonElement>>('previewTab');
+  private readonly previewPanel = viewChild<ElementRef<HTMLElement>>('previewPanel');
   private readonly blockedBanner = viewChild<ElementRef<HTMLElement>>('blockedBanner');
   private readonly imageWaitBanner = viewChild<ElementRef<HTMLElement>>('imageWaitBanner');
 
@@ -96,6 +103,9 @@ export class ArticleEditorPage implements LeavableEditor {
   /** One per draft, so that nothing of an article shows on another. */
   protected readonly uploads = signal<ImageUploads | null>(null);
   protected readonly tab = signal<Tab>('write');
+  protected readonly wide = signal(false);
+  /** Body shown by the preview side by side: rendering at each key would be too costly. */
+  protected readonly previewBody = signal('');
   /** Non null while the article picker is wanted. */
   protected readonly picker = signal<PickerSession | null>(null);
   /** Angular remembers that a @defer block failed to load: the retry goes through a second one. */
@@ -139,6 +149,14 @@ export class ArticleEditorPage implements LeavableEditor {
       this.destroyed = true;
       // Last chance to write what was typed just before the page disappears.
       this.draft()?.dispose();
+    });
+    this.watchWidth();
+    effect((onCleanup) => {
+      const draft = this.draft();
+      if (!draft || !this.wide()) return;
+      const body = draft.body();
+      const timer = setTimeout(() => this.previewBody.set(body), PREVIEW_DELAY_MS);
+      onCleanup(() => clearTimeout(timer));
     });
     // The refusal is over as soon as nothing is left to save.
     effect(() => {
@@ -189,6 +207,7 @@ export class ArticleEditorPage implements LeavableEditor {
         this.pendingWrites,
       );
       this.draft.set(draft);
+      this.previewBody.set(draft.body());
       this.uploads.set(this.uploadsOf(draft));
       this.state.set('ready');
       this.afterRender(() => this.textarea()?.nativeElement.focus({ preventScroll: true }));
@@ -431,6 +450,33 @@ export class ArticleEditorPage implements LeavableEditor {
     }
   }
 
+  /** Called from the constructor only. */
+  private watchWidth(): void {
+    const query = this.document.defaultView?.matchMedia?.(WIDE_QUERY);
+    if (!query) return;
+    this.wide.set(query.matches);
+    const listener = (event: MediaQueryListEvent) => this.onWidth(event.matches);
+    query.addEventListener('change', listener);
+    inject(DestroyRef).onDestroy(() => query.removeEventListener('change', listener));
+  }
+
+  /** The focus is read here, before the page is rendered again. */
+  private onWidth(wide: boolean): void {
+    const active = this.document.activeElement;
+    if (wide) {
+      const onTab = [this.writeTab(), this.previewTab()].some(
+        (tab) => tab?.nativeElement === active,
+      );
+      this.previewBody.set(this.draft()?.body() ?? '');
+      this.wide.set(true);
+      if (onTab) this.afterRender(() => this.textarea()?.nativeElement.focus());
+    } else {
+      const inPreview = this.previewPanel()?.nativeElement.contains(active) ?? false;
+      this.tab.set(inPreview ? 'preview' : 'write');
+      this.wide.set(false);
+    }
+  }
+
   private replaceSelection(text: string): void {
     const draft = this.draft();
     const area = this.textarea()?.nativeElement;
@@ -466,7 +512,8 @@ export class ArticleEditorPage implements LeavableEditor {
   /** A banner about to disappear gives the focus back to the editor. */
   private keepFocus(banner: ElementRef<HTMLElement> | undefined): void {
     if (this.destroyed || !banner?.nativeElement.contains(document.activeElement)) return;
-    (this.tab() === 'write' ? this.textarea() : this.previewTab())?.nativeElement.focus();
+    const toText = this.wide() || this.tab() === 'write';
+    (toText ? this.textarea() : this.previewTab())?.nativeElement.focus();
   }
 
   private uploadsOf(draft: ArticleDraft): ImageUploads {

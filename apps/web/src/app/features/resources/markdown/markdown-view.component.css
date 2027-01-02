@@ -2,6 +2,25 @@
   display: block;
   overflow-wrap: anywhere;
   color: var(--hb-fg);
+  /* With the 16px of the card, the single left edge is at 32px. */
+  padding-inline: 16px;
+  font-size: 17px;
+}
+/* Text column. */
+.hb-markdown > * {
+  max-width: 720px;
+}
+/* Plain source shown as a fallback: the padding is part of the width. */
+.hb-markdown:not(:has(> *)) {
+  max-width: 752px;
+}
+/* Code, tables and images start at the same edge and may only grow to the right. */
+.hb-markdown > :is(.hb-code-block, table, .hb-markdown-wide) {
+  width: fit-content;
+  max-width: min(860px, 100%);
+}
+.hb-markdown > .hb-code-block {
+  min-width: min(720px, 100%);
 }
 .hb-markdown > :first-child {
   margin-top: 0;
@@ -19,7 +38,7 @@
   border-bottom: 1px solid var(--hb-border-muted);
 }
 .hb-markdown h3 {
-  font-size: 16px;
+  font-size: 18px;
 }
 .hb-markdown ul {
   padding-left: 24px;
@@ -41,7 +60,7 @@
 .hb-markdown :is(code, pre) {
   font-family:
     ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
-  font-size: 12px;
+  font-size: var(--hb-text-base);
   background: var(--hb-bg-inset);
   border: 1px solid var(--hb-border-muted);
   border-radius: 6px;
@@ -58,9 +77,46 @@
   padding: 0;
   border: 0;
 }
+.hb-code-block {
+  margin-block: 12px;
+  border: 1px solid var(--hb-border-muted);
+  border-radius: var(--hb-radius);
+  background: var(--hb-bg-inset);
+}
+.hb-code-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--hb-space-2);
+  padding: 0 2px 0 12px;
+  border-bottom: 1px solid var(--hb-border-muted);
+  font-size: var(--hb-text-xs);
+}
+.hb-code-language {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--hb-fg-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  unicode-bidi: isolate;
+}
+.hb-code-copy {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-left: auto;
+}
+.hb-code-copy:focus-visible {
+  background: var(--hb-hover);
+}
+.hb-markdown .hb-code-block > pre {
+  margin: 0;
+  border: 0;
+  background: transparent;
+}
 .hb-markdown table {
   display: block;
   overflow-x: auto;
+  overflow-wrap: normal;
   border-collapse: collapse;
 }
 .hb-markdown :is(th, td) {
@@ -88,4 +144,16 @@
 .hb-markdown .hb-markdown-missing {
   color: var(--hb-fg-muted);
   font-style: italic;
+}
+
+/* Title reached from the table of contents. With reduced motion, the animation is cut
+   (components.css) and the background stays until the class is removed. */
+.hb-markdown .hb-heading-target {
+  background-color: var(--hb-accent-subtle);
+  animation: hb-heading-fade 2s ease-in forwards;
+}
+@keyframes hb-heading-fade {
+  to {
+    background-color: transparent;
+  }
 }

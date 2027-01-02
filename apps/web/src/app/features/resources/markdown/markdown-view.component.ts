@@ -23,15 +23,35 @@ import { ExternalLinkDialogComponent } from '../links/external-link-dialog.compo
 import {
   renderMarkdown,
   type MarkdownContext,
+  type RenderedCodeBlock,
   type RenderedMarkdown,
   type ResourceLink,
 } from './markdown-renderer';
+
+export const COPIED_LABEL_MS = 2_000;
+export const COPY_FAILED_LABEL_MS = 5_000;
+/** The status is emptied, then filled after this pause, so that it is announced again. */
+export const ANNOUNCE_DELAY_MS = 100;
+
+const COPY_ICONS = {
+  copy: 'pi pi-clipboard',
+  copied: 'pi pi-check text-success',
+  copyFailed: 'pi pi-exclamation-triangle text-danger',
+} as const;
 
 type ExternalLink = Extract<ResourceLink, { kind: 'external' }>;
 
 interface Warning {
   readonly link: ExternalLink;
   readonly verdict: Exclude<LinkVerdict, 'trusted'>;
+}
+
+/** A paragraph made of images only may be wider than the text (spec resources-settings, 6). */
+function markImageParagraphs({ images }: RenderedMarkdown): void {
+  for (const { element } of images) {
+    const paragraph = element.closest('p');
+    if (paragraph?.textContent?.trim() === '') paragraph.classList.add('hb-markdown-wide');
+  }
 }
 
 /** Sanitised view of an article body. Links are activated here: none has an address in the DOM. */
@@ -49,6 +69,7 @@ interface Warning {
       (click)="onClick($event)"
       (keydown.enter)="onEnter($event)"
     ></div>
+    <p role="status" class="sr-only" data-testid="code-copy-status">{{ announcement() }}</p>
     @if (openFailed()) {
       <p
         role="alert"
@@ -75,7 +96,8 @@ interface Warning {
   styleUrl: './markdown-view.component.css',
   encapsulation: ViewEncapsulation.None,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'block' },
+  // `relative`: the hidden status stays in the page instead of stretching the window.
+  host: { class: 'block relative' },
 })
 export class MarkdownViewComponent {
   readonly source = input.required<string>();
@@ -95,6 +117,12 @@ export class MarkdownViewComponent {
 
   protected readonly warning = signal<Warning | null>(null);
   protected readonly openFailed = signal(false);
+  protected readonly announcement = signal('');
+  private announceTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Timers putting back the icon of the copy buttons. */
+  private readonly labelTimers = new Map<HTMLButtonElement, ReturnType<typeof setTimeout>>();
+  /** Last copy asked by each button: a late answer to a former one is ignored. */
+  private readonly copyAttempts = new WeakMap<HTMLButtonElement, number>();
   /** Changes with the content: what was started for a previous content is dropped. */
   private generation = 0;
   /** Generation of the external link being looked up or opened; null when there is none. */
@@ -118,7 +146,10 @@ export class MarkdownViewComponent {
         this.openFailed.set(true);
       });
     });
-    inject(DestroyRef).onDestroy(() => this.generation++);
+    inject(DestroyRef).onDestroy(() => {
+      this.generation++;
+      this.clearCopyState();
+    });
   }
 
   protected closeWarning(): void {
@@ -187,6 +218,7 @@ export class MarkdownViewComponent {
     this.generation++;
     this.warning.set(null);
     this.openFailed.set(false);
+    this.clearCopyState();
     const content = this.content().nativeElement;
     const context: MarkdownContext = {
       images,
@@ -205,8 +237,86 @@ export class MarkdownViewComponent {
       return;
     }
     this.links = result.links;
+    markImageParagraphs(result);
+    // Only after sanitising: nothing of the article can make or change these buttons.
+    for (const block of result.codeBlocks) this.frameCodeBlock(block);
     content.replaceChildren(result.fragment);
     this.rendered.emit(result);
+  }
+
+  private frameCodeBlock({ element, language }: RenderedCodeBlock): void {
+    const document = element.ownerDocument;
+    // Without the line end added by the renderer.
+    const text = (element.querySelector('code') ?? element).textContent?.replace(/\n$/, '') ?? '';
+    const frame = document.createElement('div');
+    frame.className = 'hb-code-block';
+    const bar = document.createElement('div');
+    bar.className = 'hb-code-bar';
+    if (language !== null) {
+      const label = document.createElement('span');
+      label.className = 'hb-code-language';
+      label.textContent = language;
+      bar.append(label);
+    }
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn btn-invisible btn-icon btn-compact hb-code-copy';
+    const icon = document.createElement('i');
+    icon.setAttribute('aria-hidden', 'true');
+    button.append(icon);
+    this.showCopyState(button, 'copy');
+    button.addEventListener('click', () => void this.copyCode(button, text));
+    bar.append(button);
+    element.replaceWith(frame);
+    frame.append(bar, element);
+  }
+
+  private async copyCode(button: HTMLButtonElement, text: string): Promise<void> {
+    const generation = this.generation;
+    const attempt = (this.copyAttempts.get(button) ?? 0) + 1;
+    this.copyAttempts.set(button, attempt);
+    let copied = true;
+    try {
+      // Throws as well when the clipboard API is missing.
+      await navigator.clipboard.writeText(text);
+    } catch {
+      copied = false;
+    }
+    if (generation !== this.generation || this.copyAttempts.get(button) !== attempt) return;
+    this.showCopyState(button, copied ? 'copied' : 'copyFailed');
+    clearTimeout(this.labelTimers.get(button));
+    this.labelTimers.set(
+      button,
+      setTimeout(
+        () => this.showCopyState(button, 'copy'),
+        copied ? COPIED_LABEL_MS : COPY_FAILED_LABEL_MS,
+      ),
+    );
+    this.announce(this.label(copied ? 'codeCopied' : 'codeCopyFailed'));
+  }
+
+  private showCopyState(button: HTMLButtonElement, state: keyof typeof COPY_ICONS): void {
+    const name = this.label(state);
+    button.title = name;
+    button.setAttribute('aria-label', name);
+    if (button.firstElementChild) button.firstElementChild.className = COPY_ICONS[state];
+  }
+
+  private announce(message: string): void {
+    clearTimeout(this.announceTimer);
+    this.announcement.set('');
+    this.announceTimer = setTimeout(() => this.announcement.set(message), ANNOUNCE_DELAY_MS);
+  }
+
+  private clearCopyState(): void {
+    for (const timer of this.labelTimers.values()) clearTimeout(timer);
+    this.labelTimers.clear();
+    clearTimeout(this.announceTimer);
+    this.announcement.set('');
+  }
+
+  private label(key: string): string {
+    return this.transloco.translate<string>(`resources.markdown.${key}`);
   }
 
   /** The user's text is not passed to Transloco, which would interpolate `{{ }}` in it. */
