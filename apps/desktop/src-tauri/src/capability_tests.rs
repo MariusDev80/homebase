@@ -102,6 +102,10 @@ fn main_window_permissions_are_exactly_the_expected_ones() {
             "allow-habit-delete",
             "allow-habit-checks",
             "allow-habit-set-check",
+            "allow-sound-state",
+            "allow-sound-stop",
+            "allow-sound-set-muted",
+            "allow-sound-close",
             "allow-setting-get",
             "allow-setting-list",
             "allow-setting-set",
@@ -395,6 +399,16 @@ fn schedule_commands_add_no_plugin_permission() {
         .filter(|p| p.as_str().is_some_and(|s| s.starts_with("allow-habit-")))
         .count();
     assert_eq!(habits, 7);
+}
+
+/// Sound bar (spec reliable-reminders 4.4): one permission per command, and nothing else.
+#[test]
+fn sound_commands_add_exactly_four_permissions() {
+    let count = permissions()
+        .iter()
+        .filter(|p| p.as_str().is_some_and(|s| s.starts_with("allow-sound-")))
+        .count();
+    assert_eq!(count, 4);
 }
 
 /// Typed data commands (spec typed-data-commands, lot TC2: settings, dashboards, widget

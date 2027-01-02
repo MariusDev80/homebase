@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sound-set-muted"
+description = "Enables the sound_set_muted command without any pre-configured scope."
+commands.allow = ["sound_set_muted"]
+
+[[permission]]
+identifier = "deny-sound-set-muted"
+description = "Denies the sound_set_muted command without any pre-configured scope."
+commands.deny = ["sound_set_muted"]

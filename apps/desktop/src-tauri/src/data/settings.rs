@@ -82,9 +82,13 @@ pub(crate) async fn set_setting(
     })
 }
 
-/// `true` if a row was removed; a key outside the shape matches nothing.
+/// `true` if a row was removed; a key outside the shape matches nothing. The mute is reserved to
+/// `sound_set_muted` (`forbidden`).
 pub(crate) async fn delete_setting(ctx: &DataCtx, key: &str) -> Result<bool, DataError> {
     ctx.ensure_writable()?;
+    if key == validate::SOUND_MUTED_KEY {
+        return Err(DataError::Forbidden);
+    }
     with_conn!(ctx, conn => {
         let result = sqlx::query(DELETE_SQL).bind(key).execute(&mut conn).await?;
         Ok(result.rows_affected() > 0)

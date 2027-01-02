@@ -35,6 +35,7 @@ pub mod reminder;
 pub mod ring;
 pub mod ringer;
 pub mod session;
+pub mod sound_commands;
 pub mod store;
 pub mod text;
 pub mod tick;
@@ -159,6 +160,7 @@ mod tests {
     mod habit_store_tests;
     mod plan_tests;
     mod ringing_tests;
+    mod sound_commands_tests;
     mod store_tests;
     mod tick_tests;
     mod worker_tests;

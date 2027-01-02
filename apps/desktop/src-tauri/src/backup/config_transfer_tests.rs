@@ -534,6 +534,47 @@ fn settings_are_merged() {
     run(c.close()).expect("close");
 }
 
+/// Spec reliable-reminders 3.3: the file is not refused, the rest is imported, and the mute of
+/// this installation stays what it was, whether it had one or not.
+#[test]
+fn the_mute_setting_is_never_written() {
+    for existing in [false, true] {
+        let (_dir, root) = seeded();
+        if existing {
+            let mut c = db_conn(&root);
+            exec(
+                &mut c,
+                "INSERT INTO settings (key, value, created_at, updated_at) \
+                 VALUES ('sound.muted', 'false', ?1, ?1)",
+                &[AT],
+            );
+            run(c.close()).expect("close");
+        }
+        let mut p = base_plan();
+        p.settings = vec![
+            PlanSetting {
+                key: "sound.muted".into(),
+                value: "true".into(),
+            },
+            PlanSetting {
+                key: "theme".into(),
+                value: "\"light\"".into(),
+            },
+        ];
+        let out = apply(&root, &p).expect("apply");
+        assert_eq!(written(&out), (1, 1, 1));
+        let mut c = db_conn(&root);
+        let muted: Option<String> = run(sqlx::query(
+            "SELECT value FROM settings WHERE key = 'sound.muted'",
+        )
+        .fetch_optional(&mut c))
+        .expect("query")
+        .map(|row| row.get(0));
+        assert_eq!(muted.as_deref(), existing.then_some("false"));
+        run(c.close()).expect("close");
+    }
+}
+
 #[test]
 fn dashboard_last_setting_is_never_written() {
     let (_dir, root) = seeded();
