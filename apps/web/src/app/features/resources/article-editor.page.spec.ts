@@ -858,6 +858,35 @@ describe('article editor', () => {
       expect(preview()).toBe('tapé à l’étroit');
     });
 
+    it('shows the stored text at once when loading wide', async () => {
+      await repository.updateArticle(A, {
+        title: 'Alpha',
+        body: 'déjà là',
+        categoryId: null,
+        tags: [],
+      });
+      screen(true);
+      await edit();
+      expect(preview()).toBe('déjà là');
+    });
+
+    it('never shows a pending text of the former article', async () => {
+      await repository.updateArticle(B, {
+        title: 'Bravo',
+        body: 'texte de Bravo',
+        categoryId: null,
+        tags: [],
+      });
+      screen(true);
+      await edit();
+      write('tapé dans Alpha');
+      await navigate(`/resources/${B}/edit`);
+      expect(preview()).toBe('texte de Bravo');
+      await new Promise((resolve) => setTimeout(resolve, PREVIEW_DELAY_MS + 50));
+      await flush();
+      expect(preview()).toBe('texte de Bravo');
+    });
+
     it('stops listening to the width when the page is left', async () => {
       screen(true);
       await edit();

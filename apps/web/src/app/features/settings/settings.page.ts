@@ -99,7 +99,7 @@ export class SettingsPage implements OnInit {
     this.trackBackupsRead(this.backups.load());
     // Done here rather than with the router's scrolling option.
     this.arrive(true);
-    const opening = this.router.getCurrentNavigation()?.id;
+    const opening = this.router.currentNavigation()?.id;
     this.router.events
       .pipe(
         // NavigationSkipped: a second click on the link of the current address.

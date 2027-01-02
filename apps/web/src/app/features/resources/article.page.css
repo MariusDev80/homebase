@@ -32,7 +32,8 @@
     align-self: start;
     position: sticky;
     top: var(--hb-space-4);
-    max-height: calc(100vh - 2 * var(--hb-space-4));
+    /* 48px: the sound bar, when it is shown above the page. */
+    max-height: calc(100vh - 2 * var(--hb-space-4) - 48px);
     overflow-y: auto;
     /* Keeps the focus ring inside the scrolling box. */
     padding: 4px;
