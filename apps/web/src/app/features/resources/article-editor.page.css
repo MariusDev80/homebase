@@ -1,5 +1,7 @@
 :host {
   display: block;
+  /* Keeps the hidden label in the page. */
+  position: relative;
 }
 .hb-editor-body {
   width: 100%;

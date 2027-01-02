@@ -1,4 +1,6 @@
+/* Positioned: the hidden texts stay in the page instead of stretching the window. */
 .settings-page {
+  position: relative;
   max-width: 48rem;
 }
 

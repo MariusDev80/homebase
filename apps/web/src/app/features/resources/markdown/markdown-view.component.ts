@@ -90,7 +90,8 @@ function markImageParagraphs({ images }: RenderedMarkdown): void {
   styleUrl: './markdown-view.component.css',
   encapsulation: ViewEncapsulation.None,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'block' },
+  // `relative`: the hidden status stays in the page instead of stretching the window.
+  host: { class: 'block relative' },
 })
 export class MarkdownViewComponent {
   readonly source = input.required<string>();

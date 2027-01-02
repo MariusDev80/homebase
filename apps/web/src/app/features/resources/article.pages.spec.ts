@@ -767,6 +767,16 @@ describe('article pages', () => {
       expect(navigations).not.toHaveBeenCalled();
     });
 
+    it('drops the highlight when the page is left', async () => {
+      await body(A, '## Un\n\n## Deux\n\n## Trois');
+      await render(`/resources/${A}`);
+      const heading = titles('h3')[0]!;
+      await click(entries()[0]!);
+      expect(heading.classList).toContain('hb-heading-target');
+      await TestBed.inject(Router).navigateByUrl('/resources');
+      expect(heading.classList).not.toContain('hb-heading-target');
+    });
+
     it('highlights the title reached, one at a time, for two seconds', async () => {
       await body(A, '## Un\n\n## Deux\n\n## Trois');
       await render(`/resources/${A}`);
@@ -779,9 +789,13 @@ describe('article pages', () => {
         expect(lit()).toEqual([false, true, false]);
         await vi.advanceTimersByTimeAsync(HEADING_HIGHLIGHT_MS - 500);
         // A second click starts the two seconds again.
-        const remove = vi.spyOn(headings[1]!.classList, 'remove');
+        const measured: boolean[][] = [];
+        Object.defineProperty(headings[1]!, 'offsetWidth', {
+          get: () => measured.push(lit()),
+        });
         entries()[1]!.click();
-        expect(remove).toHaveBeenCalledWith('hb-heading-target');
+        // The style is read without the class: otherwise the animation would not start again.
+        expect(measured).toEqual([[false, false, false]]);
         await vi.advanceTimersByTimeAsync(HEADING_HIGHLIGHT_MS - 1);
         expect(lit()).toEqual([false, true, false]);
         await vi.advanceTimersByTimeAsync(1);
