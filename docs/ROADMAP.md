@@ -209,7 +209,7 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
 - [ ] **Lot 10 : Lanceur** (O pour la spec, S) : remplace Raccourcis et Applications, sans reprise des anciens widgets ni conversion à l'import
 - [ ] **Lot 11 : Ressources et Réglages** (S ; `docs/specs/resources-settings.md`, validée le 2027-01-02)
   - [x] (O) Spec relue contre le code par un second architecte, validée par Marius (2027-01-02)
-  - [ ] (S) S1 : Réglages en sept sections
+  - [x] (S) S1 : Réglages en sept sections
   - [ ] (S) S2 : lecture et édition des Ressources
   - [ ] (O) Revue unique des deux sous-lots
 

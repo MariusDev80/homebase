@@ -1,0 +1,35 @@
+.settings-page {
+  max-width: 48rem;
+}
+
+.settings-select {
+  margin-bottom: var(--hb-space-4);
+}
+
+.settings-nav {
+  display: none;
+}
+
+/* The window is measured, not a container: a container would move the fixed dialogs. */
+@media (min-width: 900px) {
+  .settings-page {
+    max-width: 992px;
+  }
+
+  .settings-select {
+    display: none;
+  }
+
+  .settings-layout {
+    display: grid;
+    grid-template-columns: 200px minmax(0, 768px);
+    gap: 24px;
+  }
+
+  .settings-nav {
+    position: sticky;
+    top: 0;
+    display: block;
+    align-self: start;
+  }
+}

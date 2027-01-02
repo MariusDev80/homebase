@@ -113,7 +113,7 @@ interface BackupRow {
           <div class="flex flex-wrap gap-2">
             <button
               type="button"
-              class="btn btn-primary"
+              class="btn"
               data-testid="backup-create"
               [disabled]="actionsDisabled()"
               [attr.aria-busy]="operation() === 'create'"
