@@ -3,7 +3,6 @@ import { DestroyRef, Injectable, Signal, effect, inject, signal, untracked } fro
 import {
   CLOCK,
   DataError,
-  type Clock,
   type InstantIso,
   type SoundAlert,
   type SoundAlertKey,
@@ -14,13 +13,12 @@ import { isTauriRuntime } from '../../tauri-runtime';
 import { AppLock } from '../lock/app-lock';
 import { DueRefresher } from '../time/due-refresher';
 import { addDuration, durationBetween } from '../time/zoned';
+import { GestureGuard } from './gesture-guard';
 import { SoundChanges } from './sound-changes';
 
 /** Waits of spec 5.3; DueRefresher adds 1 s to them. */
 const IDLE_WAIT_MS = 29_000;
 const RINGING_WAIT_MS = 4_000;
-/** Time during which a closing gesture is ignored after a change the user did not make. */
-export const GESTURE_SETTLE_MS = 500;
 
 export type StopResult = 'ok' | 'stop-failed' | 'close-failed';
 
@@ -32,34 +30,6 @@ export function alertKey(alert: SoundAlert): SoundAlertKey {
 
 export function keyId(key: SoundAlertKey | SoundAlert): string {
   return key.kind === 'session' ? `s|${key.id}` : `r|${key.reminderId}|${key.occurrenceKey}`;
-}
-
-/** Holding Enter or Space closes one line only: call it from `keydown`. */
-export function ignoreKeyRepeat(event: KeyboardEvent): void {
-  if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
-}
-
-/**
- * Repeated clicks on "Fermer" and "Tout fermer" (spec 5.1), shared by the bar and the list: the
- * second click of a double click is ignored, and so is any gesture just after a change that the
- * user did not make by closing (the button may have moved under the pointer).
- */
-export class GestureGuard {
-  private changedAt: InstantIso | null = null;
-
-  constructor(private readonly clock: Clock) {}
-
-  changed(): void {
-    this.changedAt = this.clock.nowIso();
-  }
-
-  accepts(event: MouseEvent): boolean {
-    if (event.detail > 1) return false;
-    if (this.changedAt === null) return true;
-    const elapsed = durationBetween(this.changedAt, this.clock.nowIso());
-    // Negative: the clock was set back, which must not freeze the buttons.
-    return elapsed < 0 || elapsed >= GESTURE_SETTLE_MS;
-  }
 }
 
 /**
@@ -208,7 +178,7 @@ export class SoundStore {
   /** Tells the guard when the lines or the ringing change for another reason than a closing. */
   private apply(next: SoundState, ownClosing = false): void {
     const previous = this.stateSignal();
-    if (!ownClosing && changedLines(previous?.alerts ?? [], next.alerts)) this.guard.changed();
+    if (!ownClosing && changedLines(previous, next)) this.guard.changed();
     this.stateSignal.set(next);
   }
 
@@ -239,7 +209,12 @@ function byDueDescending(a: SoundAlert, b: SoundAlert): number {
 }
 
 /** An item arrived or left, or started or stopped ringing. */
-function changedLines(before: readonly SoundAlert[], after: readonly SoundAlert[]): boolean {
+function changedLines(previous: SoundState | null, next: SoundState): boolean {
+  const before = previous?.alerts ?? [];
+  // Over 200 open lines, older ones move up after a closing: same total, so nothing arrived.
+  const movedUp =
+    previous !== null && previous.total > before.length && next.total === previous.total;
+  const after = movedUp ? next.alerts.slice(0, before.length) : next.alerts;
   if (before.length !== after.length) return true;
   const ringing = new Map(before.map((a) => [keyId(a), a.leftMs !== null]));
   return after.some((a) => ringing.get(keyId(a)) !== (a.leftMs !== null));

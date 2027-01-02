@@ -22,8 +22,6 @@ export interface SoundLabel {
   readonly suffix: string;
 }
 
-type ReminderAlert = Extract<SoundAlert, { kind: 'reminder' }>;
-
 /** Private-use character standing for the name while the text is translated. */
 const SLOT = '\uE000';
 const P = 'sound.';
@@ -138,7 +136,7 @@ function whenText(alert: SoundAlert, f: SoundFormat, root: 'when' | 'habitWhen')
 }
 
 /** " (09:00 Paris)": the nominal time of a reminder whose zone differs from the user's. */
-function zoneSuffix(alert: ReminderAlert, f: SoundFormat): string {
-  if (alert.timeZone === f.userZone) return '';
+export function zoneSuffix(alert: SoundAlert, f: SoundFormat): string {
+  if (alert.kind === 'session' || alert.timeZone === f.userZone) return '';
   return ` (${alert.occurrenceKey.slice(11, 16)} ${zoneCity(alert.timeZone)})`;
 }

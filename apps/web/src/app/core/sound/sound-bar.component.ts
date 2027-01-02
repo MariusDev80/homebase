@@ -1,4 +1,4 @@
-import { DOCUMENT } from '@angular/common';
+import { DOCUMENT, NgTemplateOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -15,26 +15,26 @@ import {
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
-import { CLOCK, type SoundAlert, type SoundAlertKey, type SoundState } from '../../data';
+import { type InstantIso, type SoundAlert, type SoundAlertKey, type SoundState } from '../../data';
 import { AppLock } from '../lock/app-lock';
-import { TimeDisplay } from '../time/time-display';
-import { UserTimeZone } from '../time/time-zone';
-import { toLocalDate } from '../time/zoned';
+import { durationBetween } from '../time/zoned';
+import { ignoreKeyRepeat } from './gesture-guard';
 import {
   fullLabel,
   isMissed,
   labelText,
   ringingLabel,
   shortLabel,
-  type SoundFormat,
   type SoundLabel,
 } from './sound-label';
-import { SoundStore, alertKey, ignoreKeyRepeat, keyId } from './sound.store';
+import { SoundListComponent, injectSoundFormat, type CloseLines } from './sound-list.component';
+import { SoundStore, alertKey, keyId } from './sound.store';
 
 /** Names written after "Sonne : " (spec 5.1). */
 const NAMED_MAX = 3;
 /** Time the live region stays empty before an identical announcement. */
 const ANNOUNCE_GAP_MS = 100;
+const HELD_KEYS: ReadonlySet<string> = new Set(['Enter', ' ', 'Escape']);
 
 interface Segment {
   readonly id: string;
@@ -70,7 +70,7 @@ type ErrorKey = 'stopError' | 'closeAfterStopError' | 'closeError';
  */
 @Component({
   selector: 'app-sound-bar',
-  imports: [RouterLink, TranslocoPipe],
+  imports: [NgTemplateOutlet, RouterLink, SoundListComponent, TranslocoPipe],
   host: {
     class: 'block flex-none',
     '[attr.data-sound-bar]': 'visible() ? "" : null',
@@ -133,6 +133,7 @@ type ErrorKey = 'stopError' | 'closeAfterStopError' | 'closeError';
         >
           {{ 'sound.stop' | transloco }}
         </button>
+        <ng-container [ngTemplateOutlet]="listToggle" />
       }
     </div>
 
@@ -184,6 +185,7 @@ type ErrorKey = 'stopError' | 'closeAfterStopError' | 'closeError';
             }
           </p>
         }
+        <ng-container [ngTemplateOutlet]="listToggle" />
         @if (view.keys.length > 0) {
           <button
             type="button"
@@ -227,15 +229,35 @@ type ErrorKey = 'stopError' | 'closeAfterStopError' | 'closeError';
         </a>
       </div>
     }
+
+    <ng-template #listToggle>
+      @if (total() >= 2) {
+        <button
+          type="button"
+          class="btn btn-compact flex-none"
+          data-testid="sound-list-toggle"
+          [attr.aria-expanded]="listOpen()"
+          [attr.aria-controls]="listOpen() ? 'sound-list' : null"
+          [disabled]="lock.isLocked()"
+          (keydown)="ignoreKeyRepeat($event)"
+          (click)="toggleList($event)"
+        >
+          {{ 'sound.list.show' | transloco: { total: total() } }}
+        </button>
+      }
+    </ng-template>
+
+    <!-- After the rows: the tab order is bar, list, page. -->
+    @if (listOpen()) {
+      <app-sound-list [closeLines]="closeLines" (dismissed)="hideList($event)" />
+    }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class SoundBarComponent {
   private readonly store = inject(SoundStore);
   private readonly transloco = inject(TranslocoService);
-  private readonly display = inject(TimeDisplay);
-  private readonly zone = inject(UserTimeZone);
-  private readonly clock = inject(CLOCK);
+  private readonly format = injectSoundFormat();
   private readonly document = inject(DOCUMENT);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   protected readonly lock = inject(AppLock);
@@ -265,8 +287,19 @@ export class SoundBarComponent {
   });
   protected readonly announcement = signal('');
 
+  protected readonly total = computed(() => this.store.state()?.total ?? 0);
+  /** Opened by the user only; hidden with nothing to show or while the application is locked. */
+  private readonly canList = computed(() => this.total() > 0 && !this.lock.isLocked());
+  protected readonly listOpen = linkedSignal<boolean, boolean>({
+    source: this.canList,
+    computation: (can, previous) => can && (previous?.value ?? false),
+  });
+  protected readonly closeLines: CloseLines = (event, keys) => this.close(event, keys);
+
   /** Keys already announced: a line coming back after a failure is not new. */
   private readonly known = new Set<string>();
+  /** Due time of the oldest line of a read cut at 200: what is older was open already. */
+  private horizon: InstantIso | null = null;
   private announcedMuted: boolean | null = null;
   private speaking: ReturnType<typeof setTimeout> | undefined;
 
@@ -286,11 +319,15 @@ export class SoundBarComponent {
       this.ringing();
       this.silent();
       this.muted();
+      this.listOpen();
       untracked(() => this.giveFocusBack());
     });
-    // A press elsewhere takes the focus away, even on something that cannot be focused.
+    // A press elsewhere takes the focus away, even on something that cannot be focused, and hides
+    // the list. The rows of the bar and the list are inside the host.
     const onPress = (event: Event): void => {
-      if (!this.host.nativeElement.contains(event.target as Node)) this.held = null;
+      if (this.host.nativeElement.contains(event.target as Node)) return;
+      this.held = null;
+      this.listOpen.set(false);
     };
     this.document.addEventListener('pointerdown', onPress, true);
     inject(DestroyRef).onDestroy(() => {
@@ -315,10 +352,54 @@ export class SoundBarComponent {
     else if (result === 'close-failed') this.error.set('closeAfterStopError');
   }
 
-  protected async close(event: MouseEvent, keys: readonly SoundAlertKey[]): Promise<void> {
-    if (this.lock.isLocked() || !this.store.guard.accepts(event)) return;
+  /** false when the gesture was ignored or Rust refused. */
+  protected async close(event: MouseEvent, keys: readonly SoundAlertKey[]): Promise<boolean> {
+    if (this.lock.isLocked() || !this.store.guard.accepts(event)) return false;
     this.error.set(null);
-    if (!(await this.store.close(keys))) this.error.set('closeError');
+    const closed = await this.store.close(keys);
+    if (!closed) this.error.set('closeError');
+    return closed;
+  }
+
+  protected toggleList(event: MouseEvent): void {
+    // The second click of a double click would hide what the first one opened.
+    if (event.detail <= 1) this.listOpen.update((open) => !open);
+  }
+
+  protected hideList(restoreFocus: boolean): void {
+    if (restoreFocus) {
+      this.dropKeyRepeats();
+      this.focusAfterList();
+    }
+    this.listOpen.set(false);
+  }
+
+  /**
+   * Back to "Voir la liste" or, inside an open dialog, to what had the focus there. A focus that
+   * is elsewhere on the page stays there.
+   */
+  private focusAfterList(): void {
+    const host = this.host.nativeElement;
+    const active = this.document.activeElement;
+    if (active !== null && active !== this.document.body && !host.contains(active)) return;
+    const before = this.usableBefore();
+    const target = before?.closest('[role="dialog"], [role="alertdialog"]')
+      ? before
+      : (this.toggle() ?? before ?? this.document.querySelector<HTMLElement>('main'));
+    if (!target) return;
+    target.focus();
+  }
+
+  /** The "Voir la liste" button of the row shown, if it can take the focus. */
+  private toggle(): HTMLElement | null {
+    return this.host.nativeElement.querySelector<HTMLElement>(
+      '[data-testid="sound-list-toggle"]:not(:disabled)',
+    );
+  }
+
+  private usableBefore(): HTMLElement | null {
+    const before = this.before;
+    return before?.isConnected && before.closest('[inert]') === null ? before : null;
   }
 
   protected onFocusIn(event: FocusEvent): void {
@@ -343,14 +424,18 @@ export class SoundBarComponent {
   private giveFocusBack(): void {
     const held = this.held;
     if (held === null || (held.isConnected && held.closest('.hidden') === null)) return;
-    this.held = null;
     const active = this.document.activeElement;
-    if (active !== null && active !== this.document.body && active !== held) return;
-    const before = this.before;
-    const target =
-      before?.isConnected && before.closest('[inert]') === null
-        ? before
-        : this.document.querySelector<HTMLElement>('main');
+    const taken = active !== null && active !== this.document.body && active !== held;
+    // "Voir la liste" moved to the other row (the sound ended or started): it keeps the focus.
+    // `held` is still set here, so that `before` survives this focusin.
+    const toggle = held.dataset['testid'] === 'sound-list-toggle' ? this.toggle() : null;
+    if (!taken && toggle) {
+      toggle.focus();
+      return;
+    }
+    this.held = null;
+    if (taken) return;
+    const target = this.usableBefore() ?? this.document.querySelector<HTMLElement>('main');
     if (!target) return;
     this.dropKeyRepeats();
     target.focus();
@@ -367,16 +452,17 @@ export class SoundBarComponent {
 
   private readonly onRepeat = (event: KeyboardEvent): void => {
     // A first press: nothing was held when the focus moved (a mouse closing).
-    if (!event.repeat && (event.key === 'Enter' || event.key === ' ')) {
+    if (!HELD_KEYS.has(event.key)) return;
+    if (!event.repeat) {
       this.stopDroppingRepeats();
       return;
     }
-    ignoreKeyRepeat(event);
-    if (event.defaultPrevented) event.stopPropagation();
+    event.preventDefault();
+    event.stopPropagation();
   };
 
   private readonly onRelease = (event: KeyboardEvent): void => {
-    if (event.key === 'Enter' || event.key === ' ') this.stopDroppingRepeats();
+    if (HELD_KEYS.has(event.key)) this.stopDroppingRepeats();
   };
 
   private stopDroppingRepeats(): void {
@@ -450,19 +536,6 @@ export class SoundBarComponent {
     return this.transloco.translate('sound.missed.many', { count: `${count}${cut ? '+' : ''}` });
   }
 
-  /** Read again on every state: "today" moves at midnight. */
-  private format(): SoundFormat {
-    const zone = this.zone.id();
-    return {
-      t: (key, params) => this.transloco.translate(key, params),
-      time: (instant) => this.display.formatInstant(instant, 'time'),
-      day: (instant) => toLocalDate(instant, zone),
-      date: (date, style) => this.display.formatLocalDate(date, style),
-      today: toLocalDate(this.clock.nowIso(), zone),
-      userZone: zone,
-    };
-  }
-
   /** Speaks for what the bar shows first, then for new lines, and for the mute changing. */
   private announce(state: SoundState): void {
     const first = this.announcedMuted === null;
@@ -473,8 +546,13 @@ export class SoundBarComponent {
       );
     }
     this.announcedMuted = state.muted;
-    const fresh = state.alerts.filter((a) => !this.known.has(keyId(a)));
-    for (const alert of fresh) this.known.add(keyId(alert));
+    const unknown = state.alerts.filter((a) => !this.known.has(keyId(a)));
+    for (const alert of unknown) this.known.add(keyId(alert));
+    const horizon = this.horizon;
+    const fresh = unknown.filter((a) => horizon === null || durationBetween(horizon, a.dueAt) > 0);
+    const last = state.alerts.at(-1);
+    if (state.total <= state.alerts.length) this.horizon = null;
+    else if (last) this.horizon = last.dueAt;
     if (first) {
       parts.push(...this.shownTexts(state));
     } else if (fresh.length > 0) {
