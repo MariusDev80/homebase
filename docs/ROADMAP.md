@@ -193,6 +193,11 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
   - [x] (O) Retrait des formats d'export 1 et 2 et de la configuration v1 du Calendrier (refus clair, sans rien changer ; décision de Marius du 2026-12-31)
   - [x] (Marius) Vérifications manuelles M-C-1, M-C-3, M-C-4 et M-C-5 (2027-01-01) : OK. M-C-2 reportée au lot 2 (M-R-10)
 - [ ] **Lot 2 : rappels fiables** (O pour la spec, S ; `docs/specs/reliable-reminders.md`) : sonnerie jouée par l'application pour tous les rappels, les habitudes et le Pomodoro, barre sur toutes les pages qui garde ce qui a sonné, sourdine générale avec icône sur toutes les pages, arrêt depuis n'importe quelle page, « Manqués » séparé de « Sonnés », avertissement à la fermeture ; sans notification Windows, savoir ce qui sonne dès l'ouverture de la fenêtre, sur toutes les pages (R-11)
+  - [x] (O) Spec relue deux fois contre le code par un second architecte, validée par Marius (2027-01-01) ; ajouts R-22 et R-23 (`docs/specs/sound-volume.md`) relus et validés (2027-01-02)
+  - [x] (S, revue O) Rust : R1 (migration V16, sonneries, lignes gardées), R1b (objectif de la semaine atteint), R2 (commandes de la barre), R3 (« Quitter »), R4 (retrait de `all`), V1 (volume)
+  - [x] (S, revue O) Front : F1 (barre du son, sourdine), F2 (« Manqués » et « Sonnés »), F3 (liste), F4 (nouveau rappel à l'heure actuelle), V2 (curseur et « Tester »)
+  - [x] (Marius) Premier essai du son (2027-01-02, notifications Windows coupées) : rappel et Pomodoro, fenêtre ouverte et fermée par la croix, pendant un jeu, arrêt depuis la barre et près de l'horloge, arrêt seul après une minute : OK
+  - [ ] (Marius) Vérifications manuelles restantes : `reliable-reminders.md` §14 (M-R-1 à M-R-19) et `sound-volume.md` §5 (M-R-20, M-R-21)
 - [ ] **Lot 3 : cartes** (S, revue O ; `docs/specs/widget-cards.md`, validée le 2026-12-31) : amender d'abord `DESIGN.md` (déplacement permanent, « + » vert, taille des décomptes), puis apparences, en-tête réduit, nom personnalisé, compteur, widget Heure
 - [ ] **Lot 4 : barre de tableau et mode « Modifier la disposition »** (S, revue O) ; dépend du lot 3
 - [ ] **Lot 5 : widget Tâches** (S) : actions au survol, ordre au clavier, « Annuler » pour une tâche et pour les terminées (sur le mécanisme du lot 1)
