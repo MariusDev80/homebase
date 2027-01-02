@@ -89,3 +89,22 @@
   color: var(--hb-fg-muted);
   font-style: italic;
 }
+
+/* Reading column of the article page; the preview of the editor does not have this class. */
+.hb-reading .hb-markdown {
+  font-size: var(--hb-text-md);
+}
+.hb-reading .hb-markdown :is(code, pre) {
+  font-size: var(--hb-text-base);
+}
+.hb-reading .hb-markdown > *,
+.hb-reading .hb-markdown:not(:has(> *)) {
+  max-width: 640px;
+  margin-inline: auto;
+}
+/* Code blocks and images overflow the text on both sides, up to the width of the card. */
+.hb-reading .hb-markdown > :is(pre, .hb-markdown-wide) {
+  width: fit-content;
+  min-width: min(640px, 100%);
+  max-width: min(860px, 100%);
+}

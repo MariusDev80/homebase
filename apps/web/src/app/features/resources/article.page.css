@@ -1,0 +1,55 @@
+:host {
+  display: block;
+}
+/* Reading width: 860px, plus the padding and the borders of the card. */
+.hb-article {
+  max-width: 894px;
+  margin-inline: auto;
+}
+.hb-article-outline {
+  display: none;
+}
+@media (min-width: 1240px) {
+  /* Reading width, gap and outline, centred together. */
+  .hb-article-outlined {
+    max-width: 1118px;
+  }
+  .hb-article-outlined > :not(.hb-article-body) {
+    max-width: 894px;
+  }
+  .hb-article-outlined > .hb-article-body {
+    display: grid;
+    grid-template-columns: minmax(0, 894px) 200px;
+    column-gap: 24px;
+    align-items: start;
+  }
+  .hb-article-body > .box {
+    grid-area: 1 / 1;
+  }
+  .hb-article-outline {
+    display: block;
+    grid-area: 1 / 2;
+    align-self: start;
+    position: sticky;
+    top: var(--hb-space-4);
+    max-height: calc(100vh - 2 * var(--hb-space-4));
+    overflow-y: auto;
+    /* Keeps the focus ring inside the scrolling box. */
+    padding: 4px;
+  }
+}
+.hb-outline-link {
+  display: block;
+  width: 100%;
+  min-height: 24px;
+  padding: 4px;
+  border-radius: var(--hb-radius);
+  color: var(--hb-fg-muted);
+  font-size: var(--hb-text-xs);
+  text-align: left;
+  cursor: pointer;
+}
+.hb-outline-link:hover {
+  color: var(--hb-fg);
+  background: var(--hb-bg-subtle);
+}

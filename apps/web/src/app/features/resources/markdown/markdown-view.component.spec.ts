@@ -116,6 +116,24 @@ describe('MarkdownViewComponent', () => {
     vi.restoreAllMocks();
   });
 
+  it('marks the paragraphs made of images only, which may be wider than the text', async () => {
+    const image = `![i](images/${IMAGE_ID}.webp)`;
+    await show(
+      [
+        image,
+        `${image}\n${image}`,
+        `[${image}](https://example.org)`,
+        `voir ${image}`,
+        'texte',
+      ].join('\n\n'),
+      [IMAGE],
+    );
+    const wide = [...content().querySelectorAll('p')].map((p) =>
+      p.classList.contains('hb-markdown-wide'),
+    );
+    expect(wide).toEqual([true, true, true, false, false]);
+  });
+
   it('renders into its .hb-markdown element and reports the insertion', async () => {
     await show(`# Titre\n\n![i](images/${IMAGE_ID}.webp)`, [IMAGE]);
     expect(host().classList).not.toContain('hb-markdown');

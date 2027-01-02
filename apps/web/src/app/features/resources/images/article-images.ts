@@ -20,8 +20,9 @@ interface TrackedImage {
 
 /**
  * Gives the images of one Markdown view their `blob:` address, read when they come near the screen.
- * Every address is revoked with the view, with its next rendering, and when its element leaves the
- * view (the plain text fallback does not emit `rendered`).
+ * The next rendering keeps the address of an image it still cites, one per element. Every other
+ * address is revoked with the view, with the next rendering, and when its element leaves the view
+ * (the plain text fallback does not emit `rendered`).
  */
 @Directive({ selector: 'app-markdown-view[appArticleImages]', exportAs: 'articleImages' })
 export class ArticleImages {
@@ -45,16 +46,24 @@ export class ArticleImages {
 
   /** To be called after each rendering of the view. */
   show(rendered: RenderedMarkdown): void {
-    this.releaseAll();
+    this.observer?.disconnect();
+    this.observer = null;
+    const spare = this.takeAddresses();
     const images = this.view.images();
+    const unread: TrackedImage[] = [];
     for (const { element, imageId } of rendered.images) {
       const path = images.find((image) => image.id === imageId)?.path;
       const type = path?.endsWith('.gif') ? 'image/gif' : 'image/webp';
-      this.tracked.set(element, { element, imageId, type, url: null });
+      const entry: TrackedImage = { element, imageId, type, url: null };
+      this.tracked.set(element, entry);
+      const url = spare.get(imageId)?.pop();
+      if (url === undefined) unread.push(entry);
+      else this.display(entry, url);
     }
-    if (this.tracked.size === 0) return;
+    for (const url of [...spare.values()].flat()) this.dom.revokeObjectUrl(url);
+    if (unread.length === 0) return;
     if (typeof IntersectionObserver === 'undefined') {
-      for (const entry of this.tracked.values()) void this.load(entry);
+      for (const entry of unread) void this.load(entry);
       return;
     }
     this.observer = new IntersectionObserver((seen) => this.onSeen(seen), {
@@ -62,7 +71,17 @@ export class ArticleImages {
       root: this.host.closest('main'),
       rootMargin: NEAR_SCREEN_MARGIN,
     });
-    for (const element of this.tracked.keys()) this.observer.observe(element);
+    for (const { element } of unread) this.observer.observe(element);
+  }
+
+  /** Forgets the former rendering: a read still running for it creates nothing. */
+  private takeAddresses(): Map<string, string[]> {
+    const addresses = new Map<string, string[]>();
+    for (const { imageId, url } of this.tracked.values()) {
+      if (url !== null) addresses.set(imageId, [...(addresses.get(imageId) ?? []), url]);
+    }
+    this.tracked.clear();
+    return addresses;
   }
 
   private onSeen(seen: readonly IntersectionObserverEntry[]): void {
@@ -83,7 +102,11 @@ export class ArticleImages {
       return;
     }
     if (!this.isWanted(entry)) return;
-    entry.url = this.dom.createObjectUrl(new Blob([bytes], { type: entry.type }));
+    this.display(entry, this.dom.createObjectUrl(new Blob([bytes], { type: entry.type })));
+  }
+
+  private display(entry: TrackedImage, url: string): void {
+    entry.url = url;
     entry.element.addEventListener(
       'error',
       () => {

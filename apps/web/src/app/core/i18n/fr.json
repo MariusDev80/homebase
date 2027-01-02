@@ -108,7 +108,8 @@
       "confirm": "Supprimer définitivement cet article ?",
       "cancel": "Annuler",
       "confirmRemove": "Confirmer la suppression",
-      "removeFailed": "La suppression a échoué."
+      "removeFailed": "La suppression a échoué.",
+      "outline": "Sommaire"
     },
     "editor": {
       "create": "Créer",

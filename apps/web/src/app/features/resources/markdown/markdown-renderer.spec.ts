@@ -572,3 +572,33 @@ describe('parsing deadline', () => {
     expect(() => renderMarkdown('\\*|\\*\n-|-\n\n'.repeat(50), context())).toThrow(/too slow/);
   });
 });
+
+describe('headings', () => {
+  const headings = (source: string) =>
+    renderMarkdown(source, context()).headings.map((h) => [h.level, h.text]);
+
+  it('lists the top level ones in order, with the level of their element', () => {
+    expect(headings('# Un\n\ntexte\n\n## *Deux*\n\n## Deux')).toEqual([
+      [2, 'Un'],
+      [3, 'Deux'],
+      [3, 'Deux'],
+    ]);
+  });
+
+  it('ignores an empty title, and one in a quote or a list', () => {
+    expect(headings('##\n\n> ## Cité\n\n- ## Liste\n\n## Seul')).toEqual([[3, 'Seul']]);
+  });
+
+  it('reads the text once the images are resolved', () => {
+    expect(headings(`# ![logo](images/${U1}.webp) Nom\n\n# ![x](images/nope.webp)`)).toEqual([
+      [2, 'logo Nom'],
+      [2, '[image x]'],
+    ]);
+  });
+
+  it('keeps the element of the fragment, without identifier', () => {
+    const result = renderMarkdown('# Un', context());
+    expect(result.headings[0]!.element).toBe(result.fragment.firstElementChild);
+    expect(result.headings[0]!.element.attributes).toHaveLength(0);
+  });
+});

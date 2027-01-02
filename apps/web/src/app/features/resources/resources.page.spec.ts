@@ -174,6 +174,8 @@ describe('ResourcesPage', () => {
       expect(titles()).toHaveLength(4);
       expect(one('filter-all').getAttribute('aria-current')).toBe('page');
       expect(one('resources-new').getAttribute('href')).toBe('/resources/new');
+      expect(one('resources-new').classList).toContain('btn');
+      expect(one('resources-new').classList).not.toContain('btn-primary');
     });
 
     it('says that nothing matches, and offers every article again', async () => {

@@ -14,7 +14,7 @@ import {
 import { FakeSettingsRepository } from '../../core/testing/fake-settings.repository';
 import { SYSTEM_TIME_ZONE_READER } from '../../core/time';
 import { PendingWrites } from '../../core/widgets';
-import { ArticleEditorPage } from './article-editor.page';
+import { ArticleEditorPage, PREVIEW_DELAY_MS } from './article-editor.page';
 import { CanvasImageNormalizer } from './images/canvas-image-normalizer';
 import { RESOURCE_ROUTES } from './resources.routes';
 
@@ -691,6 +691,179 @@ describe('article editor', () => {
       expect(find('editor-missing')).not.toBeNull();
       page().insertAtSelection('ajout');
       expect(area().value).toBe('à copier');
+    });
+  });
+
+  describe('side by side', () => {
+    type Listener = (event: { matches: boolean }) => void;
+    const listeners = new Set<Listener>();
+    const queries: string[] = [];
+
+    function screen(wide: boolean): void {
+      Object.defineProperty(document.defaultView, 'matchMedia', {
+        configurable: true,
+        value: (media: string) => {
+          queries.push(media);
+          return {
+            matches: wide,
+            addEventListener: (_: string, listener: Listener) => listeners.add(listener),
+            removeEventListener: (_: string, listener: Listener) => listeners.delete(listener),
+          };
+        },
+      });
+    }
+
+    async function resize(wide: boolean): Promise<void> {
+      for (const listener of listeners) listener({ matches: wide });
+      await flush();
+    }
+
+    const panel = (name: 'write' | 'preview') => query(`#article-panel-${name}`)!;
+    const preview = () => query('.hb-markdown')?.textContent?.trim();
+
+    beforeEach(() => {
+      listeners.clear();
+      queries.length = 0;
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      delete (document.defaultView as unknown as Record<string, unknown>)['matchMedia'];
+    });
+
+    it('shows the text and the preview as two named regions, without tabs', async () => {
+      screen(true);
+      await edit();
+      expect(queries).toEqual(['(min-width: 1100px)']);
+      expect(query('[role="tablist"]')).toBeNull();
+      expect(panel('write').hidden).toBe(false);
+      expect(panel('preview').hidden).toBe(false);
+      for (const [name, label] of [
+        ['write', 'Écrire'],
+        ['preview', 'Aperçu'],
+      ] as const) {
+        expect(panel(name).getAttribute('role')).toBe('region');
+        expect(panel(name).getAttribute('aria-label')).toBe(label);
+        expect(panel(name).hasAttribute('aria-labelledby')).toBe(false);
+      }
+      expect(query('app-markdown-view')).not.toBeNull();
+    });
+
+    it('keeps the same text field, its value and its selection across widths and tabs', async () => {
+      screen(false);
+      await edit();
+      const field = area();
+      write('un deux trois', 3, 7);
+      for (const wide of [true, false, true, false]) {
+        await resize(wide);
+        expect(area()).toBe(field);
+        expect(field.value).toBe('un deux trois');
+        expect(selection()).toEqual([3, 7]);
+      }
+      expect(panel('write').getAttribute('role')).toBe('tabpanel');
+      expect(panel('write').getAttribute('aria-labelledby')).toBe('article-tab-write');
+      expect(panel('write').hasAttribute('aria-label')).toBe(false);
+      await click(one('tab-preview'));
+      await click(one('tab-write'));
+      expect(area()).toBe(field);
+      expect(selection()).toEqual([3, 7]);
+    });
+
+    it('goes on with an image being added while the width changes', async () => {
+      let release!: () => void;
+      normalize.mockImplementationOnce(
+        () => new Promise((resolve) => (release = () => resolve(new Uint8Array([9])))),
+      );
+      screen(true);
+      await edit();
+      const field = area();
+      await choose(file('a.png'));
+      await resize(false);
+      await click(one('tab-preview'));
+      await resize(true);
+      await resize(false);
+      expect(one('image-adding').textContent).toContain('Ajout');
+      // The focus was outside the preview: back to the text, then hidden again.
+      await click(one('tab-preview'));
+      release();
+      await flush();
+      expect(panel('write').hidden).toBe(true);
+      expect(area()).toBe(field);
+      expect(field.value).toBe(`![a](${stored(A)!.images[0]!.path})`);
+    });
+
+    it('selects the tab that had the focus when becoming narrow', async () => {
+      screen(true);
+      await edit();
+      write('[Bravo](resources/x) [ici](https://example.org)');
+      await resize(true);
+      await new Promise((resolve) => setTimeout(resolve, PREVIEW_DELAY_MS + 50));
+      await flush();
+      const link = query<HTMLElement>('.hb-markdown [role="link"]')!;
+      link.focus();
+      await resize(false);
+      expect(one('tab-preview').getAttribute('aria-selected')).toBe('true');
+      expect(document.activeElement).toBe(link);
+      await resize(true);
+      query<HTMLInputElement>('#article-title')!.focus();
+      await resize(false);
+      expect(one('tab-write').getAttribute('aria-selected')).toBe('true');
+    });
+
+    it('moves the focus of a tab to the text when becoming wide', async () => {
+      screen(false);
+      await edit();
+      await click(one('tab-preview'));
+      expect(document.activeElement).toBe(one('tab-preview'));
+      await resize(true);
+      expect(document.activeElement).toBe(area());
+
+      await resize(false);
+      const title = query<HTMLInputElement>('#article-title')!;
+      title.focus();
+      await resize(true);
+      expect(document.activeElement).toBe(title);
+    });
+
+    it('updates the preview only after a pause in the typing', async () => {
+      screen(true);
+      await edit();
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const pause = async (ms: number) => {
+        await vi.advanceTimersByTimeAsync(ms);
+        harness.detectChanges();
+      };
+      write('un');
+      await pause(PREVIEW_DELAY_MS - 1);
+      expect(preview()).toBe('');
+      write('un deux');
+      await pause(PREVIEW_DELAY_MS - 1);
+      expect(preview()).toBe('');
+      await pause(1);
+      expect(preview()).toBe('un deux');
+      expect(PREVIEW_DELAY_MS).toBe(300);
+    });
+
+    it('shows the text at once on loading and on becoming wide', async () => {
+      await repository.updateArticle(A, {
+        title: 'Alpha',
+        body: 'déjà là',
+        categoryId: null,
+        tags: [],
+      });
+      screen(false);
+      await edit();
+      write('tapé à l’étroit');
+      await resize(true);
+      expect(preview()).toBe('tapé à l’étroit');
+    });
+
+    it('stops listening to the width when the page is left', async () => {
+      screen(true);
+      await edit();
+      expect(listeners.size).toBe(1);
+      await navigate('/resources');
+      expect(listeners.size).toBe(0);
     });
   });
 });

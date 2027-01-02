@@ -18,9 +18,11 @@ import { ResourceStore } from '../../core/resources/resource.store';
 import { TimeDisplay } from '../../core/time/time-display';
 import { DataError } from '../../data';
 import type { ResourceArticle } from '../../data/resources';
+import { articleOutline, type OutlineEntry } from './article-outline';
 import { popTrail, pushTrail, trailState } from './article-trail';
 import { ArticleImages } from './images/article-images';
 import { injectArticleTrail } from './inject-article-trail';
+import type { RenderedHeading, RenderedMarkdown } from './markdown/markdown-renderer';
 import { MarkdownViewComponent } from './markdown/markdown-view.component';
 
 type State = 'loading' | 'ready' | 'absent' | 'error' | 'unavailable';
@@ -33,6 +35,7 @@ type State = 'loading' | 'ready' | 'absent' | 'error' | 'unavailable';
   selector: 'app-article-page',
   imports: [RouterLink, TranslocoPipe, MarkdownViewComponent, ArticleImages],
   templateUrl: './article.page.html',
+  styleUrl: './article.page.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ArticlePage {
@@ -50,6 +53,7 @@ export class ArticlePage {
   protected readonly confirming = signal(false);
   protected readonly busy = signal(false);
   protected readonly removeFailed = signal(false);
+  protected readonly outline = signal<readonly OutlineEntry<RenderedHeading>[]>([]);
   protected readonly trail = injectArticleTrail();
   protected readonly editState = computed(() => trailState(this.trail()));
 
@@ -78,6 +82,7 @@ export class ArticlePage {
     this.id = id;
     this.state.set('loading');
     this.article.set(null);
+    this.outline.set([]);
     this.confirming.set(false);
     this.removeFailed.set(false);
     this.busy.set(false);
@@ -96,6 +101,18 @@ export class ArticlePage {
     this.article.set(article);
     this.state.set(article === null ? 'absent' : 'ready');
     if (article !== null) this.showTop();
+  }
+
+  protected showOutline(rendered: RenderedMarkdown): void {
+    this.outline.set(articleOutline(rendered.headings));
+  }
+
+  /** Neither the address nor the history changes: the headings have no anchor. */
+  protected goToSection(heading: HTMLElement): void {
+    if (!this.element.contains(heading)) return;
+    heading.setAttribute('tabindex', '-1');
+    heading.scrollIntoView?.({ block: 'start', behavior: 'instant' });
+    heading.focus({ preventScroll: true });
   }
 
   /** Internal link of the body. A link to this article only goes back to its top. */

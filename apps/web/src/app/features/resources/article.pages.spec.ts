@@ -702,4 +702,89 @@ describe('article pages', () => {
       expect(one('editor-absent').textContent).toContain("Cet article n'existe plus");
     });
   });
+
+  describe('table of contents', () => {
+    const entries = () => [
+      ...el.querySelectorAll<HTMLButtonElement>('[data-testid="article-outline-entry"]'),
+    ];
+    const listed = () =>
+      entries().map((e) => (e.closest('li')!.classList.contains('pl-3') ? '>' : '') + e.title);
+    const titles = (selector: string) => [
+      ...el.querySelectorAll<HTMLElement>(`.hb-markdown > ${selector}`),
+    ];
+    const body = (id: string, text: string) =>
+      repository.updateArticle(id, {
+        title: id === A ? 'Alpha' : 'Bravo',
+        body: text,
+        categoryId: null,
+        tags: [],
+      });
+
+    it('lists the sections and the level below, before the article', async () => {
+      await body(A, '# Un\n\n## Détail\n\n### Trop bas\n\n# Deux\n\n# Trois');
+      await render(`/resources/${A}`);
+      expect(listed()).toEqual(['Un', '>Détail', 'Deux', 'Trois']);
+      const nav = one('article-outline');
+      expect(nav.localName).toBe('nav');
+      expect(nav.textContent).toContain('Sommaire');
+      expect(
+        nav.compareDocumentPosition(query('app-markdown-view')!) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    });
+
+    it('lists nothing for two sections', async () => {
+      await body(A, '## Un\n\n### a\n\n### b\n\n## Deux');
+      await render(`/resources/${A}`);
+      expect(find('article-outline')).toBeNull();
+    });
+
+    it('counts under a lone title, without the empty or quoted ones', async () => {
+      await body(A, '# Titre\n\n## Un\n\n##\n\n> ## Cité\n\n## Deux\n\n## Trois');
+      await render(`/resources/${A}`);
+      expect(listed()).toEqual(['Un', 'Deux', 'Trois']);
+    });
+
+    it('gives the focus to the right title, without touching the address or the history', async () => {
+      await body(A, '## Même\n\n## Même\n\n## Fin');
+      await render(`/resources/${A}`);
+      const headings = titles('h3');
+      const scrolled: Element[] = [];
+      for (const heading of headings) heading.scrollIntoView = () => void scrolled.push(heading);
+      const location = TestBed.inject(Location);
+      const before = [url(), location.path(), history.length, JSON.stringify(location.getState())];
+      const navigations = vi.spyOn(TestBed.inject(Router), 'navigateByUrl');
+
+      await click(entries()[1]!);
+      expect(document.activeElement).toBe(headings[1]);
+      expect(headings[1]!.getAttribute('tabindex')).toBe('-1');
+      await click(entries()[0]!);
+      expect(document.activeElement).toBe(headings[0]);
+      expect(scrolled).toEqual([headings[1], headings[0]]);
+      expect([url(), location.path(), history.length, JSON.stringify(location.getState())]).toEqual(
+        before,
+      );
+      expect(navigations).not.toHaveBeenCalled();
+    });
+
+    it('ignores a title that is no longer in the page', async () => {
+      await body(A, '## Un\n\n## Deux\n\n## Trois');
+      await render(`/resources/${A}`);
+      const heading = titles('h3')[0]!;
+      heading.remove();
+      await click(entries()[0]!);
+      expect(heading.hasAttribute('tabindex')).toBe(false);
+    });
+
+    it('is emptied when another article is loaded', async () => {
+      await body(A, '## Un\n\n## Deux\n\n## Trois');
+      await render(`/resources/${A}`);
+      expect(entries()).toHaveLength(3);
+      const held = hold('getArticle');
+      await navigate(`/resources/${B}`);
+      expect(find('article-outline')).toBeNull();
+      held[0]!.release();
+      await flush();
+      expect(find('article-outline')).toBeNull();
+    });
+  });
 });

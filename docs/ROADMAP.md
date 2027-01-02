@@ -210,7 +210,7 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
 - [ ] **Lot 11 : Ressources et Réglages** (S ; `docs/specs/resources-settings.md`, validée le 2027-01-02)
   - [x] (O) Spec relue contre le code par un second architecte, validée par Marius (2027-01-02)
   - [x] (S) S1 : Réglages en sept sections
-  - [ ] (S) S2 : lecture et édition des Ressources
+  - [x] (S) S2 : lecture et édition des Ressources
   - [ ] (O) Revue unique des deux sous-lots
 
 **Sortie** : rien ne se perd, aucun rappel ne rate en silence, l'application s'ouvre sur l'accueil.

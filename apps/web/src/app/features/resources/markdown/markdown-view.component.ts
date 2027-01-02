@@ -34,6 +34,14 @@ interface Warning {
   readonly verdict: Exclude<LinkVerdict, 'trusted'>;
 }
 
+/** A paragraph made of images only may be wider than the text (spec resources-settings, 6). */
+function markImageParagraphs({ images }: RenderedMarkdown): void {
+  for (const { element } of images) {
+    const paragraph = element.closest('p');
+    if (paragraph?.textContent?.trim() === '') paragraph.classList.add('hb-markdown-wide');
+  }
+}
+
 /** Sanitised view of an article body. Links are activated here: none has an address in the DOM. */
 @Component({
   selector: 'app-markdown-view',
@@ -205,6 +213,7 @@ export class MarkdownViewComponent {
       return;
     }
     this.links = result.links;
+    markImageParagraphs(result);
     content.replaceChildren(result.fragment);
     this.rendered.emit(result);
   }

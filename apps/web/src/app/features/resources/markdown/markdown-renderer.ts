@@ -19,10 +19,19 @@ export interface MarkdownContext {
   readonly missingArticle: (text: string) => string;
 }
 
+export interface RenderedHeading {
+  readonly element: HTMLElement;
+  /** 2 to 6: the level of the element. */
+  readonly level: number;
+  readonly text: string;
+}
+
 export interface RenderedMarkdown {
   readonly fragment: DocumentFragment;
   readonly links: ReadonlyMap<Element, ResourceLink>;
   readonly images: readonly { readonly element: HTMLImageElement; readonly imageId: string }[];
+  /** Top level headings with a text, in order: one in a quote or a list is not a section. */
+  readonly headings: readonly RenderedHeading[];
 }
 
 /** Class of the text that stands for a missing image or article. */
@@ -195,7 +204,20 @@ export function sanitizeRendered(markup: string, context: MarkdownContext): Rend
   for (const [element, link] of links) {
     if (link.kind === 'external') links.set(element, { ...link, text: visibleText(element) });
   }
-  return { fragment, links, images };
+  return { fragment, links, images, headings: topHeadings(fragment) };
+}
+
+function topHeadings(fragment: DocumentFragment): RenderedHeading[] {
+  const headings: RenderedHeading[] = [];
+  for (const element of fragment.children) {
+    const level = /^h([2-6])$/.exec(element.localName)?.[1];
+    if (level === undefined) continue;
+    const text = visibleText(element).replace(INVISIBLE_CHARS, '').trim();
+    if (text !== '') {
+      headings.push({ element: element as HTMLElement, level: Number(level), text });
+    }
+  }
+  return headings;
 }
 
 /** Turns a sanitised `a` into an inert element with a known target, or removes it. */

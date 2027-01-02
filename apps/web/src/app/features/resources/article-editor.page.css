@@ -8,3 +8,20 @@
   resize: vertical;
   font-family: var(--hb-font-mono);
 }
+.hb-editor-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 16px;
+}
+.hb-editor-columns .hb-editor-body,
+.hb-editor-preview {
+  /* Over the inline height left by a resize made while narrow. */
+  height: max(70vh, 20rem) !important;
+}
+.hb-editor-columns .hb-editor-body {
+  resize: none;
+}
+.hb-editor-preview {
+  overflow-y: auto;
+}
