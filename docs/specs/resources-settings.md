@@ -136,30 +136,40 @@ La table est une `Map`. Un fragment inconnu (`constructor` compris) n'atteint ja
 
 ## 6. Sous-lot S2 : Ressources
 
-**Colonne de lecture**
+**Mise en page d'un article** (amendée le 2027-01-02 après l'essai de Marius ; page de lecture **et** aperçu de l'éditeur)
 
-- L'article garde sa carte. Zone de lecture : 894 px au plus (860 + marges 2 × 16 + bordures), centrée. Les liens de retour, le titre, les actions, les métadonnées et les messages prennent la même largeur.
-- La page pose la classe `hb-reading` sur `<app-markdown-view>`. Les règles vivent dans `markdown-view.component.css` et ne touchent pas l'aperçu de l'éditeur :
-  - texte en 16 px (`--hb-text-md`), code en 14 px ; `h2` et `h3` inchangés (20 et 16 px), `h4` à `h6` suivent le texte ;
-  - chaque enfant direct de `.hb-markdown` : 640 px au plus, centré. 640 px donnent environ 85 caractères en Segoe UI (estimation, à mesurer en M-4) ;
-  - `pre` de premier niveau et paragraphe fait seulement d'images : `width: fit-content`, entre `min(640px, 100%)` et `min(860px, 100%)`. Un petit bloc reste aligné sur le texte, un grand déborde des deux côtés, puis le code défile dans son cadre ;
-  - repli en texte brut (aucun élément enfant) : 640 px aussi.
+- Un seul bord gauche, à 32 px du bord de la carte : titres, texte, listes, citations, code, tableaux et images. Rien n'est centré dans la carte. Marge de 32 px à droite aussi : 16 px de `box-body` et 16 px posés par `markdown-view.component.css`.
+- Texte en **17 px**, colonne de **720 px** au plus : 85 à 90 caractères en Segoe UI (à mesurer en M-4). Code en 14 px. `h2` en 20 px, `h3` en 18 px pour rester au-dessus du texte, `h4` à `h6` comme le texte.
+- Blocs de code, tableaux et paragraphes faits seulement d'images, au premier niveau : alignés à gauche, étendus vers la droite selon leur contenu, **860 px** au plus ; au-delà, code et tableaux défilent dans leur cadre. Un bloc de code fait au moins la largeur du texte. Une petite image garde sa taille réelle, une grande est réduite. Dans une liste ou une citation, ils restent dans la colonne.
+- Les règles valent pour tout `.hb-markdown`, repli en texte brut compris ; la classe `hb-reading` disparaît.
+- Page de lecture : carte de **926 px** au plus (860 + 2 × 32 + bordures). Les liens de retour, le titre, les actions, les métadonnées et les messages prennent la même largeur.
 - Le paragraphe d'images reçoit une classe fixe si son texte est vide et s'il contient au moins une image. Elle est posée par `MarkdownViewComponent.render`, à partir de `result.images`, **pas** par `sanitizeRendered` : ses tests (X13) refusent toute classe sur un `p`. `SANITIZE_CONFIG` ne change pas.
-- Restent à 640 px : tableaux (ils défilent), code ou image dans une liste ou une citation, image au milieu d'un texte.
+
+**Blocs de code : barre et « Copier »**
+
+- Chaque bloc, même dans une liste, est placé dans un cadre : une barre fine (langage à gauche s'il est indiqué, bouton à droite, toujours visible), puis le `pre`, qui défile seul.
+- La barre est créée avec `createElement` par `MarkdownViewComponent.render`, **après** l'assainissement, et son écouteur est posé directement sur le bouton créé. Aucun sélecteur ne cherche un bouton dans le contenu : un article, qui ne peut produire ni `button`, ni `div`, ni classe, ne peut ni le créer ni le modifier.
+- `RenderedMarkdown` gagne `codeBlocks: { element: HTMLPreElement; language: string | null }[]`. L'assainissement retire la classe `language-…` : le langage vient d'une liste relevée par le rendu de `marked`, dans l'ordre du document, et rapprochée des `pre`. Si les deux nombres diffèrent, aucun langage n'est affiché. C'est le premier mot après les ```, sans caractères invisibles, 40 caractères au plus, posé par `textContent` et isolé (`unicode-bidi: isolate`).
+- Texte copié : celui du `code` affiché, lu au rendu, sans la fin de ligne que le rendu ajoute. Le rendu de `code` en ajoute toujours exactement une, pour qu'un bloc finissant par une ligne vide soit rendu à l'identique.
+- `navigator.clipboard.writeText` : écriture seule, au clic. Ni plugin, ni permission Tauri, ni lecture du presse-papiers. API absente ou refus : échec affiché.
+- Libellé du bouton : « Copier », puis « Copié » 2 s ou « Échec de la copie » 5 s, puis « Copier ». Largeur minimale fixe, focus gardé. Un second clic relance la copie ; une réponse dépassée, ou venue d'un rendu précédent, est ignorée. Les minuteries sont annulées à chaque rendu et à la destruction.
+- Lecteur d'écran : une zone `role="status"` masquée, hors du contenu, annonce « Code copié » ou « Impossible de copier le code ». Elle est vidée puis remplie, pour qu'une seconde copie soit annoncée aussi.
 
 **Sommaire de l'article**
 
 - `RenderedMarkdown` gagne `headings: readonly { element: HTMLElement; level: number; text: string }[]` : les titres enfants directs, dans l'ordre, sans ceux dont le texte est vide. Le texte vient de `visibleText`, lu une fois les images résolues.
 - `article-outline.ts` (nouveau, pur) : une **section** est un titre du niveau le plus haut qui a **au moins deux titres** dans l'article (Q3) : un seul `#` puis cinq `##` comptent cinq sections. Les titres plus hauts ne sont pas listés. À partir de trois sections, on liste ces titres et ceux du niveau juste en dessous, en retrait. Sinon, liste vide.
-- Affiché à partir de **1 240 px** de fenêtre : 894 + 24 + 200 = 1 118 px, plus la barre latérale, les marges et la barre de défilement (environ 95 px). La fenêtre par défaut (1 280 px) l'affiche. En dessous : rien (`display: none`, CSS), sans remplaçant. L'ensemble zone de lecture et sommaire est centré.
+- Affiché à partir de **1 260 px** de fenêtre : 926 + 24 + 200 = 1 150 px, plus la barre latérale, les marges et la barre de défilement (environ 95 px). La fenêtre par défaut (1 280 px) l'affiche. En dessous : rien (`display: none`, CSS), sans remplaçant. L'ensemble zone de lecture et sommaire est centré.
 - `<nav>` titré « Sommaire », collant (`self-start`), avec son propre défilement s'il dépasse la fenêtre. Placé avant l'article dans la page : on l'atteint au clavier sans traverser tout le texte.
-- Des `<button>`, car il n'y a pas d'adresse. 24 px de haut au moins, texte inséré par interpolation, deux lignes au plus avec le titre complet en `title`. Au clic : le titre reçoit `tabindex="-1"`, monte en haut de la zone et prend le focus. Sans animation. Ni l'adresse, ni l'historique, ni « Retour à l'article précédent » ne changent.
+- Des `<button>`, car il n'y a pas d'adresse. 24 px de haut au moins, texte inséré par interpolation, deux lignes au plus avec le titre complet en `title`. Au clic : le titre reçoit `tabindex="-1"`, monte en haut de la zone et prend le focus. Le défilement n'est pas animé. Ni l'adresse, ni l'historique, ni « Retour à l'article précédent » ne changent.
+- Le titre visé reçoit un fond `--hb-accent-subtle` qui s'estompe en 2 s. Recliquer relance l'effet ; un seul titre surligné à la fois. Avec `prefers-reduced-motion`, le fond reste fixe puis est retiré au bout de 2 s.
 - La liste est vidée au chargement d'un article et refaite à chaque `(rendered)`. Un titre qui n'est plus dans la page est ignoré. Pas de suivi de la section en cours : non demandé.
 
 **Éditeur**
 
 - Un signal `wide` suit `matchMedia('(min-width: 1100px)')` : la fenêtre, comme ailleurs. À 1 100 px, chaque colonne fait environ 490 px. Sans `matchMedia` (tests), les onglets restent. L'écouteur est retiré à la destruction.
 - **Large** : deux colonnes égales, écart de 16 px, sur toute la largeur de la page. Les onglets ne sont pas rendus. Les panneaux deviennent des `role="region"` nommés « Écrire » et « Aperçu » (`aria-label`, sans `aria-labelledby` vers un onglet absent). Zone de texte et aperçu font 70 % de la hauteur de la fenêtre (20 rem au moins) et défilent chacun de leur côté ; la zone de texte n'est plus redimensionnable, et sa hauteur l'emporte sur celle, posée en ligne, d'un redimensionnement fait à l'étroit. Pas de défilement synchronisé.
+- En large, la zone de texte et l'aperçu commencent et finissent à la même hauteur : trois rangées communes (`subgrid`), avec les boutons et leurs messages au-dessus, texte et aperçu au milieu, compteur, erreur et « Aide Markdown » en dessous. Ouvrir l'aide ou afficher une erreur ne décale pas les deux zones l'une par rapport à l'autre.
 - **Étroit** : les onglets d'aujourd'hui, inchangés.
 - La zone de texte est le **même élément** dans les deux cas, seulement cachée : texte, curseur et annulation (Ctrl+Z) restent. Les envois d'images appartiennent au brouillon (`uploads`), pas à l'affichage : ils continuent, et l'image s'insère même si la zone est cachée.
 - Passage de large à étroit : onglet « Aperçu » si le focus y était, sinon « Écrire ». D'étroit à large : si le focus était sur un onglet, il va à la zone de texte. Dans les deux sens, le focus est lu avant le nouveau rendu. `keepFocus` (ligne 469) traite le mode large comme l'onglet « Écrire ».
@@ -177,12 +187,15 @@ La table est une `Map`. Un fragment inconnu (`constructor` compris) n'atteint ja
 - CA-14 Changer de largeur ou d'onglet garde le même élément de saisie, sa valeur, sa sélection et un envoi d'image en cours.
 - CA-15 Large : une frappe ne provoque pas de rendu avant 300 ms de pause, et une image déjà affichée n'est pas relue, même citée deux fois. Aucune adresse `blob:` ne reste après la page.
 - CA-16 « Nouvel article » n'a pas `btn-primary`.
+- CA-17 Chaque bloc de code a une barre et un seul bouton ; le langage est affiché s'il est indiqué, absent sinon. Un article qui contient le HTML d'un bouton, d'une barre ou d'une classe n'obtient que du texte.
+- CA-18 Le texte copié est exact : `<`, `&`, accents, tabulations, lignes vides au début et à la fin, sans langage ni libellé. « Copié » 2 s puis « Copier » ; refus et API absente disent l'échec ; les deux sont annoncés. Un nouveau rendu pendant une copie ne change pas le nouveau bouton.
+- CA-19 Un clic du sommaire surligne le titre visé, pas les autres ; après 2 s, plus de surlignage ; recliquer le relance.
 
 **Tests** : `npx ng test --no-watch --include=src/app/features/resources`, puis les mêmes commandes qu'en S1.
 
 ## 7. `DESIGN.md`, par section
 
-- §3, Boutons, Primaire : retirer « Nouvel article » et « Créer une sauvegarde » des exceptions. Article : ajouter la colonne de 640 px en 16 px, la largeur de 860 px et le sommaire.
+- §3, Boutons, Primaire : retirer « Nouvel article » et « Créer une sauvegarde » des exceptions. Article : ajouter la mise en page du §6, la barre « Copier » et le sommaire.
 - §3, nouvelle puce **Page à sections** : sommaire de 200 px, liste déroulante sous 900 px. §5 : les pages mesurent la fenêtre, les widgets leur carte.
 
 ## 8. Vérifications manuelles
@@ -190,9 +203,9 @@ La table est une `Map`. Un fragment inconnu (`constructor` compris) n'atteint ja
 - M-1 Depuis RSS, Services, Applications, la sourdine et la corbeille, ouvrir chaque lien des Réglages : bonne section, bon bloc visible. Cliquer deux fois. Revenir avec Alt+Gauche.
 - M-2 Commencer un accès réseau, aller dans Apparence, revenir : la saisie est là.
 - M-3 Fenêtre de 800 × 600, puis 900 et 1 280 px : liste déroulante, puis sommaire ; rien ne déborde.
-- M-4 Lire un long article avec du code et une grande image : environ 85 caractères par ligne au plus, code et image plus larges, sommaire à droite, disparu sous 1 240 px.
-- M-5 Éditer en passant plusieurs fois sous 1 100 px : texte, curseur et Ctrl+Z intacts ; ajouter une image pendant le passage. En large, taper : les images de l'aperçu ne clignotent pas et il garde son défilement.
-- M-6 Tout au clavier, modes clair et sombre, animations réduites. Les 12 teintes ne concernent pas ces pages.
+- M-4 Lire un long article avec du code et une grande image : 85 à 90 caractères par ligne, code et image plus larges, sommaire à droite, disparu sous 1 260 px. Un seul bord gauche, à 32 px ; petite image à sa taille réelle ; titre visé surligné puis estompé.
+- M-5 Éditer en passant plusieurs fois sous 1 100 px : texte, curseur et Ctrl+Z intacts ; ajouter une image pendant le passage. En large, les deux zones sont alignées en haut et en bas ; taper : les images de l'aperçu ne clignotent pas et il garde son défilement.
+- M-6 « Copier » à la souris et au clavier, puis coller dans le Bloc-notes : texte identique. Tout au clavier, modes clair et sombre, animations réduites. Les 12 teintes ne concernent pas ces pages.
 
 ## 9. Risques
 
@@ -206,3 +219,4 @@ La table est une `Map`. Un fragment inconnu (`constructor` compris) n'atteint ja
 - **Q2** Oui : « Nouvel article » et « Créer une sauvegarde » en boutons ordinaires, bloc « Démarrage ».
 - **Q3** Oui : compter au niveau le plus haut qui a au moins deux titres.
 - **Q4** Sans ancre, la page s'ouvre sur Apparence. Une section cachée est absente du clavier et du lecteur d'écran. Sauvegardes et Corbeille relisent leur liste quand on y revient.
+- **Q5 Après l'essai** (2027-01-02) : bord gauche unique à 32 px, texte de 17 px sur 720 px, aperçu comme l'article, colonnes de l'éditeur alignées, bouton « Copier », titre surligné depuis le sommaire (§6).

@@ -316,7 +316,8 @@ Raccourcis et Applications deviennent un seul widget, qui mélange sites et prog
 
 **Ressources**
 
-- Un article se lit dans une colonne centrée de 640 px, en texte de 16 px. Le code et les images peuvent aller jusqu’à 860 px.
+- Un article se lit dans une colonne de 720 px au plus, en texte de 17 px, avec un seul bord gauche à 32 px du bord de la carte. Le code, les tableaux et les images peuvent s’étendre vers la droite jusqu’à 860 px.
+- Chaque bloc de code a un bouton « Copier » toujours visible.
 - Un sommaire apparaît à droite à partir de trois sections, si la fenêtre a la place.
 - L’éditeur garde sa propre largeur : texte et aperçu côte à côte à partir de 1 100 px, onglets en dessous.
 
@@ -329,7 +330,7 @@ Raccourcis et Applications deviennent un seul widget, qui mélange sites et prog
 
 **C’est fini quand**
 
-- Une ligne d’article ne dépasse pas environ 85 caractères.
+- Une ligne d’article ne dépasse pas environ 90 caractères.
 - Un lien « Autoriser dans les Réglages » ouvre directement la bonne section.
 - Tous les réglages des dix blocs actuels se retrouvent dans les sept sections.
 
