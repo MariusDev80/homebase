@@ -211,7 +211,8 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
   - [x] (O) Spec relue contre le code par un second architecte, validée par Marius (2027-01-02)
   - [x] (S) S1 : Réglages en sept sections
   - [x] (S) S2 : lecture et édition des Ressources
-  - [ ] (O) Revue unique des deux sous-lots
+  - [x] (O) Revue unique des deux sous-lots (2027-01-02 : OK, quatre petits points corrigés)
+  - [ ] (Marius) Vérifications manuelles M-1 à M-6
 
 **Sortie** : rien ne se perd, aucun rappel ne rate en silence, l'application s'ouvre sur l'accueil.
 
