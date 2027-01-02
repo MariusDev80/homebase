@@ -33,6 +33,12 @@ export const COPY_FAILED_LABEL_MS = 5_000;
 /** The status is emptied, then filled after this pause, so that it is announced again. */
 export const ANNOUNCE_DELAY_MS = 100;
 
+const COPY_ICONS = {
+  copy: 'pi pi-clipboard',
+  copied: 'pi pi-check text-success',
+  copyFailed: 'pi pi-exclamation-triangle text-danger',
+} as const;
+
 type ExternalLink = Extract<ResourceLink, { kind: 'external' }>;
 
 interface Warning {
@@ -113,7 +119,7 @@ export class MarkdownViewComponent {
   protected readonly openFailed = signal(false);
   protected readonly announcement = signal('');
   private announceTimer: ReturnType<typeof setTimeout> | undefined;
-  /** Timers putting back the label of the copy buttons. */
+  /** Timers putting back the icon of the copy buttons. */
   private readonly labelTimers = new Map<HTMLButtonElement, ReturnType<typeof setTimeout>>();
   /** Last copy asked by each button: a late answer to a former one is ignored. */
   private readonly copyAttempts = new WeakMap<HTMLButtonElement, number>();
@@ -254,8 +260,11 @@ export class MarkdownViewComponent {
     }
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = 'btn btn-compact hb-code-copy';
-    button.textContent = this.label('copy');
+    button.className = 'btn btn-invisible btn-icon btn-compact hb-code-copy';
+    const icon = document.createElement('i');
+    icon.setAttribute('aria-hidden', 'true');
+    button.append(icon);
+    this.showCopyState(button, 'copy');
     button.addEventListener('click', () => void this.copyCode(button, text));
     bar.append(button);
     element.replaceWith(frame);
@@ -274,16 +283,23 @@ export class MarkdownViewComponent {
       copied = false;
     }
     if (generation !== this.generation || this.copyAttempts.get(button) !== attempt) return;
-    button.textContent = this.label(copied ? 'copied' : 'copyFailed');
+    this.showCopyState(button, copied ? 'copied' : 'copyFailed');
     clearTimeout(this.labelTimers.get(button));
     this.labelTimers.set(
       button,
       setTimeout(
-        () => (button.textContent = this.label('copy')),
+        () => this.showCopyState(button, 'copy'),
         copied ? COPIED_LABEL_MS : COPY_FAILED_LABEL_MS,
       ),
     );
     this.announce(this.label(copied ? 'codeCopied' : 'codeCopyFailed'));
+  }
+
+  private showCopyState(button: HTMLButtonElement, state: keyof typeof COPY_ICONS): void {
+    const name = this.label(state);
+    button.title = name;
+    button.setAttribute('aria-label', name);
+    if (button.firstElementChild) button.firstElementChild.className = COPY_ICONS[state];
   }
 
   private announce(message: string): void {

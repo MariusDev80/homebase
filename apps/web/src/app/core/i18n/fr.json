@@ -177,7 +177,7 @@
     "markdown": {
       "missingImage": "image introuvable",
       "missingArticle": "article introuvable",
-      "copy": "Copier",
+      "copy": "Copier le code",
       "copied": "Copié",
       "copyFailed": "Échec de la copie",
       "codeCopied": "Code copié",

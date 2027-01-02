@@ -152,7 +152,7 @@ La table est une `Map`. Un fragment inconnu (`constructor` compris) n'atteint ja
 - `RenderedMarkdown` gagne `codeBlocks: { element: HTMLPreElement; language: string | null }[]`. L'assainissement retire la classe `language-…` : le langage vient d'une liste relevée par le rendu de `marked`, dans l'ordre du document, et rapprochée des `pre`. Si les deux nombres diffèrent, aucun langage n'est affiché. C'est le premier mot après les ```, sans caractères invisibles, 40 caractères au plus, posé par `textContent` et isolé (`unicode-bidi: isolate`).
 - Texte copié : celui du `code` affiché, lu au rendu, sans la fin de ligne que le rendu ajoute. Le rendu de `code` termine toujours le contenu par exactement une fin de ligne ; `marked` en met déjà une de trop quand le bloc finit par des lignes vides, elle est retirée d'abord.
 - `navigator.clipboard.writeText` : écriture seule, au clic. Ni plugin, ni permission Tauri, ni lecture du presse-papiers. API absente ou refus : échec affiché.
-- Libellé du bouton : « Copier », puis « Copié » 2 s ou « Échec de la copie » 5 s, puis « Copier ». Largeur minimale fixe, focus gardé. Un second clic relance la copie ; une réponse dépassée, ou venue d'un rendu précédent, est ignorée. Les minuteries sont annulées à chaque rendu et à la destruction.
+- Bouton : icône `pi-clipboard` seule, tout à droite, toujours visible, 28 × 28 px, atténuée, sans fond ni bordure au repos, léger fond au survol et au focus. Après la copie, coche verte 2 s ; en cas d'échec, alerte rouge 5 s. Infobulle et nom accessible : « Copier le code », puis « Copié » ou « Échec de la copie ». Focus gardé. Un second clic relance la copie ; une réponse dépassée, ou venue d'un rendu précédent, est ignorée. Les minuteries sont annulées à chaque rendu et à la destruction.
 - Lecteur d'écran : une zone `role="status"` masquée, hors du contenu, annonce « Code copié » ou « Impossible de copier le code ». Elle est vidée puis remplie, pour qu'une seconde copie soit annoncée aussi.
 
 **Sommaire de l'article**
@@ -188,7 +188,7 @@ La table est une `Map`. Un fragment inconnu (`constructor` compris) n'atteint ja
 - CA-15 Large : une frappe ne provoque pas de rendu avant 300 ms de pause, et une image déjà affichée n'est pas relue, même citée deux fois. Aucune adresse `blob:` ne reste après la page.
 - CA-16 « Nouvel article » n'a pas `btn-primary`.
 - CA-17 Chaque bloc de code a une barre et un seul bouton ; le langage est affiché s'il est indiqué, absent sinon. Un article qui contient le HTML d'un bouton, d'une barre ou d'une classe n'obtient que du texte.
-- CA-18 Le texte copié est exact : `<`, `&`, accents, tabulations, lignes vides au début et à la fin, sans langage ni libellé. « Copié » 2 s puis « Copier » ; refus et API absente disent l'échec ; les deux sont annoncés. Un nouveau rendu pendant une copie ne change pas le nouveau bouton.
+- CA-18 Le texte copié est exact : `<`, `&`, accents, tabulations, lignes vides au début et à la fin, sans langage ni libellé. « Copié » 2 s puis « Copier le code », icône et infobulle comprises ; refus et API absente disent l'échec ; les deux sont annoncés. Un nouveau rendu pendant une copie ne change pas le nouveau bouton.
 - CA-19 Un clic du sommaire surligne le titre visé, pas les autres ; après 2 s, plus de surlignage ; recliquer le relance.
 
 **Tests** : `npx ng test --no-watch --include=src/app/features/resources`, puis les mêmes commandes qu'en S1.

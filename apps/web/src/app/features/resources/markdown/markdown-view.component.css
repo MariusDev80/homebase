@@ -87,7 +87,7 @@
   display: flex;
   align-items: center;
   gap: var(--hb-space-2);
-  padding: 2px 4px 2px 12px;
+  padding: 0 2px 0 12px;
   border-bottom: 1px solid var(--hb-border-muted);
   font-size: var(--hb-text-xs);
 }
@@ -101,11 +101,12 @@
 }
 .hb-code-copy {
   flex: none;
-  /* Fixed for the longest label. */
-  min-width: 136px;
-  min-height: 24px;
+  width: 28px;
+  height: 28px;
   margin-left: auto;
-  font-size: var(--hb-text-xs);
+}
+.hb-code-copy:focus-visible {
+  background: var(--hb-hover);
 }
 .hb-markdown .hb-code-block > pre {
   margin: 0;

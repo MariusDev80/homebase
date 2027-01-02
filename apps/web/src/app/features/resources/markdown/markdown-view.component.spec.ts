@@ -256,6 +256,13 @@ describe('MarkdownViewComponent', () => {
 
     const buttons = () => [...content().querySelectorAll<HTMLButtonElement>('button')];
     const button = () => buttons()[0];
+    /** Name, once checked that the tooltip says the same and that there is no visible text. */
+    const nameOf = (b: HTMLButtonElement) => {
+      expect(b.title).toBe(b.getAttribute('aria-label'));
+      expect(b.textContent).toBe('');
+      return b.title;
+    };
+    const icon = () => button().querySelector('i[aria-hidden="true"]')?.className;
     const announced = () => {
       fixture.detectChanges();
       return text('code-copy-status');
@@ -298,7 +305,8 @@ describe('MarkdownViewComponent', () => {
       }
       expect(frames[0].querySelector('.hb-code-language')?.textContent).toBe('js');
       expect(frames[1].querySelector('.hb-code-language')).toBeNull();
-      expect(buttons().map((b) => b.textContent)).toEqual(['Copier', 'Copier']);
+      expect(buttons().map(nameOf)).toEqual(['Copier le code', 'Copier le code']);
+      expect(icon()).toBe('pi pi-clipboard');
       buttons()[1].click();
       expect(writeText).toHaveBeenCalledExactlyOnceWith('b');
     });
@@ -324,11 +332,13 @@ describe('MarkdownViewComponent', () => {
       button().click();
       expect(writeText).toHaveBeenCalledExactlyOnceWith('\n\tif (a < b && c) "é";\n');
       await wait(ANNOUNCE_DELAY_MS);
-      expect(button().textContent).toBe('Copié');
+      expect(nameOf(button())).toBe('Copié');
       expect(announced()).toBe('Code copié');
+      expect(icon()).toBe('pi pi-check text-success');
       expect(document.activeElement).toBe(button());
       await wait(COPIED_LABEL_MS);
-      expect(button().textContent).toBe('Copier');
+      expect(nameOf(button())).toBe('Copier le code');
+      expect(icon()).toBe('pi pi-clipboard');
 
       // Emptied first: the same message is announced again.
       button().click();
@@ -345,12 +355,13 @@ describe('MarkdownViewComponent', () => {
       vi.useFakeTimers();
       button().click();
       await wait(ANNOUNCE_DELAY_MS);
-      expect(button().textContent).toBe('Échec de la copie');
+      expect(nameOf(button())).toBe('Échec de la copie');
+      expect(icon()).toBe('pi pi-exclamation-triangle text-danger');
       expect(announced()).toBe('Impossible de copier le code');
       await wait(COPY_FAILED_LABEL_MS - ANNOUNCE_DELAY_MS - 1);
-      expect(button().textContent).toBe('Échec de la copie');
+      expect(nameOf(button())).toBe('Échec de la copie');
       await wait(1);
-      expect(button().textContent).toBe('Copier');
+      expect(nameOf(button())).toBe('Copier le code');
     });
 
     it('ignores the answer to a copy that a second click replaced', async () => {
@@ -364,7 +375,7 @@ describe('MarkdownViewComponent', () => {
       await wait();
       held[0].reject();
       await wait(ANNOUNCE_DELAY_MS);
-      expect(button().textContent).toBe('Copié');
+      expect(nameOf(button())).toBe('Copié');
       expect(announced()).toBe('Code copié');
     });
 
@@ -377,7 +388,7 @@ describe('MarkdownViewComponent', () => {
       vi.useFakeTimers();
       held[0].resolve();
       await wait(ANNOUNCE_DELAY_MS);
-      expect(button().textContent).toBe('Copier');
+      expect(nameOf(button())).toBe('Copier le code');
       expect(announced()).toBe('');
       expect(vi.getTimerCount()).toBe(0);
     });
@@ -399,7 +410,7 @@ describe('MarkdownViewComponent', () => {
       }
       for (const timer of timers.slice(0, 2)) expect(clear).toHaveBeenCalledWith(timer);
       await wait(COPY_FAILED_LABEL_MS);
-      expect(old.textContent).toBe('Copié');
+      expect(nameOf(old)).toBe('Copié');
     });
   });
 
