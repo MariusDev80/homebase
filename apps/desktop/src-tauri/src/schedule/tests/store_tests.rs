@@ -7,9 +7,7 @@ use crate::schedule::error::ScheduleError;
 use crate::schedule::reminder::{Outcome, ReminderRow};
 use crate::schedule::ring::RingItem;
 use crate::schedule::session::{SessionKind, SessionRow};
-use crate::schedule::store::{
-    self, DeliveryRow, HistoryCursor, Imminent, SeenKey, SeenTarget, SessionClose,
-};
+use crate::schedule::store::{self, DeliveryRow, HistoryCursor, Imminent, SeenKey, SessionClose};
 use sqlx::SqliteConnection;
 use tempfile::TempDir;
 
@@ -431,17 +429,14 @@ fn unseen_deliveries_mark_seen_and_cascade() {
         );
 
         let now = "2026-11-16T10:00:00.000Z";
+        let all_keys = keys.map(|(key, _)| SeenKey {
+            reminder_id: r.id.clone(),
+            occurrence_key: key.to_owned(),
+        });
         assert_eq!(
-            store::mark_seen(
-                &mut conn,
-                SeenTarget::Keys(&[SeenKey {
-                    reminder_id: r.id.clone(),
-                    occurrence_key: "2026-11-15T09:00:00".to_owned()
-                }]),
-                now
-            )
-            .await
-            .expect("one"),
+            store::mark_seen(&mut conn, &all_keys[1..2], now)
+                .await
+                .expect("one"),
             1
         );
         let seen = store::get_delivery(&mut conn, &r.id, "2026-11-15T09:00:00")
@@ -451,13 +446,13 @@ fn unseen_deliveries_mark_seen_and_cascade() {
         assert_eq!(seen.seen_at.as_deref(), Some(now));
         assert_eq!(seen.updated_at, now);
         assert_eq!(
-            store::mark_seen(&mut conn, SeenTarget::All, now)
+            store::mark_seen(&mut conn, &all_keys, now)
                 .await
-                .expect("all"),
+                .expect("many"),
             2
         );
         assert_eq!(
-            store::mark_seen(&mut conn, SeenTarget::All, now)
+            store::mark_seen(&mut conn, &all_keys, now)
                 .await
                 .expect("again"),
             0

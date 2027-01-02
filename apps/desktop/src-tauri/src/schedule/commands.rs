@@ -9,7 +9,7 @@ use super::notice::Notice;
 use super::reminder::{next_fire, status_of, ReminderRow, ReminderStatus};
 use super::ring::RingItem;
 use super::session::{check_duration, SessionKind, SessionRow};
-use super::store::{self, HistoryCursor, SeenKey, SeenTarget, SessionClose, UnseenDelivery};
+use super::store::{self, HistoryCursor, SeenKey, SessionClose, UnseenDelivery};
 use super::text::{check_id, check_label, check_title};
 use super::tick::{announce, cache_of, settle_due, show_notices, Cache, TickReport};
 use super::{
@@ -96,17 +96,13 @@ pub struct DeliveryDto {
 #[derive(serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum MarkSeenDto {
-    // A struct variant (not a unit one) so that `deny_unknown_fields` applies to it too.
-    All {},
     #[serde(rename_all = "camelCase")]
     One {
         reminder_id: String,
         occurrence_key: String,
     },
     /// The listed deliveries, 1 to `LIST_MAX_LIMIT`.
-    Many {
-        items: Vec<SeenKeyDto>,
-    },
+    Many { items: Vec<SeenKeyDto> },
 }
 
 #[derive(serde::Deserialize)]
@@ -556,7 +552,6 @@ pub(crate) async fn mark_deliveries_seen(
     target: MarkSeenDto,
 ) -> Result<u64, ScheduleError> {
     let keys = match &target {
-        MarkSeenDto::All {} => Vec::new(),
         MarkSeenDto::One {
             reminder_id,
             occurrence_key,
@@ -571,10 +566,6 @@ pub(crate) async fn mark_deliveries_seen(
                 .collect::<Result<_, _>>()?
         }
     };
-    let seen = match target {
-        MarkSeenDto::All {} => SeenTarget::All,
-        MarkSeenDto::One { .. } | MarkSeenDto::Many { .. } => SeenTarget::Keys(&keys),
-    };
     let handled: Vec<RingItem> = keys
         .iter()
         .map(|key| RingItem::Delivery {
@@ -584,7 +575,7 @@ pub(crate) async fn mark_deliveries_seen(
         .collect();
     locked!(ctx, conn => {
         let now = format_instant(now_of(ctx)?);
-        let changed = store::mark_seen(&mut conn, seen, &now).await?;
+        let changed = store::mark_seen(&mut conn, &keys, &now).await?;
         forget_handled(ctx, &mut conn, &handled).await;
         Ok(changed)
     })

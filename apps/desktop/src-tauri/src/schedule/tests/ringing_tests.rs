@@ -649,16 +649,23 @@ fn an_alarm_rings_until_seen_or_deleted() {
         assert!(delete_reminder(&fx.ctx, uuid(2)).await.expect("delete"));
         assert!(!fx.playing());
 
-        // "All" stops it too.
+        // A list stops it too.
         create_reminder(&fx.ctx, reminder_dto(3, "2026-11-16T09:20:00", true))
             .await
             .expect("create");
         fx.to(20 * MIN);
         fx.tick().await;
         assert!(fx.playing());
-        mark_deliveries_seen(&fx.ctx, MarkSeenDto::All {})
-            .await
-            .expect("all");
+        let listed = MarkSeenDto::Many {
+            items: vec![SeenKeyDto {
+                reminder_id: uuid(3),
+                occurrence_key: "2026-11-16T09:20:00".to_owned(),
+            }],
+        };
+        assert_eq!(
+            mark_deliveries_seen(&fx.ctx, listed).await.expect("many"),
+            1
+        );
         assert!(!fx.playing());
     });
 }
@@ -880,9 +887,7 @@ fn every_way_of_handling_the_items_of_the_ring_ends_it() {
         assert_eq!(fx.see(4).await, 1);
         assert!(delete_reminder(&fx.ctx, uuid(5)).await.expect("delete"));
         assert!(fx.playing());
-        mark_deliveries_seen(&fx.ctx, MarkSeenDto::All {})
-            .await
-            .expect("all");
+        assert_eq!(fx.see_many(&[6]).await, 1);
         assert!(!fx.playing());
         assert_eq!((fx.starts(), fx.stops()), (1, 1));
     });
@@ -1490,10 +1495,7 @@ fn handling_an_item_closes_its_line() {
         open = vec![8];
         assert_eq!(fx.open_lines().await, lines(&open));
         assert_eq!(fx.ctx.ring.items().len(), 1);
-        // `All`, until lot R4.
-        mark_deliveries_seen(&fx.ctx, MarkSeenDto::All {})
-            .await
-            .expect("all");
+        assert_eq!(fx.see_many(&[8]).await, 1);
         assert!(fx.open_lines().await.is_empty());
         assert!(!fx.playing());
     });

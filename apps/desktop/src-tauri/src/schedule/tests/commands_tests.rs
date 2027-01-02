@@ -9,7 +9,7 @@ use crate::schedule::commands::{
     create_reminder, delete_reminder, delete_session, history_sessions, list_reminders,
     mark_deliveries_seen, rename_session, running_sessions, start_session, stop_session,
     unseen_deliveries, update_reminder, DeliveryDto, HistoryCursorDto, MarkSeenDto,
-    ReminderCreateDto, ReminderDto, ReminderInputDto, SessionDto, SessionStartDto,
+    ReminderCreateDto, ReminderDto, ReminderInputDto, SeenKeyDto, SessionDto, SessionStartDto,
 };
 use crate::schedule::error::ScheduleError;
 use crate::schedule::notifier::RecordingNotifier;
@@ -266,16 +266,13 @@ fn input_dtos_are_camel_case_and_refuse_unknown_fields() {
     )
     .is_err());
 
-    assert!(matches!(
-        serde_json::from_str::<MarkSeenDto>(r#"{"kind":"all"}"#).expect("all"),
-        MarkSeenDto::All {}
-    ));
     let one: MarkSeenDto = serde_json::from_str(
         r#"{"kind":"one","reminderId":"a","occurrenceKey":"2026-11-17T09:00:00"}"#,
     )
     .expect("one");
     assert!(matches!(one, MarkSeenDto::One { reminder_id, .. } if reminder_id == "a"));
-    assert!(serde_json::from_str::<MarkSeenDto>(r#"{"kind":"all","x":1}"#).is_err());
+    // The former "everything" target is gone: a caller names what it has shown.
+    assert!(serde_json::from_str::<MarkSeenDto>(r#"{"kind":"all"}"#).is_err());
     assert!(serde_json::from_str::<MarkSeenDto>(
         r#"{"kind":"one","reminderId":"a","occurrenceKey":"2026-11-17T09:00:00","x":1}"#
     )
@@ -946,16 +943,21 @@ fn unseen_deliveries_and_mark_seen() {
         let left = unseen_deliveries(&fx.ctx, 200).await.expect("unseen");
         assert_eq!(left.len(), 1);
         assert_eq!(left[0].reminder_id, uuid(2));
+        // A list counts only what was still unseen.
+        let both = || MarkSeenDto::Many {
+            items: [(1, "2026-11-17T09:00:00"), (2, "2026-11-17T09:30:00")]
+                .map(|(n, key)| SeenKeyDto {
+                    reminder_id: uuid(n),
+                    occurrence_key: key.to_owned(),
+                })
+                .into(),
+        };
         assert_eq!(
-            mark_deliveries_seen(&fx.ctx, MarkSeenDto::All {})
-                .await
-                .expect("all"),
+            mark_deliveries_seen(&fx.ctx, both()).await.expect("many"),
             1
         );
         assert_eq!(
-            mark_deliveries_seen(&fx.ctx, MarkSeenDto::All {})
-                .await
-                .expect("none"),
+            mark_deliveries_seen(&fx.ctx, both()).await.expect("none"),
             0
         );
         assert!(unseen_deliveries(&fx.ctx, 200)
@@ -1233,9 +1235,11 @@ fn every_command_that_changes_a_deadline_wakes_the_scheduler_once() {
         // The reads and the label do not.
         list_reminders(&fx.ctx).await.expect("list");
         unseen_deliveries(&fx.ctx, 10).await.expect("unseen");
-        mark_deliveries_seen(&fx.ctx, MarkSeenDto::All {})
-            .await
-            .expect("seen");
+        let absent = MarkSeenDto::One {
+            reminder_id: uuid(1),
+            occurrence_key: "2026-11-17T10:00:00".to_owned(),
+        };
+        mark_deliveries_seen(&fx.ctx, absent).await.expect("seen");
         running_sessions(&fx.ctx).await.expect("running");
         history_sessions(&fx.ctx, None, 10).await.expect("history");
         fx.start(2, SessionKind::Stopwatch, None).await;

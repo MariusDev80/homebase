@@ -87,13 +87,6 @@ pub struct SeenKey {
     pub occurrence_key: String,
 }
 
-/// Which deliveries `mark_seen` touches.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SeenTarget<'a> {
-    All,
-    Keys(&'a [SeenKey]),
-}
-
 /// Keyset cursor of the session history: `(started_at, id)`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HistoryCursor<'a> {
@@ -603,41 +596,28 @@ pub async fn unseen_deliveries(
 }
 
 /// Marks unseen deliveries as seen, which closes their line; returns the number of rows changed.
-/// A list is one transaction; an item already seen or deleted is ignored.
+/// The whole list is one transaction; an item already seen or deleted is ignored.
 pub async fn mark_seen(
     conn: &mut SqliteConnection,
-    target: SeenTarget<'_>,
+    keys: &[SeenKey],
     now: &str,
 ) -> Result<u64, ScheduleError> {
-    match target {
-        SeenTarget::All => mark_seen_where(conn, None, now).await,
-        SeenTarget::Keys(keys) => {
-            let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
-            let mut changed = 0;
-            for key in keys {
-                changed += mark_seen_where(&mut tx, Some(key), now).await?;
-            }
-            tx.commit().await?;
-            Ok(changed)
-        }
+    let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
+    let mut changed = 0;
+    for key in keys {
+        let result = sqlx::query(
+            "UPDATE reminder_deliveries SET seen_at = ?1, alert_open = 0, updated_at = ?1 \
+             WHERE seen_at IS NULL AND reminder_id = ?2 AND occurrence_key = ?3",
+        )
+        .bind(now)
+        .bind(key.reminder_id.as_str())
+        .bind(key.occurrence_key.as_str())
+        .execute(&mut *tx)
+        .await?;
+        changed += result.rows_affected();
     }
-}
-
-async fn mark_seen_where(
-    conn: &mut SqliteConnection,
-    key: Option<&SeenKey>,
-    now: &str,
-) -> Result<u64, ScheduleError> {
-    let result = sqlx::query(
-        "UPDATE reminder_deliveries SET seen_at = ?1, alert_open = 0, updated_at = ?1 \
-         WHERE seen_at IS NULL AND (?2 IS NULL OR (reminder_id = ?2 AND occurrence_key = ?3))",
-    )
-    .bind(now)
-    .bind(key.map(|k| k.reminder_id.as_str()))
-    .bind(key.map(|k| k.occurrence_key.as_str()))
-    .execute(conn)
-    .await?;
-    Ok(result.rows_affected())
+    tx.commit().await?;
+    Ok(changed)
 }
 
 // ---------------------------------------------------------------------------------------------
