@@ -94,10 +94,6 @@ impl Ring {
     }
 
     /// The items still ringing and the time each one has left.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "tests only until sound_state reads it (lot R2)")
-    )]
     pub fn active(&self, clock: &dyn Clock) -> Vec<(RingItem, Duration)> {
         let now = clock.monotonic();
         self.lock()
