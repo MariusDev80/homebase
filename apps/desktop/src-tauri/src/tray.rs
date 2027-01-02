@@ -11,7 +11,7 @@ const MENU_QUIT: &str = "quit";
 
 pub fn setup<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let open = MenuItemBuilder::with_id(MENU_OPEN, "Ouvrir Homebase").build(app)?;
-    let mute = MenuItemBuilder::with_id(MENU_MUTE, "Couper la sonnerie").build(app)?;
+    let mute = MenuItemBuilder::with_id(MENU_MUTE, "Arrêter la sonnerie").build(app)?;
     let quit = MenuItemBuilder::with_id(MENU_QUIT, "Quitter").build(app)?;
     let menu = MenuBuilder::new(app)
         .items(&[&open, &mute, &quit])
@@ -24,7 +24,7 @@ pub fn setup<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         .on_menu_event(|app, event| match event.id().as_ref() {
             MENU_OPEN => crate::show_main_window(app),
             MENU_MUTE => crate::schedule::mute(app),
-            MENU_QUIT => app.exit(0),
+            MENU_QUIT => crate::quit::request(app),
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {

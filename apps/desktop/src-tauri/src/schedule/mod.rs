@@ -143,7 +143,22 @@ pub fn shutdown<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// Tray entry "Couper la sonnerie": stops the sound and acknowledges nothing (T-D4). Never waits
+/// The reminders due within `within` from now, for the warning of « Quitter ». The gate and the
+/// connection are released when this returns: nothing is held while the dialog is open.
+pub async fn imminent(
+    ctx: &SchedulerCtx,
+    within: SignedDuration,
+) -> Result<Option<store::Imminent>, error::ScheduleError> {
+    let until = ctx
+        .clock
+        .now()
+        .checked_add(within)
+        .map_err(|_| error::ScheduleError::Database)?;
+    let until = crate::time::formats::format_instant(until);
+    locked!(ctx, conn => store::imminent_reminders(&mut conn, &until).await)
+}
+
+/// Tray entry "Arrêter la sonnerie": stops the sound and acknowledges nothing (T-D4). Never waits
 /// for the gate, as this runs on the UI thread. An item that becomes due at this very moment can
 /// still ring after the click, as any new deadline does.
 pub fn mute<R: Runtime>(app: &AppHandle<R>) {

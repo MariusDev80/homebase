@@ -7,7 +7,9 @@ use crate::schedule::error::ScheduleError;
 use crate::schedule::reminder::{Outcome, ReminderRow};
 use crate::schedule::ring::RingItem;
 use crate::schedule::session::{SessionKind, SessionRow};
-use crate::schedule::store::{self, DeliveryRow, HistoryCursor, SeenKey, SeenTarget, SessionClose};
+use crate::schedule::store::{
+    self, DeliveryRow, HistoryCursor, Imminent, SeenKey, SeenTarget, SessionClose,
+};
 use sqlx::SqliteConnection;
 use tempfile::TempDir;
 
@@ -1112,5 +1114,97 @@ fn a_line_says_whether_an_item_still_waits() {
                 .expect("closed"),
             items
         );
+    });
+}
+
+// ---------------------------------------------------------------------------------------------
+// « Quitter » (spec reliable-reminders 7.1)
+// ---------------------------------------------------------------------------------------------
+
+const UNTIL: &str = "2026-11-17T08:00:00.000Z";
+
+/// A one-off reminder whose cache says it fires at `at`.
+fn due_at(n: u32, at: &str) -> ReminderRow {
+    ReminderRow {
+        next_fire_at: Some(at.to_owned()),
+        ..reminder(n)
+    }
+}
+
+#[test]
+fn the_imminent_reminders_stop_at_the_bound_to_the_millisecond() {
+    let (_dir, path) = db();
+    run(async {
+        let mut conn = connect(&path).await;
+        let later = due_at(1, "2026-11-17T08:00:00.001Z");
+        store::insert_reminder(&mut conn, &later)
+            .await
+            .expect("later");
+        assert_eq!(store::imminent_reminders(&mut conn, UNTIL).await, Ok(None));
+        let bound = due_at(2, UNTIL);
+        store::insert_reminder(&mut conn, &bound)
+            .await
+            .expect("bound");
+        let found = store::imminent_reminders(&mut conn, UNTIL).await;
+        assert_eq!(
+            found,
+            Ok(Some(Imminent {
+                count: 1,
+                title: "Rappel 2".to_owned(),
+                time_zone: "Europe/Paris".to_owned(),
+                key: KEY.to_owned(),
+            }))
+        );
+    });
+}
+
+#[test]
+fn the_imminent_reminders_count_alarms_and_overdue_ones_but_no_habit_or_disabled_one() {
+    let (_dir, path) = db();
+    run(async {
+        let mut conn = connect(&path).await;
+        sqlx::query(
+            "INSERT INTO habits (id, title, kind, days_mask, start_on, created_at, updated_at) \
+             VALUES (?1, 'Sport', 'days', 127, '2026-01-01', ?2, ?2)",
+        )
+        .bind(uuid(100))
+        .bind(AT)
+        .execute(&mut conn)
+        .await
+        .expect("habit");
+        let mut habit = due_at(1, "2026-11-16T07:00:00.000Z");
+        habit.habit_id = Some(uuid(100));
+        let mut disabled = reminder(2);
+        disabled.enabled = false;
+        disabled.next_fire_at = None;
+        disabled.next_fire_key = None;
+        let mut exhausted = reminder(3);
+        exhausted.next_fire_at = None;
+        exhausted.next_fire_key = None;
+        for row in [&habit, &disabled, &exhausted] {
+            store::insert_reminder(&mut conn, row).await.expect("out");
+        }
+        // A running countdown is not a reminder.
+        let timer = countdown(9, "2026-11-16T07:00:00.000Z", DUE);
+        store::insert_session(&mut conn, &timer, 20)
+            .await
+            .expect("timer");
+        assert_eq!(store::imminent_reminders(&mut conn, UNTIL).await, Ok(None));
+
+        // Overdue by a day and not handled yet; an alarm; two at the same instant.
+        let mut alarm = due_at(6, "2026-11-16T09:00:00.000Z");
+        alarm.alarm = true;
+        let mut first = due_at(5, "2026-11-15T07:00:00.000Z");
+        first.title = "Premier".to_owned();
+        let tie = due_at(7, "2026-11-15T07:00:00.000Z");
+        // Inserted out of order: the instant, then the identifier, decide.
+        for row in [&alarm, &tie, &first] {
+            store::insert_reminder(&mut conn, row).await.expect("in");
+        }
+        let found = store::imminent_reminders(&mut conn, UNTIL)
+            .await
+            .expect("read")
+            .expect("some");
+        assert_eq!((found.count, found.title.as_str()), (3, "Premier"));
     });
 }
