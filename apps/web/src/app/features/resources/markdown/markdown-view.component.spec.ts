@@ -19,7 +19,12 @@ import type { ResourceImage } from '../../../data/resources';
 import { RESOURCE_LINK_REPOSITORY, RESOURCE_REPOSITORY } from '../../../data/resources.tokens';
 import { OPEN_ARM_DELAY_MS } from '../links/external-link-dialog.component';
 import { renderMarkdown, type RenderedMarkdown } from './markdown-renderer';
-import { MarkdownViewComponent } from './markdown-view.component';
+import {
+  ANNOUNCE_DELAY_MS,
+  COPIED_LABEL_MS,
+  COPY_FAILED_LABEL_MS,
+  MarkdownViewComponent,
+} from './markdown-view.component';
 
 const TARGET = fakeResourceId(100);
 const IMAGE_ID = fakeResourceId(200);
@@ -243,6 +248,159 @@ describe('MarkdownViewComponent', () => {
     await fixture.whenStable();
     expect(content().textContent).toBe(source);
     expect(content().children).toHaveLength(0);
+  });
+
+  describe('code blocks', () => {
+    const SOURCE = '~~~js\nx\n~~~';
+    let writeText: ReturnType<typeof vi.fn<(text: string) => Promise<void>>>;
+
+    const buttons = () => [...content().querySelectorAll<HTMLButtonElement>('button')];
+    const button = () => buttons()[0];
+    const announced = () => {
+      fixture.detectChanges();
+      return text('code-copy-status');
+    };
+    const wait = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
+
+    function setClipboard(value: unknown): void {
+      Object.defineProperty(navigator, 'clipboard', { value, configurable: true });
+    }
+
+    /** Each copy waits to be answered. */
+    function holdWrites() {
+      const held: { resolve: () => void; reject: () => void }[] = [];
+      writeText.mockImplementation(
+        () => new Promise<void>((resolve, reject) => held.push({ resolve, reject })),
+      );
+      return held;
+    }
+
+    beforeEach(() => {
+      writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue();
+      setClipboard({ writeText });
+    });
+
+    afterEach(() => {
+      // Spies on the fake timers go first, or they would be put back after them.
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+      delete (navigator as unknown as Record<string, unknown>)['clipboard'];
+    });
+
+    it('gives each block a bar, its language if any and one button', async () => {
+      await show('~~~js\na\n~~~\n\n- item\n\n  ~~~\n  b\n  ~~~');
+      const frames = [...content().querySelectorAll('.hb-code-block')];
+      expect(frames).toHaveLength(2);
+      expect(frames[1].parentElement?.localName).toBe('li');
+      for (const frame of frames) {
+        expect([...frame.children].map((child) => child.localName)).toEqual(['div', 'pre']);
+        expect(frame.querySelectorAll('button[type="button"]')).toHaveLength(1);
+      }
+      expect(frames[0].querySelector('.hb-code-language')?.textContent).toBe('js');
+      expect(frames[1].querySelector('.hb-code-language')).toBeNull();
+      expect(buttons().map((b) => b.textContent)).toEqual(['Copier', 'Copier']);
+      buttons()[1].click();
+      expect(writeText).toHaveBeenCalledExactlyOnceWith('b');
+    });
+
+    it('inserts a hostile language as text', async () => {
+      await show('~~~<img/src=x/onerror=alert(1)>\na\n~~~');
+      expect(content().querySelector('img')).toBeNull();
+      expect(content().querySelector('.hb-code-language')?.textContent).toBe(
+        '<img/src=x/onerror=alert(1)>',
+      );
+    });
+
+    it('makes no button out of the markup written in an article', async () => {
+      await show('<div class="hb-code-bar"><button>Copier</button></div>');
+      expect(content().querySelector('button, .hb-code-block, .hb-code-bar')).toBeNull();
+      expect(content().textContent).toContain('<button>Copier</button>');
+    });
+
+    it('copies the exact text, says so, then puts the label back', async () => {
+      await show('~~~js\n\n\tif (a < b && c) "é";\n\n~~~');
+      vi.useFakeTimers();
+      button().focus();
+      button().click();
+      expect(writeText).toHaveBeenCalledExactlyOnceWith('\n\tif (a < b && c) "é";\n');
+      await wait(ANNOUNCE_DELAY_MS);
+      expect(button().textContent).toBe('Copié');
+      expect(announced()).toBe('Code copié');
+      expect(document.activeElement).toBe(button());
+      await wait(COPIED_LABEL_MS);
+      expect(button().textContent).toBe('Copier');
+
+      // Emptied first: the same message is announced again.
+      button().click();
+      await wait();
+      expect(announced()).toBe('');
+      await wait(ANNOUNCE_DELAY_MS);
+      expect(announced()).toBe('Code copié');
+    });
+
+    it.each(['refused', 'missing'])('says that the copy failed when it is %s', async (how) => {
+      if (how === 'refused') writeText.mockRejectedValue(new Error('denied'));
+      else setClipboard(undefined);
+      await show(SOURCE);
+      vi.useFakeTimers();
+      button().click();
+      await wait(ANNOUNCE_DELAY_MS);
+      expect(button().textContent).toBe('Échec de la copie');
+      expect(announced()).toBe('Impossible de copier le code');
+      await wait(COPY_FAILED_LABEL_MS - ANNOUNCE_DELAY_MS - 1);
+      expect(button().textContent).toBe('Échec de la copie');
+      await wait(1);
+      expect(button().textContent).toBe('Copier');
+    });
+
+    it('ignores the answer to a copy that a second click replaced', async () => {
+      const held = holdWrites();
+      await show(SOURCE);
+      vi.useFakeTimers();
+      button().click();
+      button().click();
+      expect(held).toHaveLength(2);
+      held[1].resolve();
+      await wait();
+      held[0].reject();
+      await wait(ANNOUNCE_DELAY_MS);
+      expect(button().textContent).toBe('Copié');
+      expect(announced()).toBe('Code copié');
+    });
+
+    it('ignores a copy answered after a new rendering', async () => {
+      const held = holdWrites();
+      await show(SOURCE);
+      button().click();
+      fixture.componentRef.setInput('source', '~~~\ny\n~~~');
+      await fixture.whenStable();
+      vi.useFakeTimers();
+      held[0].resolve();
+      await wait(ANNOUNCE_DELAY_MS);
+      expect(button().textContent).toBe('Copier');
+      expect(announced()).toBe('');
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it.each(['rendering', 'destruction'])('cancels its timers at a new %s', async (how) => {
+      await show(SOURCE);
+      vi.useFakeTimers();
+      const clear = vi.spyOn(globalThis, 'clearTimeout');
+      const set = vi.spyOn(globalThis, 'setTimeout');
+      button().click();
+      await wait();
+      const old = button();
+      const timers = set.mock.results.map((result) => result.value);
+      expect(timers.length).toBeGreaterThanOrEqual(2);
+      if (how === 'destruction') fixture.destroy();
+      else {
+        fixture.componentRef.setInput('source', 'autre');
+        fixture.detectChanges();
+      }
+      for (const timer of timers.slice(0, 2)) expect(clear).toHaveBeenCalledWith(timer);
+      await wait(COPY_FAILED_LABEL_MS);
+      expect(old.textContent).toBe('Copié');
+    });
   });
 
   describe('external links', () => {

@@ -301,110 +301,116 @@
             [attr.aria-label]="wide() ? ('resources.editor.write' | transloco) : null"
             [hidden]="!wide() && tab() !== 'write'"
           >
-            <div class="flex flex-col gap-1">
-              <div
-                role="group"
-                class="flex flex-wrap gap-2"
-                [attr.aria-label]="'resources.editor.toolbarLabel' | transloco"
-              >
-                <button
-                  type="button"
-                  class="btn btn-compact"
-                  data-testid="insert-heading"
-                  [disabled]="d.missing()"
-                  (click)="insertHeading(1)"
+            <div class="hb-editor-stack flex flex-col gap-1">
+              <div class="hb-editor-top flex flex-col gap-1">
+                <div
+                  role="group"
+                  class="flex flex-wrap gap-2"
+                  [attr.aria-label]="'resources.editor.toolbarLabel' | transloco"
                 >
-                  {{ 'resources.editor.heading' | transloco }}
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-compact"
-                  data-testid="insert-subheading"
-                  [disabled]="d.missing()"
-                  (click)="insertHeading(2)"
-                >
-                  {{ 'resources.editor.subheading' | transloco }}
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-compact"
-                  data-testid="insert-link"
-                  [disabled]="d.missing()"
-                  (click)="insertExternalLink()"
-                >
-                  {{ 'resources.editor.externalLink' | transloco }}
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-compact"
-                  data-testid="insert-article-link"
-                  [disabled]="d.missing()"
-                  (click)="openArticlePicker()"
-                >
-                  {{ 'resources.picker.button' | transloco }}
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-compact"
-                  data-testid="insert-image"
-                  [disabled]="d.missing()"
-                  (click)="imageInput.click()"
-                >
-                  {{ 'resources.images.insert' | transloco }}
-                </button>
-                <input
-                  #imageInput
-                  type="file"
-                  multiple
-                  hidden
-                  accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
-                  data-testid="image-input"
-                  (change)="onImageFiles($event)"
-                />
-              </div>
-              @if (picker(); as session) {
-                @defer (on immediate) {
-                  <app-article-picker-dialog
-                    [excludeId]="session.draft.id"
-                    (closed)="onArticlePicked($event)"
+                  <button
+                    type="button"
+                    class="btn btn-compact"
+                    data-testid="insert-heading"
+                    [disabled]="d.missing()"
+                    (click)="insertHeading(1)"
+                  >
+                    {{ 'resources.editor.heading' | transloco }}
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-compact"
+                    data-testid="insert-subheading"
+                    [disabled]="d.missing()"
+                    (click)="insertHeading(2)"
+                  >
+                    {{ 'resources.editor.subheading' | transloco }}
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-compact"
+                    data-testid="insert-link"
+                    [disabled]="d.missing()"
+                    (click)="insertExternalLink()"
+                  >
+                    {{ 'resources.editor.externalLink' | transloco }}
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-compact"
+                    data-testid="insert-article-link"
+                    [disabled]="d.missing()"
+                    (click)="openArticlePicker()"
+                  >
+                    {{ 'resources.picker.button' | transloco }}
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-compact"
+                    data-testid="insert-image"
+                    [disabled]="d.missing()"
+                    (click)="imageInput.click()"
+                  >
+                    {{ 'resources.images.insert' | transloco }}
+                  </button>
+                  <input
+                    #imageInput
+                    type="file"
+                    multiple
+                    hidden
+                    accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
+                    data-testid="image-input"
+                    (change)="onImageFiles($event)"
                   />
-                } @error {
-                  @if (pickerRetried()) {
-                    @defer (on immediate) {
-                      <app-article-picker-dialog
-                        [excludeId]="session.draft.id"
-                        (closed)="onArticlePicked($event)"
-                      />
-                    } @error {
-                      <div role="alert" class="flash flash-danger" data-testid="picker-load-failed">
+                </div>
+                @if (picker(); as session) {
+                  @defer (on immediate) {
+                    <app-article-picker-dialog
+                      [excludeId]="session.draft.id"
+                      (closed)="onArticlePicked($event)"
+                    />
+                  } @error {
+                    @if (pickerRetried()) {
+                      @defer (on immediate) {
+                        <app-article-picker-dialog
+                          [excludeId]="session.draft.id"
+                          (closed)="onArticlePicked($event)"
+                        />
+                      } @error {
+                        <div
+                          role="alert"
+                          class="flash flash-danger"
+                          data-testid="picker-load-failed"
+                        >
+                          <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
+                          <span>{{ 'resources.picker.openError' | transloco }}</span>
+                          <button
+                            type="button"
+                            class="btn btn-compact ml-auto"
+                            data-testid="picker-load-close"
+                            (click)="onArticlePicked(null)"
+                          >
+                            {{ 'resources.picker.cancel' | transloco }}
+                          </button>
+                        </div>
+                      }
+                    } @else {
+                      <div role="alert" class="flash flash-danger" data-testid="picker-load-error">
                         <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
                         <span>{{ 'resources.picker.openError' | transloco }}</span>
                         <button
                           type="button"
                           class="btn btn-compact ml-auto"
-                          data-testid="picker-load-close"
-                          (click)="onArticlePicked(null)"
+                          data-testid="picker-load-retry"
+                          (click)="pickerRetried.set(true)"
                         >
-                          {{ 'resources.picker.cancel' | transloco }}
+                          {{ 'resources.picker.retry' | transloco }}
                         </button>
                       </div>
                     }
-                  } @else {
-                    <div role="alert" class="flash flash-danger" data-testid="picker-load-error">
-                      <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
-                      <span>{{ 'resources.picker.openError' | transloco }}</span>
-                      <button
-                        type="button"
-                        class="btn btn-compact ml-auto"
-                        data-testid="picker-load-retry"
-                        (click)="pickerRetried.set(true)"
-                      >
-                        {{ 'resources.picker.retry' | transloco }}
-                      </button>
-                    </div>
                   }
                 }
-              }
+              </div>
               <label for="article-body" class="sr-only">
                 {{ 'resources.editor.bodyLabel' | transloco }}
               </label>
@@ -419,45 +425,51 @@
                 (input)="onBody($event)"
                 (paste)="onBodyPaste($event)"
               ></textarea>
-              @if (d.body().length > counterFrom) {
-                <p class="text-xs tabular-nums text-fg-muted" data-testid="body-counter">
-                  {{
-                    'resources.editor.counter' | transloco: { count: d.body().length, max: bodyMax }
-                  }}
-                </p>
-              }
-              @if (d.bodyProblem(); as problem) {
-                <p
-                  id="article-body-error"
-                  role="alert"
-                  class="field-error"
-                  data-testid="body-error"
-                >
-                  {{ 'resources.editor.errors.body.' + problem | transloco }}
-                </p>
-              }
-              <details class="text-xs text-fg-muted">
-                <summary>{{ 'resources.editor.helpSummary' | transloco }}</summary>
-                <ul>
-                  <li><code># Titre</code> : {{ 'resources.editor.help.heading' | transloco }}</li>
-                  <li>
-                    <code>## Sous-titre</code> :
-                    {{ 'resources.editor.help.subheading' | transloco }}
-                  </li>
-                  <li>
-                    <code>**gras** *italique*</code> :
-                    {{ 'resources.editor.help.style' | transloco }}
-                  </li>
-                  <li><code>- élément</code> : {{ 'resources.editor.help.list' | transloco }}</li>
-                  <li>
-                    <code>[texte](https://…)</code> : {{ 'resources.editor.help.link' | transloco }}
-                  </li>
-                  <li>
-                    <code>[](resources/…)</code> :
-                    {{ 'resources.editor.help.articleLink' | transloco }}
-                  </li>
-                </ul>
-              </details>
+              <div class="hb-editor-bottom flex flex-col gap-1">
+                @if (d.body().length > counterFrom) {
+                  <p class="text-xs tabular-nums text-fg-muted" data-testid="body-counter">
+                    {{
+                      'resources.editor.counter'
+                        | transloco: { count: d.body().length, max: bodyMax }
+                    }}
+                  </p>
+                }
+                @if (d.bodyProblem(); as problem) {
+                  <p
+                    id="article-body-error"
+                    role="alert"
+                    class="field-error"
+                    data-testid="body-error"
+                  >
+                    {{ 'resources.editor.errors.body.' + problem | transloco }}
+                  </p>
+                }
+                <details class="text-xs text-fg-muted">
+                  <summary>{{ 'resources.editor.helpSummary' | transloco }}</summary>
+                  <ul>
+                    <li>
+                      <code># Titre</code> : {{ 'resources.editor.help.heading' | transloco }}
+                    </li>
+                    <li>
+                      <code>## Sous-titre</code> :
+                      {{ 'resources.editor.help.subheading' | transloco }}
+                    </li>
+                    <li>
+                      <code>**gras** *italique*</code> :
+                      {{ 'resources.editor.help.style' | transloco }}
+                    </li>
+                    <li><code>- élément</code> : {{ 'resources.editor.help.list' | transloco }}</li>
+                    <li>
+                      <code>[texte](https://…)</code> :
+                      {{ 'resources.editor.help.link' | transloco }}
+                    </li>
+                    <li>
+                      <code>[](resources/…)</code> :
+                      {{ 'resources.editor.help.articleLink' | transloco }}
+                    </li>
+                  </ul>
+                </details>
+              </div>
             </div>
           </div>
           <div

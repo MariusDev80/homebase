@@ -25,6 +25,9 @@ import { injectArticleTrail } from './inject-article-trail';
 import type { RenderedHeading, RenderedMarkdown } from './markdown/markdown-renderer';
 import { MarkdownViewComponent } from './markdown/markdown-view.component';
 
+export const HEADING_HIGHLIGHT_MS = 2_000;
+const HIGHLIGHT_CLASS = 'hb-heading-target';
+
 type State = 'loading' | 'ready' | 'absent' | 'error' | 'unavailable';
 
 /**
@@ -60,6 +63,8 @@ export class ArticlePage {
   private id = '';
   private sequence = 0;
   private destroyed = false;
+  private highlighted: HTMLElement | null = null;
+  private highlightTimer: ReturnType<typeof setTimeout> | undefined;
 
   protected readonly path = computed(() =>
     buildCategoryTree(this.store.categories())
@@ -71,7 +76,10 @@ export class ArticlePage {
   protected readonly updatedOn = computed(() => this.formatDate(this.article()?.updatedAt));
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => (this.destroyed = true));
+    inject(DestroyRef).onDestroy(() => {
+      this.destroyed = true;
+      this.clearHighlight();
+    });
     inject(ActivatedRoute)
       .paramMap.pipe(takeUntilDestroyed())
       .subscribe((params) => void this.load(params.get('id') ?? ''));
@@ -83,6 +91,7 @@ export class ArticlePage {
     this.state.set('loading');
     this.article.set(null);
     this.outline.set([]);
+    this.clearHighlight();
     this.confirming.set(false);
     this.removeFailed.set(false);
     this.busy.set(false);
@@ -113,6 +122,22 @@ export class ArticlePage {
     heading.setAttribute('tabindex', '-1');
     heading.scrollIntoView?.({ block: 'start', behavior: 'instant' });
     heading.focus({ preventScroll: true });
+    this.highlight(heading);
+  }
+
+  private highlight(heading: HTMLElement): void {
+    this.clearHighlight();
+    // Forces a style pass, so that the animation starts again on the same title.
+    void heading.offsetWidth;
+    heading.classList.add(HIGHLIGHT_CLASS);
+    this.highlighted = heading;
+    this.highlightTimer = setTimeout(() => this.clearHighlight(), HEADING_HIGHLIGHT_MS);
+  }
+
+  private clearHighlight(): void {
+    clearTimeout(this.highlightTimer);
+    this.highlighted?.classList.remove(HIGHLIGHT_CLASS);
+    this.highlighted = null;
   }
 
   /** Internal link of the body. A link to this article only goes back to its top. */

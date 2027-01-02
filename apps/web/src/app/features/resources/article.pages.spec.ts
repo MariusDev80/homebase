@@ -14,6 +14,7 @@ import {
 import { FakeSettingsRepository } from '../../core/testing/fake-settings.repository';
 import { SYSTEM_TIME_ZONE_READER } from '../../core/time';
 import { PendingWrites } from '../../core/widgets';
+import { HEADING_HIGHLIGHT_MS } from './article.page';
 import { RESOURCE_ROUTES } from './resources.routes';
 
 const A = fakeResourceId(101);
@@ -764,6 +765,40 @@ describe('article pages', () => {
         before,
       );
       expect(navigations).not.toHaveBeenCalled();
+    });
+
+    it('highlights the title reached, one at a time, for two seconds', async () => {
+      await body(A, '## Un\n\n## Deux\n\n## Trois');
+      await render(`/resources/${A}`);
+      const headings = titles('h3');
+      const lit = () => headings.map((h) => h.classList.contains('hb-heading-target'));
+      vi.useFakeTimers();
+      try {
+        entries()[0]!.click();
+        entries()[1]!.click();
+        expect(lit()).toEqual([false, true, false]);
+        await vi.advanceTimersByTimeAsync(HEADING_HIGHLIGHT_MS - 500);
+        // A second click starts the two seconds again.
+        const remove = vi.spyOn(headings[1]!.classList, 'remove');
+        entries()[1]!.click();
+        expect(remove).toHaveBeenCalledWith('hb-heading-target');
+        await vi.advanceTimersByTimeAsync(HEADING_HIGHLIGHT_MS - 1);
+        expect(lit()).toEqual([false, true, false]);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(lit()).toEqual([false, false, false]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('drops the highlight when another article is loaded', async () => {
+      await body(A, '## Un\n\n## Deux\n\n## Trois');
+      await render(`/resources/${A}`);
+      const heading = titles('h3')[0]!;
+      await click(entries()[0]!);
+      expect(heading.classList).toContain('hb-heading-target');
+      await navigate(`/resources/${B}`);
+      expect(heading.classList).not.toContain('hb-heading-target');
     });
 
     it('ignores a title that is no longer in the page', async () => {

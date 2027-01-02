@@ -11,8 +11,29 @@
 .hb-editor-columns {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(3, auto);
   align-items: start;
-  gap: 16px;
+  gap: 4px 16px;
+}
+/* Three rows shared by both columns (buttons, text and preview, notes), so that the text area and
+   the preview start and end at the same height. */
+.hb-editor-columns > * {
+  display: grid;
+  grid-row: 1 / span 3;
+  grid-template-rows: subgrid;
+}
+.hb-editor-columns .hb-editor-stack {
+  display: contents;
+}
+.hb-editor-columns .hb-editor-top {
+  grid-row: 1;
+}
+.hb-editor-columns .hb-editor-body,
+.hb-editor-preview {
+  grid-row: 2;
+}
+.hb-editor-columns .hb-editor-bottom {
+  grid-row: 3;
 }
 .hb-editor-columns .hb-editor-body,
 .hb-editor-preview {

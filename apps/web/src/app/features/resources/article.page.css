@@ -1,25 +1,25 @@
 :host {
   display: block;
 }
-/* Reading width: 860px, plus the padding and the borders of the card. */
+/* Card of the article: 860px, plus two 32px margins and the borders. */
 .hb-article {
-  max-width: 894px;
+  max-width: 926px;
   margin-inline: auto;
 }
 .hb-article-outline {
   display: none;
 }
-@media (min-width: 1240px) {
+@media (min-width: 1260px) {
   /* Reading width, gap and outline, centred together. */
   .hb-article-outlined {
-    max-width: 1118px;
+    max-width: 1150px;
   }
   .hb-article-outlined > :not(.hb-article-body) {
-    max-width: 894px;
+    max-width: 926px;
   }
   .hb-article-outlined > .hb-article-body {
     display: grid;
-    grid-template-columns: minmax(0, 894px) 200px;
+    grid-template-columns: minmax(0, 926px) 200px;
     column-gap: 24px;
     align-items: start;
   }

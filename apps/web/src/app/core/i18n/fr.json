@@ -176,7 +176,12 @@
     },
     "markdown": {
       "missingImage": "image introuvable",
-      "missingArticle": "article introuvable"
+      "missingArticle": "article introuvable",
+      "copy": "Copier",
+      "copied": "Copié",
+      "copyFailed": "Échec de la copie",
+      "codeCopied": "Code copié",
+      "codeCopyFailed": "Impossible de copier le code"
     },
     "images": {
       "insert": "Image",

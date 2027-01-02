@@ -602,3 +602,55 @@ describe('headings', () => {
     expect(result.headings[0]!.element.attributes).toHaveLength(0);
   });
 });
+
+describe('code blocks', () => {
+  const ctx: MarkdownContext = {
+    images: [],
+    articleTitles: null,
+    missingImage: String,
+    missingArticle: String,
+  };
+  const blocks = (source: string) =>
+    renderMarkdown(source, ctx).codeBlocks.map(({ element, language }) => ({
+      text: element.textContent,
+      language,
+    }));
+
+  it('adds exactly one line end, so that empty lines are kept', () => {
+    expect(blocks('~~~\n\n\ta < b && c > "é"\n\n~~~')).toEqual([
+      { text: '\n\ta < b && c > "é"\n\n', language: null },
+    ]);
+    expect(blocks('    indented\n')).toEqual([{ text: 'indented\n', language: null }]);
+  });
+
+  it('gives each block its own language, lists and quotes included', () => {
+    const source = '- a\n\n  ~~~ts title\n  x\n  ~~~\n\n> ~~~\n> y\n> ~~~\n\n~~~ sh\nz\n~~~';
+    expect(blocks(source).map((block) => block.language)).toEqual(['ts', null, 'sh']);
+    // Nothing is left over for the next rendering.
+    expect(blocks('~~~\nw\n~~~')).toEqual([{ text: 'w\n', language: null }]);
+  });
+
+  it('cleans and shortens a hostile language', () => {
+    const [hostile] = renderMarkdown('~~~<img/onerror=alert(1)>\nx\n~~~', ctx).codeBlocks;
+    expect(hostile.language).toBe('<img/onerror=alert(1)>');
+    expect(blocks('~~~\u200B \u202Ej\u200Bs\u2066\nx\n~~~')[0].language).toBe('js');
+    expect(blocks('~~~' + '😀'.repeat(60) + '\nx\n~~~')[0].language).toBe('😀'.repeat(40));
+  });
+
+  it('shows no language when their number differs from the blocks', () => {
+    const markup = '<pre><code>a</code></pre><pre><code>b</code></pre>';
+    for (const languages of [['js'], ['js', 'ts', 'sh']]) {
+      expect(
+        sanitizeRendered(markup, ctx, languages).codeBlocks.map((block) => block.language),
+      ).toEqual([null, null]);
+    }
+  });
+
+  it('keeps the markup of a button, a bar or a class as text', () => {
+    const html = '<div class="hb-code-bar"><button class="hb-code-copy">Copier</button></div>';
+    const result = renderMarkdown(html + '\n\n~~~\n' + html + '\n~~~', ctx);
+    const holder = dom(result);
+    expect(holder.querySelector('button, div, [class]')).toBeNull();
+    expect(holder.querySelector('pre')?.textContent).toBe(html + '\n');
+  });
+});
