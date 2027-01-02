@@ -77,7 +77,7 @@ ALTER TABLE reminders ADD COLUMN alarm INTEGER NOT NULL DEFAULT 0 CHECK (alarm I
 - Fin d'un minuteur : `ringing = 1` dans le même `UPDATE`, sauf retard > `CATCHUP_WINDOW`. Son si retard ≤ `GRACE`.
 - Toast : `sound: Option<&'static str>` ; `None` (muet) pour un minuteur ou une alarme à l'heure.
 - Attention demandée à la barre des tâches (`request_user_attention`) quand la sonnerie démarre ; la fenêtre n'est ni montrée ni mise au premier plan.
-- `tray.rs` : « Couper la sonnerie » entre « Ouvrir Homebase » et « Quitter ».
+- `tray.rs` : « Couper la sonnerie » (« Arrêter la sonnerie » depuis la refonte, lot 2) entre « Ouvrir Homebase » et « Quitter ».
 - Permissions `allow-session-pause`, etc. dans `default.json`, `build.rs`, les deux `invoke_handler`, listes exactes des tests.
 - Sauvegarde : versions attendues à 13, lignes V13 valides et refus des lignes hors `CHECK`.
 
@@ -107,7 +107,7 @@ Inspiration : la maquette de Marius, avec les tokens de DESIGN.md. L'en-tête de
 ## 7. Vérifications manuelles (Marius)
 
 - M-T1 : minuteur de 5 s, notifications Windows coupées : la sonnerie boucle jusqu'à « Terminer ».
-- M-T2 : même chose fenêtre masquée, puis « Couper la sonnerie » depuis la zone de notification.
+- M-T2 : même chose fenêtre masquée, puis « Arrêter la sonnerie » depuis la zone de notification.
 - M-T3 : « Relancer » depuis un minuteur qui sonne.
 - M-T4 : pause et reprise d'un chrono et d'un minuteur.
 - M-T5 : alarme dans une minute, puis « Terminer ».
