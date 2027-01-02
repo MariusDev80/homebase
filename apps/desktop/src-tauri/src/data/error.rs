@@ -14,7 +14,7 @@ pub enum DataError {
     Conflict,
     /// Missing foreign key, `CHECK`, `NOT NULL`, `STRICT` type.
     Constraint,
-    /// "Secret" setting key.
+    /// Secret or reserved setting key.
     Forbidden,
     /// One of the `MAX_*` counts of the configuration import is reached.
     LimitReached,

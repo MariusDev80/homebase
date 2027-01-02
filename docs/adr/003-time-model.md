@@ -322,7 +322,7 @@ Limites : plage ≤ **400 jours** et `from < to` (sinon `invalid_range`) ; `limi
 
 **Rust**
 - `trait Clock: Send + Sync { fn now(&self) -> jiff::Timestamp; }`, `SystemClock`, `FixedClock` (test).
-- `clippy.toml` (`disallowed-methods`) : `std::time::SystemTime::now`, `jiff::Timestamp::now`, `jiff::Zoned::now`, `jiff::tz::TimeZone::system` (+ `chrono::Utc::now`, `chrono::Local::now` si `chrono` est direct). Seul `time/clock.rs` porte un `#[allow(clippy::disallowed_methods)]`. `std::time::Instant` reste autorisé pour mesurer une attente.
+- `clippy.toml` (`disallowed-methods`) : `std::time::SystemTime::now`, `jiff::Timestamp::now`, `jiff::Zoned::now`, `jiff::tz::TimeZone::system` (+ `chrono::Utc::now`, `chrono::Local::now` si `chrono` est direct). Seul `time/clock.rs` porte un `#[allow(clippy::disallowed_methods)]`. *Amendement (refonte, lot 2)* : le fuseau système y est lu une seule fois, pour l'affichage seulement (nommer ou non la ville d'un rappel dans l'avertissement de « Quitter ») ; aucune date ni échéance n'en dépend. `std::time::Instant` reste autorisé pour mesurer une attente.
 
 ### 3.7 `CalendarSource` : partie figée ici
 Remplace `core/calendar/calendar-source.ts` (lot B). Les autres champs de `CalendarEvent` (couleur, lien, éditabilité) relèvent de l'ADR-004 et s'ajouteront **sans modifier** ceux-ci.

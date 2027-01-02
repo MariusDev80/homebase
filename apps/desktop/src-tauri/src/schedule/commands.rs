@@ -9,9 +9,9 @@ use super::notice::Notice;
 use super::reminder::{next_fire, status_of, ReminderRow, ReminderStatus};
 use super::ring::RingItem;
 use super::session::{check_duration, SessionKind, SessionRow};
-use super::store::{self, HistoryCursor, SeenTarget, SessionClose, UnseenDelivery};
+use super::store::{self, HistoryCursor, SeenKey, SessionClose, UnseenDelivery};
 use super::text::{check_id, check_label, check_title};
-use super::tick::{cache_of, settle_due, show_notices, Cache, TickReport};
+use super::tick::{announce, cache_of, settle_due, show_notices, Cache, TickReport};
 use super::{
     SchedulerCtx, SchedulerState, CATCHUP_WINDOW, LABEL_MAX_CHARS, LIST_MAX_LIMIT, MAX_REMINDERS,
     MAX_RUNNING_SESSIONS, TITLE_MAX_CHARS,
@@ -89,18 +89,27 @@ pub struct DeliveryDto {
     pub seen_at: Option<String>,
     pub created_at: String,
     pub alarm: bool,
+    /// The sound was played for it.
+    pub rang: bool,
 }
 
 #[derive(serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum MarkSeenDto {
-    // A struct variant (not a unit one) so that `deny_unknown_fields` applies to it too.
-    All {},
     #[serde(rename_all = "camelCase")]
     One {
         reminder_id: String,
         occurrence_key: String,
     },
+    /// The listed deliveries, 1 to `LIST_MAX_LIMIT`.
+    Many { items: Vec<SeenKeyDto> },
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SeenKeyDto {
+    pub reminder_id: String,
+    pub occurrence_key: String,
 }
 
 #[derive(serde::Deserialize)]
@@ -168,6 +177,7 @@ fn delivery_dto(d: UnseenDelivery) -> DeliveryDto {
         seen_at: d.seen_at,
         created_at: d.created_at,
         alarm: d.alarm,
+        rang: d.rang,
     }
 }
 
@@ -208,17 +218,21 @@ pub(super) async fn settle(
 ) -> Result<bool, ScheduleError> {
     let mut report = TickReport::default();
     let result = settle_due(conn, now, &mut report, notices).await;
-    // Even after a failure half-way: the notices only hold what was written.
-    ctx.ring.add(report.ringing.clone(), ctx.clock.as_ref());
+    // Even after a failure half-way: the report only holds what was written.
+    announce(ctx, conn, now, &report.ringing).await;
     result?;
     Ok(report.sessions_completed + report.reminders_processed + report.invalid > 0)
 }
 
-/// Stops the ring once none of the items that started it waits any more. Under the gate, after
+/// Stops the ring once none of the items that make it play waits any more. Under the gate, after
 /// the write, even if it changed nothing. `target`, what the user has just handled, does not
 /// depend on the read: if that fails, the command has committed and does not fail; the ring still
 /// ends with its time limit, and the tray can mute it.
-async fn forget_handled(ctx: &SchedulerCtx, conn: &mut SqliteConnection, target: &[RingItem]) {
+pub(super) async fn forget_handled(
+    ctx: &SchedulerCtx,
+    conn: &mut SqliteConnection,
+    target: &[RingItem],
+) {
     ctx.ring.forget(target);
     match store::handled_items(conn, ctx.ring.items()).await {
         Ok(handled) => ctx.ring.forget(&handled),
@@ -520,36 +534,48 @@ pub(crate) async fn unseen_deliveries(
     Ok(rows.into_iter().map(delivery_dto).collect())
 }
 
+/// A checked and canonical delivery key (before any disk access).
+pub(super) fn seen_key(reminder_id: &str, occurrence_key: &str) -> Result<SeenKey, ScheduleError> {
+    check_id(reminder_id).map_err(|_| ScheduleError::invalid("reminderId"))?;
+    let occurrence_key = format_local_date_time(
+        parse_local_date_time(occurrence_key)
+            .map_err(|_| ScheduleError::invalid("occurrenceKey"))?,
+    );
+    Ok(SeenKey {
+        reminder_id: reminder_id.to_owned(),
+        occurrence_key,
+    })
+}
+
 pub(crate) async fn mark_deliveries_seen(
     ctx: &SchedulerCtx,
     target: MarkSeenDto,
 ) -> Result<u64, ScheduleError> {
-    let key;
-    let mut handled = Vec::new();
-    let seen = match &target {
-        MarkSeenDto::All {} => SeenTarget::All,
+    let keys = match &target {
         MarkSeenDto::One {
             reminder_id,
             occurrence_key,
-        } => {
-            check_id(reminder_id).map_err(|_| ScheduleError::invalid("reminderId"))?;
-            key = format_local_date_time(
-                parse_local_date_time(occurrence_key)
-                    .map_err(|_| ScheduleError::invalid("occurrenceKey"))?,
-            );
-            handled.push(RingItem::Delivery {
-                reminder_id: reminder_id.clone(),
-                occurrence_key: key.clone(),
-            });
-            SeenTarget::One {
-                reminder_id,
-                occurrence_key: &key,
+        } => vec![seen_key(reminder_id, occurrence_key)?],
+        MarkSeenDto::Many { items } => {
+            if items.is_empty() || items.len() > LIST_MAX_LIMIT as usize {
+                return Err(ScheduleError::invalid("items"));
             }
+            items
+                .iter()
+                .map(|item| seen_key(&item.reminder_id, &item.occurrence_key))
+                .collect::<Result<_, _>>()?
         }
     };
+    let handled: Vec<RingItem> = keys
+        .iter()
+        .map(|key| RingItem::Delivery {
+            reminder_id: key.reminder_id.clone(),
+            occurrence_key: key.occurrence_key.clone(),
+        })
+        .collect();
     locked!(ctx, conn => {
         let now = format_instant(now_of(ctx)?);
-        let changed = store::mark_seen(&mut conn, seen, &now).await?;
+        let changed = store::mark_seen(&mut conn, &keys, &now).await?;
         forget_handled(ctx, &mut conn, &handled).await;
         Ok(changed)
     })
@@ -623,6 +649,10 @@ pub(crate) async fn start_session(
             updated_at: stamp,
         };
         store::insert_session(&mut conn, &row, MAX_RUNNING_SESSIONS).await?;
+        // The insert has closed the line of the previous phase: it falls silent.
+        if row.kind.is_pomodoro() {
+            forget_handled(ctx, &mut conn, &[]).await;
+        }
         Ok(row)
     });
     show_notices(ctx, notices);

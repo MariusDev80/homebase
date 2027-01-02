@@ -202,3 +202,66 @@ fn setting_dto_is_camel_case() {
         r#"{"key":"a","valueJson":"1"}"#
     );
 }
+
+/// Spec reliable-reminders 3.3: the mute is only written by `sound_set_muted`.
+#[test]
+fn the_mute_is_refused_by_set_and_delete_and_stays_readable() {
+    let f = Fixture::create();
+    // Absent: nothing is created.
+    assert_eq!(set(&f, "sound.muted", "true"), Err(DataError::Forbidden));
+    assert_eq!(get(&f, "sound.muted"), None);
+    f.exec(
+        "INSERT INTO settings (key, value, created_at, updated_at) \
+         VALUES ('sound.muted', 'true', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+    );
+    f.at("2026-02-02T00:00:00.000Z");
+    assert_eq!(set(&f, "sound.muted", "false"), Err(DataError::Forbidden));
+    assert_eq!(
+        run(delete_setting(&f.ctx, "sound.muted")),
+        Err(DataError::Forbidden)
+    );
+    // The row is intact and readable.
+    assert_eq!(get(&f, "sound.muted").as_deref(), Some("true"));
+    assert_eq!(
+        f.text("SELECT updated_at FROM settings WHERE key = 'sound.muted'"),
+        T0
+    );
+    assert_eq!(
+        run(list_settings(&f.ctx)).expect("list"),
+        [SettingDto {
+            key: "sound.muted".to_owned(),
+            value_json: "true".to_owned(),
+        }]
+    );
+}
+
+/// Spec sound-volume 2.3: the volume is only written by `sound_set_volume`.
+#[test]
+fn the_volume_is_refused_by_set_and_delete_and_stays_readable() {
+    let f = Fixture::create();
+    // Absent: nothing is created.
+    assert_eq!(set(&f, "sound.volume", "50"), Err(DataError::Forbidden));
+    assert_eq!(get(&f, "sound.volume"), None);
+    f.exec(
+        "INSERT INTO settings (key, value, created_at, updated_at) \
+         VALUES ('sound.volume', '70', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+    );
+    f.at("2026-02-02T00:00:00.000Z");
+    assert_eq!(set(&f, "sound.volume", "10"), Err(DataError::Forbidden));
+    assert_eq!(
+        run(delete_setting(&f.ctx, "sound.volume")),
+        Err(DataError::Forbidden)
+    );
+    assert_eq!(get(&f, "sound.volume").as_deref(), Some("70"));
+    assert_eq!(
+        f.text("SELECT updated_at FROM settings WHERE key = 'sound.volume'"),
+        T0
+    );
+    assert_eq!(
+        run(list_settings(&f.ctx)).expect("list"),
+        [SettingDto {
+            key: "sound.volume".to_owned(),
+            value_json: "70".to_owned(),
+        }]
+    );
+}

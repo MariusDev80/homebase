@@ -5,7 +5,9 @@
 
 use crate::backup::sqlite::supported_schema_version;
 use crate::backup::test_support::{make_database, run};
-use crate::schedule::commands::{delete_reminder, list_reminders, unseen_deliveries};
+use crate::schedule::commands::{
+    delete_reminder, list_reminders, start_session, unseen_deliveries, SessionStartDto,
+};
 use crate::schedule::error::ScheduleError;
 use crate::schedule::habit::{HabitRow, HabitSchedule};
 use crate::schedule::habit_commands::{
@@ -16,8 +18,9 @@ use crate::schedule::habit_commands::{
 use crate::schedule::habit_store;
 use crate::schedule::notifier::RecordingNotifier;
 use crate::schedule::reminder::ReminderRow;
-use crate::schedule::ring::Ring;
+use crate::schedule::ring::{Ring, RingItem};
 use crate::schedule::ringer::RecordingRinger;
+use crate::schedule::session::SessionKind;
 use crate::schedule::store;
 use crate::schedule::text::check_id;
 use crate::schedule::tick::{tick, Phase};
@@ -48,6 +51,7 @@ struct Fx {
     ctx: Arc<SchedulerCtx>,
     clock: Arc<FixedClock>,
     notifier: Arc<RecordingNotifier>,
+    ringer: Arc<RecordingRinger>,
 }
 
 impl Fx {
@@ -69,11 +73,12 @@ impl Fx {
     fn with_db(dir: TempDir, db: std::path::PathBuf) -> Self {
         let clock = Arc::new(FixedClock::new(parse_instant(NOW).expect("instant")));
         let notifier = Arc::new(RecordingNotifier::default());
+        let ringer = Arc::new(RecordingRinger::default());
         let ctx = Arc::new(SchedulerCtx {
             db,
             clock: clock.clone(),
             notifier: notifier.clone(),
-            ring: Ring::new(Arc::new(RecordingRinger::default())),
+            ring: Ring::new(ringer.clone()),
             gate: tokio::sync::Mutex::new(()),
             busy_timeout: Duration::from_millis(200),
             signal: WakeSignal::default(),
@@ -83,6 +88,7 @@ impl Fx {
             ctx,
             clock,
             notifier,
+            ringer,
         }
     }
 
@@ -1419,5 +1425,808 @@ fn the_reminder_id_comes_from_the_front_and_an_existing_one_is_kept() {
             err(create_habit(&fx.ctx, create_dto(3, Some(bad))).await),
             invalid("reminder.id")
         );
+    });
+}
+
+// ---------------------------------------------------------------------------------------------
+// The sound of the habit reminders (spec reliable-reminders, CA-46 to CA-48, CA-6)
+// ---------------------------------------------------------------------------------------------
+
+/// 20:00 in Paris on `TODAY`, then on the next day.
+const AT_20H: &str = "2026-11-16T19:00:00.000Z";
+const TOMORROW_20H: &str = "2026-11-17T19:00:00.000Z";
+const TOMORROW: &str = "2026-11-17";
+
+impl Fx {
+    /// `(day, rang, alert_open)` of every habit delivery, oldest first.
+    async fn lines(&self) -> Vec<(String, i64, i64)> {
+        let mut conn = store::connect(&self.ctx.db).await.expect("connect");
+        let rows = sqlx::query_as(
+            "SELECT substr(occurrence_key, 1, 10), rang, alert_open FROM reminder_deliveries \
+             ORDER BY occurrence_key",
+        )
+        .fetch_all(&mut conn)
+        .await
+        .expect("lines");
+        store::close(conn).await;
+        rows
+    }
+
+    fn playing(&self) -> bool {
+        self.ringer.is_playing()
+    }
+
+    /// Makes habit 1, its reminder at 20:00, ring.
+    async fn ring_habit(&self) {
+        self.make(1, "20:00").await;
+        self.set(AT_20H);
+        self.tick().await;
+        assert!(self.playing());
+    }
+}
+
+fn line(day: &str, rang: i64, open: i64) -> (String, i64, i64) {
+    (day.to_owned(), rang, open)
+}
+
+/// CA-1, CA-2 and CA-6.
+#[test]
+fn an_unchecked_habit_rings_for_a_minute_and_is_in_neither_section() {
+    for (late_z, starts) in [
+        ("2026-11-16T19:00:00.000Z", 1),
+        ("2026-11-16T19:05:00.000Z", 1),
+        ("2026-11-16T19:05:01.000Z", 0),
+    ] {
+        let fx = Fx::new();
+        run(async {
+            fx.make(1, "20:00").await;
+            fx.set(late_z);
+            fx.tick().await;
+            assert_eq!(fx.ringer.starts(), starts, "{late_z}");
+            let open = i64::from(starts == 1);
+            assert_eq!(fx.lines().await, [line(TODAY, open, open)], "{late_z}");
+            assert!(unseen_deliveries(&fx.ctx, 10)
+                .await
+                .expect("unseen")
+                .is_empty());
+        });
+    }
+    let fx = Fx::new();
+    run(async {
+        fx.ring_habit().await;
+        fx.set("2026-11-16T19:00:59.000Z");
+        fx.tick().await;
+        assert!(fx.playing());
+        fx.set("2026-11-16T19:01:00.000Z");
+        fx.tick().await;
+        assert!(!fx.playing());
+        assert_eq!(fx.lines().await, [line(TODAY, 1, 1)]);
+    });
+}
+
+/// CA-6 and CA-32.
+#[test]
+fn muted_a_habit_opens_its_line_without_a_sound() {
+    let fx = Fx::new();
+    run(async {
+        fx.exec(
+            "INSERT INTO settings (key, value, created_at, updated_at) VALUES \
+             ('sound.muted', 'true', '2026-11-16T08:00:00.000Z', '2026-11-16T08:00:00.000Z')",
+        )
+        .await;
+        fx.make(1, "20:00").await;
+        fx.set(AT_20H);
+        fx.tick().await;
+        assert_eq!(fx.ringer.starts(), 0);
+        assert_eq!(fx.lines().await, [line(TODAY, 0, 1)]);
+    });
+}
+
+/// CA-46.
+#[test]
+fn a_day_checked_before_the_time_gives_no_delivery_and_no_sound() {
+    let fx = Fx::new();
+    run(async {
+        fx.make(1, "20:00").await;
+        fx.check(1, TODAY, true).await;
+        // The time of the reminder changes afterwards: the day stays silent.
+        update_habit(
+            &fx.ctx,
+            uuid(1),
+            input_dto("Méditer", reminder("21:00", &WEEK, true)),
+        )
+        .await
+        .expect("update");
+        // Back from a sleep, past both times.
+        fx.set("2026-11-16T20:00:30.000Z");
+        tick(&fx.ctx, Phase::Startup).await.expect("startup");
+        assert_eq!(fx.ringer.starts(), 0);
+        assert!(fx.lines().await.is_empty());
+    });
+}
+
+/// CA-46.
+#[test]
+fn unchecked_before_the_time_it_rings_and_after_the_time_nothing_comes_back() {
+    let fx = Fx::new();
+    let late = Fx::new();
+    run(async {
+        fx.make(1, "20:00").await;
+        fx.check(1, TODAY, true).await;
+        fx.check(1, TODAY, false).await;
+        fx.set(AT_20H);
+        fx.tick().await;
+        assert_eq!(fx.ringer.starts(), 1);
+
+        late.make(1, "20:00").await;
+        late.check(1, TODAY, true).await;
+        late.set("2026-11-16T19:01:00.000Z");
+        late.tick().await;
+        late.check(1, TODAY, false).await;
+        late.tick().await;
+        assert_eq!(late.ringer.starts(), 0);
+        assert!(late.lines().await.is_empty());
+    });
+}
+
+/// CA-47.
+#[test]
+fn checking_the_day_silences_the_habit_and_closes_its_line() {
+    let fx = Fx::new();
+    run(async {
+        fx.ring_habit().await;
+        // Another day changes nothing.
+        fx.check(1, START, true).await;
+        assert!(fx.playing());
+        assert_eq!(fx.lines().await, [line(TODAY, 1, 1)]);
+
+        fx.check(1, TODAY, true).await;
+        assert!(!fx.playing());
+        assert_eq!(fx.lines().await, [line(TODAY, 1, 0)]);
+
+        // Unchecking reopens nothing; checking a day already checked still closes its line.
+        fx.check(1, TODAY, false).await;
+        assert_eq!(fx.lines().await, [line(TODAY, 1, 0)]);
+        fx.check(1, TODAY, true).await;
+        fx.exec("UPDATE reminder_deliveries SET alert_open = 1")
+            .await;
+        assert!(!fx.check(1, TODAY, true).await, "not a new check");
+        assert_eq!(fx.lines().await, [line(TODAY, 1, 0)]);
+    });
+}
+
+/// CA-4: a check leaves what else rings.
+#[test]
+fn checking_a_habit_does_not_cut_a_ringing_pomodoro() {
+    let fx = Fx::new();
+    run(async {
+        fx.make(1, "20:00").await;
+        fx.set("2026-11-16T18:35:00.000Z");
+        start_session(
+            &fx.ctx,
+            SessionStartDto {
+                id: uuid(900),
+                kind: SessionKind::PomodoroWork,
+                label: String::new(),
+                duration_ms: Some(25 * 60_000),
+            },
+        )
+        .await
+        .expect("start");
+        fx.set(AT_20H);
+        fx.tick().await;
+        fx.check(1, TODAY, true).await;
+        assert!(fx.playing());
+        assert_eq!(fx.ctx.ring.items(), [RingItem::Session(uuid(900))]);
+    });
+}
+
+/// CA-47.
+#[test]
+fn archiving_deleting_or_removing_the_reminder_silences_the_habit() {
+    let (archived, deleted, removed) = (Fx::new(), Fx::new(), Fx::new());
+    run(async {
+        archived.ring_habit().await;
+        set_habit_archived(&archived.ctx, uuid(1), true)
+            .await
+            .expect("archive");
+        assert!(!archived.playing());
+        assert_eq!(archived.lines().await, [line(TODAY, 1, 0)]);
+
+        deleted.ring_habit().await;
+        delete_habit(&deleted.ctx, uuid(1)).await.expect("delete");
+        assert!(!deleted.playing());
+        assert!(deleted.lines().await.is_empty());
+
+        removed.ring_habit().await;
+        update_habit(&removed.ctx, uuid(1), input_dto("Méditer", None))
+            .await
+            .expect("update");
+        assert!(!removed.playing());
+        assert!(removed.lines().await.is_empty());
+    });
+}
+
+/// CA-47.
+#[test]
+fn a_failed_check_leaves_the_sound_and_the_line() {
+    let fx = Fx::new();
+    run(async {
+        fx.ring_habit().await;
+        fx.exec(
+            "CREATE TRIGGER no_check BEFORE INSERT ON habit_checks \
+             BEGIN SELECT RAISE(ABORT, 'no'); END",
+        )
+        .await;
+        assert!(set_habit_check(&fx.ctx, uuid(1), TODAY.to_owned(), true)
+            .await
+            .is_err());
+        assert!(fx.playing());
+        assert_eq!(fx.lines().await, [line(TODAY, 1, 1)]);
+    });
+}
+
+/// CA-40 and CA-48.
+#[test]
+fn a_habit_has_one_line_which_a_missed_day_does_not_replace() {
+    let (fx, missed) = (Fx::new(), Fx::new());
+    run(async {
+        fx.ring_habit().await;
+        fx.set(TOMORROW_20H);
+        fx.tick().await;
+        assert_eq!(fx.lines().await, [line(TODAY, 1, 0), line(TOMORROW, 1, 1)]);
+
+        missed.ring_habit().await;
+        missed.set("2026-11-17T19:06:00.000Z");
+        missed.tick().await;
+        assert_eq!(
+            missed.lines().await,
+            [line(TODAY, 1, 1), line(TOMORROW, 0, 0)]
+        );
+    });
+}
+
+#[test]
+fn a_failing_read_back_after_the_commit_still_silences_the_habit() {
+    let (archived, updated) = (Fx::new(), Fx::new());
+    run(async {
+        // The write of the reminder deletes the habit: the commit succeeds, the read-back fails.
+        let vanish = "CREATE TRIGGER vanish AFTER UPDATE ON reminders \
+                      BEGIN DELETE FROM habits WHERE id = new.habit_id; END";
+        archived.ring_habit().await;
+        archived.exec(vanish).await;
+        assert_eq!(
+            err(set_habit_archived(&archived.ctx, uuid(1), true).await),
+            ScheduleError::NotFound
+        );
+        assert!(!archived.playing(), "habit_set_archived");
+
+        updated.ring_habit().await;
+        updated.exec(vanish).await;
+        assert_eq!(
+            err(update_habit(
+                &updated.ctx,
+                uuid(1),
+                input_dto("Autre", reminder("21:00", &WEEK, true))
+            )
+            .await),
+            ScheduleError::NotFound
+        );
+        assert!(!updated.playing(), "habit_update");
+    });
+}
+
+// ---------------------------------------------------------------------------------------------
+// R-21: the goal of the week is reached (CA-49, with the real tick)
+// ---------------------------------------------------------------------------------------------
+
+/// Wednesday of the week of `TODAY`.
+const WEDNESDAY: &str = "2026-11-18";
+
+fn times(target: u8) -> HabitScheduleDto {
+    HabitScheduleDto::Weekly { target }
+}
+
+impl Fx {
+    /// Habit 1, `target` times a week since `start_on`, reminded every day at 20:00 Paris.
+    async fn weekly(&self, target: u8, start_on: &str) {
+        create_habit(
+            &self.ctx,
+            HabitCreateDto {
+                schedule: times(target),
+                start_on: start_on.to_owned(),
+                ..create_dto(1, reminder("20:00", &WEEK, true))
+            },
+        )
+        .await
+        .expect("create");
+    }
+
+    async fn edit(&self, schedule: HabitScheduleDto, start_on: &str) {
+        update_habit(
+            &self.ctx,
+            uuid(1),
+            HabitInputDto {
+                schedule,
+                start_on: start_on.to_owned(),
+                ..input_dto("Méditer", reminder("20:00", &WEEK, true))
+            },
+        )
+        .await
+        .expect("update");
+    }
+
+    /// 09:00 Paris (winter) on `day`.
+    fn morning(&self, day: &str) {
+        self.set(&format!("{day}T08:00:00.000Z"));
+    }
+
+    async fn check_on(&self, day: &str) {
+        self.morning(day);
+        self.check(1, day, true).await;
+    }
+
+    /// Whether a pass at `instant` starts a new ring (the pass also ends an older one).
+    async fn rings_at(&self, instant: &str) -> bool {
+        self.set(instant);
+        let before = self.ringer.starts();
+        self.tick().await;
+        self.ringer.starts() > before
+    }
+
+    /// Whether the reminder rings at 20:00 Paris (winter) on `day`.
+    async fn rings_on(&self, day: &str) -> bool {
+        self.rings_at(&format!("{day}T19:00:30.000Z")).await
+    }
+}
+
+#[test]
+fn a_reached_goal_silences_the_rest_of_the_week_until_monday() {
+    let fx = Fx::new();
+    run(async {
+        fx.weekly(3, START).await;
+        for day in [TODAY, TOMORROW, WEDNESDAY] {
+            fx.check_on(day).await;
+        }
+        let row = fx.reminder_row(1).await;
+        assert_eq!(
+            row.exdates,
+            r#"["2026-11-18T20:00:00","2026-11-19T20:00:00","2026-11-20T20:00:00","2026-11-21T20:00:00","2026-11-22T20:00:00"]"#
+        );
+        assert_eq!(row.next_fire_key.as_deref(), Some("2026-11-23T20:00:00"));
+        for day in ["2026-11-19", "2026-11-20", "2026-11-21", "2026-11-22"] {
+            assert!(!fx.rings_on(day).await, "{day}");
+        }
+        assert_eq!(fx.count("reminder_deliveries").await, 0, "no line either");
+        assert!(fx.toast_titles().is_empty());
+        assert!(fx.rings_on("2026-11-23").await, "the next week");
+        assert_eq!(fx.lines().await, [line("2026-11-23", 1, 1)]);
+    });
+}
+
+#[test]
+fn unchecking_a_day_resumes_without_bringing_back_a_past_reminder() {
+    let (late, early) = (Fx::new(), Fx::new());
+    run(async {
+        for fx in [&late, &early] {
+            fx.weekly(3, START).await;
+            for day in [TODAY, TOMORROW, WEDNESDAY] {
+                fx.check_on(day).await;
+            }
+        }
+        // Thursday 21:00: the reminder of the day is past.
+        late.set("2026-11-19T20:00:00.000Z");
+        late.tick().await;
+        late.check(1, TODAY, false).await;
+        late.tick().await;
+        assert_eq!(late.count("reminder_deliveries").await, 0);
+        assert!(late.rings_on("2026-11-20").await);
+
+        // Thursday 09:00: it rings the same evening.
+        early.morning("2026-11-19");
+        early.check(1, TODAY, false).await;
+        assert!(early.rings_on("2026-11-19").await);
+    });
+}
+
+#[test]
+fn checking_yesterday_to_reach_the_goal_silences_todays_reminder() {
+    let fx = Fx::new();
+    run(async {
+        fx.weekly(3, START).await;
+        assert!(fx.rings_on(TODAY).await);
+        assert!(fx.rings_on(TOMORROW).await);
+        assert!(fx.rings_on(WEDNESDAY).await);
+        // Two checks out of three: Wednesday still waits.
+        fx.check(1, TODAY, true).await;
+        fx.check(1, "2026-11-19", true).await;
+        assert!(fx.playing());
+        assert_eq!(fx.lines().await.last(), Some(&line(WEDNESDAY, 1, 1)));
+        // Yesterday is the third one.
+        fx.check(1, TOMORROW, true).await;
+        assert!(!fx.playing());
+        assert_eq!(fx.lines().await.last(), Some(&line(WEDNESDAY, 1, 0)));
+    });
+}
+
+#[test]
+fn reaching_last_weeks_goal_on_monday_leaves_mondays_reminder() {
+    let fx = Fx::new();
+    run(async {
+        fx.weekly(2, START).await;
+        fx.check_on("2026-11-20").await;
+        assert!(fx.rings_on("2026-11-23").await);
+        fx.check(1, "2026-11-22", true).await;
+        assert!(fx.playing());
+        assert_eq!(fx.lines().await.last(), Some(&line("2026-11-23", 1, 1)));
+        assert!(fx.rings_on("2026-11-24").await);
+    });
+}
+
+#[test]
+fn a_goal_reached_on_sunday_does_not_mute_monday() {
+    let fx = Fx::new();
+    run(async {
+        fx.weekly(3, START).await;
+        for day in ["2026-11-20", "2026-11-21", "2026-11-22"] {
+            fx.check_on(day).await;
+        }
+        assert!(!fx.rings_on("2026-11-22").await);
+        // A write on Monday, Sunday still in the window: last week mutes nothing ahead.
+        fx.morning("2026-11-23");
+        fx.edit(times(3), START).await;
+        assert_eq!(fx.reminder_row(1).await.exdates, "[]");
+        assert!(fx.rings_on("2026-11-23").await);
+    });
+}
+
+#[test]
+fn raising_the_target_resumes_and_lowering_it_silences() {
+    let (raised, lowered) = (Fx::new(), Fx::new());
+    run(async {
+        raised.weekly(3, START).await;
+        for day in [TODAY, TOMORROW, WEDNESDAY] {
+            raised.check_on(day).await;
+        }
+        raised.edit(times(4), START).await;
+        assert_eq!(
+            raised.reminder_row(1).await.exdates,
+            r#"["2026-11-18T20:00:00"]"#
+        );
+        assert!(raised.rings_on("2026-11-19").await);
+
+        lowered.weekly(4, START).await;
+        for day in [TODAY, TOMORROW, WEDNESDAY] {
+            lowered.check_on(day).await;
+        }
+        assert!(lowered.rings_on("2026-11-19").await);
+        lowered.edit(times(3), START).await;
+        assert!(!lowered.playing());
+        assert_eq!(lowered.lines().await, [line("2026-11-19", 1, 0)]);
+        assert!(!lowered.rings_on("2026-11-20").await);
+    });
+}
+
+#[test]
+fn changing_the_cadence_applies_or_drops_the_weekly_goal() {
+    let (to_weekly, to_days) = (Fx::new(), Fx::new());
+    run(async {
+        to_weekly.make(1, "20:00").await;
+        to_weekly.check_on(TODAY).await;
+        assert!(to_weekly.rings_on(TOMORROW).await);
+        to_weekly.edit(times(1), START).await;
+        assert!(!to_weekly.playing());
+        assert_eq!(to_weekly.lines().await, [line(TOMORROW, 1, 0)]);
+        assert!(!to_weekly.rings_on(WEDNESDAY).await);
+
+        to_days.weekly(1, START).await;
+        to_days.check_on(TODAY).await;
+        to_days.edit(days(&WEEK), START).await;
+        assert!(to_days.rings_on(TOMORROW).await);
+    });
+}
+
+#[test]
+fn a_days_habit_has_no_weekly_goal() {
+    let fx = Fx::new();
+    run(async {
+        fx.make(1, "20:00").await;
+        for day in [TODAY, TOMORROW, WEDNESDAY] {
+            fx.check_on(day).await;
+        }
+        assert_eq!(
+            fx.reminder_row(1).await.exdates,
+            r#"["2026-11-18T20:00:00"]"#
+        );
+        assert!(fx.rings_on("2026-11-19").await);
+    });
+}
+
+#[test]
+fn the_week_of_the_start_and_the_checks_before_it() {
+    let (first, moved) = (Fx::new(), Fx::new());
+    run(async {
+        // Created on Thursday, twice a week.
+        first.morning("2026-11-19");
+        first.weekly(2, "2026-11-19").await;
+        first.check_on("2026-11-19").await;
+        first.check_on("2026-11-20").await;
+        assert!(!first.rings_on("2026-11-21").await);
+        assert!(!first.rings_on("2026-11-22").await);
+        assert!(first.rings_on("2026-11-23").await);
+
+        // The start moves past the checks: they no longer count.
+        moved.weekly(2, START).await;
+        moved.check_on(TODAY).await;
+        moved.check_on(TOMORROW).await;
+        moved.morning(WEDNESDAY);
+        moved.edit(times(2), WEDNESDAY).await;
+        assert!(moved.rings_on(WEDNESDAY).await);
+    });
+}
+
+#[test]
+fn a_week_over_two_years_is_one_week() {
+    let fx = Fx::new();
+    run(async {
+        fx.morning("2026-12-28");
+        fx.weekly(3, "2026-12-21").await;
+        for day in ["2026-12-28", "2026-12-29", "2026-12-30"] {
+            fx.check_on(day).await;
+        }
+        for day in ["2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03"] {
+            assert!(!fx.rings_on(day).await, "{day}");
+        }
+        assert!(fx.rings_on("2027-01-04").await);
+    });
+}
+
+#[test]
+fn a_reached_week_stays_silent_over_both_changes_of_clock() {
+    let (spring, autumn) = (Fx::new(), Fx::new());
+    run(async {
+        // 20:00 Paris is 19:00Z before the spring change and 18:00Z after.
+        spring.morning("2027-03-22");
+        spring.weekly(3, "2027-03-22").await;
+        for day in ["2027-03-22", "2027-03-23", "2027-03-24"] {
+            spring.check_on(day).await;
+        }
+        assert!(!spring.rings_at("2027-03-27T19:00:30.000Z").await);
+        assert!(!spring.rings_at("2027-03-28T18:00:30.000Z").await);
+        assert_eq!(
+            spring.reminder_row(1).await.next_fire_at.as_deref(),
+            Some("2027-03-29T18:00:00.000Z")
+        );
+        assert!(spring.rings_at("2027-03-29T18:00:30.000Z").await);
+
+        autumn.morning("2026-10-19");
+        autumn.weekly(3, "2026-10-19").await;
+        for day in ["2026-10-19", "2026-10-20", "2026-10-21"] {
+            autumn.check_on(day).await;
+        }
+        assert!(!autumn.rings_at("2026-10-24T18:00:30.000Z").await);
+        assert!(!autumn.rings_at("2026-10-25T19:00:30.000Z").await);
+        assert!(autumn.rings_at("2026-10-26T19:00:30.000Z").await);
+    });
+}
+
+// ---------------------------------------------------------------------------------------------
+// R-21: the goal of a past week is reached
+// ---------------------------------------------------------------------------------------------
+
+/// Sunday of the week of `TODAY`, and the Monday after at 00:00:10 in Paris.
+const SUNDAY: &str = "2026-11-22";
+const JUST_AFTER_SUNDAY: &str = "2026-11-22T23:00:10.000Z";
+
+impl Fx {
+    /// Habit 1 with its reminder at 23:59 on `days`.
+    async fn weekly_at_midnight(&self, target: u8, list: &[&str]) {
+        create_habit(
+            &self.ctx,
+            HabitCreateDto {
+                schedule: times(target),
+                ..create_dto(1, reminder("23:59", list, true))
+            },
+        )
+        .await
+        .expect("create");
+    }
+
+    async fn edit_reminder(
+        &self,
+        schedule: HabitScheduleDto,
+        start_on: &str,
+        time: &str,
+        list: &[&str],
+        enabled: bool,
+    ) {
+        update_habit(
+            &self.ctx,
+            uuid(1),
+            HabitInputDto {
+                schedule,
+                start_on: start_on.to_owned(),
+                ..input_dto("Méditer", reminder(time, list, enabled))
+            },
+        )
+        .await
+        .expect("update");
+    }
+
+    /// Friday checked, Sunday 23:59 ringing, the clock just past midnight.
+    async fn ring_over_midnight(&self, target: u8) {
+        self.weekly_at_midnight(target, &WEEK).await;
+        self.check_on("2026-11-20").await;
+        assert!(self.rings_at("2026-11-22T22:59:30.000Z").await);
+        self.set(JUST_AFTER_SUNDAY);
+    }
+}
+
+#[test]
+fn reaching_last_week_on_monday_closes_its_lines_and_monday_still_rings() {
+    let (fx, short) = (Fx::new(), Fx::new());
+    run(async {
+        for (fx, target) in [(&fx, 2), (&short, 3)] {
+            fx.weekly(target, START).await;
+            fx.check_on("2026-11-20").await;
+            assert!(fx.rings_on(SUNDAY).await);
+            fx.morning("2026-11-23");
+            fx.tick().await;
+            // Saturday, done after all.
+            fx.check(1, "2026-11-21", true).await;
+        }
+        assert_eq!(fx.lines().await.last(), Some(&line(SUNDAY, 1, 0)));
+        assert!(fx.rings_on("2026-11-23").await);
+        // Two out of three: nothing is reached, the Sunday line waits.
+        assert_eq!(short.lines().await.last(), Some(&line(SUNDAY, 1, 1)));
+    });
+}
+
+#[test]
+fn reaching_last_week_just_after_midnight_silences_sundays_reminder() {
+    let fx = Fx::new();
+    run(async {
+        fx.ring_over_midnight(2).await;
+        assert!(fx.playing());
+        fx.check(1, "2026-11-21", true).await;
+        assert!(!fx.playing());
+        assert_eq!(fx.lines().await.last(), Some(&line(SUNDAY, 1, 0)));
+    });
+}
+
+#[test]
+fn an_edit_that_reaches_last_week_silences_sundays_reminder() {
+    let fx = Fx::new();
+    run(async {
+        fx.ring_over_midnight(3).await;
+        fx.check(1, "2026-11-21", true).await;
+        assert!(fx.playing(), "two out of three");
+        fx.edit_reminder(times(2), START, "23:59", &WEEK, true)
+            .await;
+        assert!(!fx.playing());
+        assert_eq!(fx.lines().await.last(), Some(&line(SUNDAY, 1, 0)));
+    });
+}
+
+#[test]
+fn an_edit_closes_the_old_line_of_any_reached_week() {
+    let (lowered, cadence, started) = (Fx::new(), Fx::new(), Fx::new());
+    run(async {
+        // Two weeks ago, and nothing since: the application was closed.
+        lowered.weekly(2, START).await;
+        lowered.check_on(TODAY).await;
+        assert!(lowered.rings_on(TOMORROW).await);
+        lowered.morning("2026-12-02");
+        lowered.edit(times(1), START).await;
+        assert_eq!(lowered.lines().await.first(), Some(&line(TOMORROW, 1, 0)));
+
+        // From certain days to once a week.
+        cadence.make(1, "20:00").await;
+        cadence.check_on("2026-11-20").await;
+        assert!(cadence.rings_on(SUNDAY).await);
+        cadence.morning("2026-11-23");
+        cadence.edit(times(1), START).await;
+        assert_eq!(cadence.lines().await.last(), Some(&line(SUNDAY, 1, 0)));
+
+        // A later start lowers what that week asked for, from 3 to 2.
+        started.weekly_at_midnight(3, &["TH"]).await;
+        assert!(started.rings_at("2026-11-19T22:59:30.000Z").await);
+        started.morning("2026-11-23");
+        started.tick().await;
+        started.check(1, "2026-11-21", true).await;
+        started.check(1, SUNDAY, true).await;
+        assert_eq!(
+            started.lines().await.last(),
+            Some(&line("2026-11-19", 1, 1))
+        );
+        started
+            .edit_reminder(times(3), "2026-11-21", "23:59", &["TH"], true)
+            .await;
+        assert_eq!(
+            started.lines().await.last(),
+            Some(&line("2026-11-19", 1, 0))
+        );
+    });
+}
+
+// ---------------------------------------------------------------------------------------------
+// R-21: partial reminder days, disabled, archived, application closed
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn a_reminder_on_some_days_only_follows_the_weekly_goal() {
+    let fx = Fx::new();
+    run(async {
+        create_habit(
+            &fx.ctx,
+            HabitCreateDto {
+                schedule: times(2),
+                ..create_dto(1, reminder("20:00", &["MO", "WE", "FR"], true))
+            },
+        )
+        .await
+        .expect("create");
+        fx.check_on(TODAY).await;
+        fx.check_on(TOMORROW).await;
+        assert!(!fx.rings_on(WEDNESDAY).await);
+        assert!(!fx.rings_on("2026-11-20").await);
+        assert!(fx.rings_on("2026-11-23").await);
+    });
+}
+
+#[test]
+fn a_goal_reached_while_disabled_or_archived_holds_when_the_reminder_returns() {
+    let (disabled, archived) = (Fx::new(), Fx::new());
+    run(async {
+        disabled.weekly(2, START).await;
+        disabled
+            .edit_reminder(times(2), START, "20:00", &WEEK, false)
+            .await;
+        archived.weekly(2, START).await;
+        set_habit_archived(&archived.ctx, uuid(1), true)
+            .await
+            .expect("archive");
+        for fx in [&disabled, &archived] {
+            fx.check_on(TODAY).await;
+            fx.check_on(TOMORROW).await;
+            fx.morning(WEDNESDAY);
+        }
+        set_habit_archived(&archived.ctx, uuid(1), false)
+            .await
+            .expect("restore");
+        for fx in [&disabled, &archived] {
+            fx.edit(times(2), START).await;
+            assert!(!fx.rings_on(WEDNESDAY).await);
+            assert!(fx.rings_on("2026-11-23").await);
+        }
+    });
+}
+
+#[test]
+fn an_application_closed_after_the_goal_resumes_the_next_week() {
+    let fx = Fx::new();
+    run(async {
+        fx.weekly(2, START).await;
+        fx.check_on(TODAY).await;
+        fx.check_on(TOMORROW).await;
+        // Closed until Monday morning: nothing of the reached week is caught up.
+        fx.morning("2026-11-23");
+        tick(&fx.ctx, Phase::Startup).await.expect("startup");
+        assert_eq!(fx.count("reminder_deliveries").await, 0);
+        assert!(fx.rings_on("2026-11-23").await);
+    });
+}
+
+#[test]
+fn reaching_this_week_closes_the_line_of_a_week_not_reached() {
+    let fx = Fx::new();
+    run(async {
+        fx.weekly(2, START).await;
+        assert!(fx.rings_on(SUNDAY).await);
+        fx.morning("2026-11-23");
+        fx.check(1, "2026-11-23", true).await;
+        assert_eq!(fx.lines().await.last(), Some(&line(SUNDAY, 1, 1)));
+        fx.check(1, "2026-11-24", true).await;
+        assert_eq!(fx.lines().await.last(), Some(&line(SUNDAY, 1, 0)));
     });
 }

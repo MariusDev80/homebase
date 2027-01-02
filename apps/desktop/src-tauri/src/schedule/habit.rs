@@ -143,7 +143,61 @@ pub fn check_window(now: Timestamp, tz: &TimeZone) -> (Date, Date) {
     (today.saturating_sub(1.day()), today.saturating_add(1.day()))
 }
 
-/// D3: the exception keys `<day>T<HH:MM>:00` of the checked days whose resolved instant is after
+/// The Monday of the ISO week of `day`.
+pub fn week_start(day: Date) -> Date {
+    day.saturating_sub(i64::from(day.weekday().to_monday_zero_offset()).days())
+}
+
+/// Checks needed in the week starting on `week`: the target, less in the week of `start_on`
+/// (min(target, days left)). Same rule as `weekRequired` of the widget.
+pub fn week_required(target: u8, week: Date, start_on: Date) -> u8 {
+    if week_start(start_on) != week {
+        return target;
+    }
+    let days_left = 7 - start_on.weekday().to_monday_zero_offset();
+    target.min(days_left.unsigned_abs())
+}
+
+/// Whether the goal of the week starting on `week` is reached (R-21). The checks of the days
+/// before `start_on` do not count. `checked` holds each day once.
+pub fn week_reached(checked: &[Date], target: u8, week: Date, start_on: Date) -> bool {
+    let end = week.saturating_add(6.days());
+    let done = checked
+        .iter()
+        .filter(|day| **day >= week && **day <= end && **day >= start_on)
+        .count();
+    done >= usize::from(week_required(target, week, start_on))
+}
+
+/// The days on which the reminder is silent, `from` to `to` being the check window: its checked
+/// days and, for a weekly habit, every day of each week that touches the window and has its goal
+/// reached (14 days at most). `checked` covers those weeks in full. Unsorted, may repeat a day.
+pub fn muted_days(
+    schedule: HabitSchedule,
+    start_on: Date,
+    checked: &[Date],
+    from: Date,
+    to: Date,
+) -> Vec<Date> {
+    let mut days: Vec<Date> = checked
+        .iter()
+        .copied()
+        .filter(|day| *day >= from && *day <= to)
+        .collect();
+    let HabitSchedule::Weekly { target } = schedule else {
+        return days;
+    };
+    let (first, last) = (week_start(from), week_start(to));
+    let weeks = std::iter::once(first).chain((last != first).then_some(last));
+    for week in weeks {
+        if week_reached(checked, target, week, start_on) {
+            days.extend((0..7i64).map(|offset| week.saturating_add(offset.days())));
+        }
+    }
+    days
+}
+
+/// D3: the exception keys `<day>T<HH:MM>:00` of the muted days whose resolved instant is after
 /// `now` (a key at or before `now` has no effect any more); sorted, unique.
 pub fn habit_exdates(
     checked: &[Date],

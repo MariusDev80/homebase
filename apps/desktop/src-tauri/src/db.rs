@@ -99,6 +99,12 @@ pub fn migrations() -> Vec<Migration> {
             sql: include_str!("../migrations/V15__trash.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 16,
+            description: "sound_bar",
+            sql: include_str!("../migrations/V16__sound_bar.sql"),
+            kind: MigrationKind::Up,
+        },
     ]
 }
 

@@ -26,6 +26,9 @@ import {
   NoteSearchHit,
   Shortcut,
   ShortcutFields,
+  SoundAlertKey,
+  SoundState,
+  SoundTestOutcome,
   Todo,
   TodoChanges,
   TodoList,
@@ -269,9 +272,15 @@ export interface TodoRepository {
   search(query: string, limit: number): Promise<TodoSearchHit[]>;
 }
 
+export interface DeliveryKey {
+  readonly reminderId: string;
+  readonly occurrenceKey: LocalDateTimeIso;
+}
+
 export type MarkSeenTarget =
-  | { readonly kind: 'all' }
-  | { readonly kind: 'one'; readonly reminderId: string; readonly occurrenceKey: LocalDateTimeIso };
+  | ({ readonly kind: 'one' } & DeliveryKey)
+  /** The listed deliveries, 1 to 200 (spec reliable-reminders 4.5). */
+  | { readonly kind: 'many'; readonly items: readonly DeliveryKey[] };
 
 /**
  * Reminders and their deliveries. Implemented by Rust commands (data/tauri), never by SQL in the
@@ -289,6 +298,23 @@ export interface ReminderRepository {
   unseenDeliveries(limit: number): Promise<ReminderDelivery[]>;
   /** Returns how many deliveries were marked. */
   markSeen(target: MarkSeenTarget): Promise<number>;
+}
+
+/**
+ * What rings and the open lines of the sound bar (spec reliable-reminders 4.4). Same
+ * implementation rule as ReminderRepository.
+ */
+export interface SoundRepository {
+  state(): Promise<SoundState>;
+  /** Silence only: no line is closed. */
+  stop(): Promise<void>;
+  setMuted(muted: boolean): Promise<void>;
+  /** 10 to 100, by steps of 10; also applies to the sound in progress. */
+  setVolume(volume: number): Promise<void>;
+  /** Plays the sound once, even when muted; nothing is stored. */
+  test(volume: number): Promise<SoundTestOutcome>;
+  /** 1 to 200 keys; returns how many lines were closed. */
+  close(items: readonly SoundAlertKey[]): Promise<number>;
 }
 
 /** Timers, stopwatches and pomodoro phases (same implementation rule as ReminderRepository). */

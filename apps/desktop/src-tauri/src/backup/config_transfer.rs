@@ -13,8 +13,8 @@ use super::MAX_CONFIG_FILE_BYTES;
 use crate::data::trash::{after_retention, TrashOrigin};
 pub use crate::data::validate::is_secret_setting_key;
 use crate::data::validate::{
-    is_dashboard_icon_shape, is_setting_key_shape, is_widget_type_shape, MAX_CONFIG_VERSION,
-    MAX_GRID, MAX_THEME_CHARS,
+    is_dashboard_icon_shape, is_reserved_setting_key, is_setting_key_shape, is_widget_type_shape,
+    MAX_CONFIG_VERSION, MAX_GRID, MAX_THEME_CHARS,
 };
 use crate::time::clock::Clock;
 use crate::time::formats::format_instant;
@@ -113,8 +113,10 @@ fn char_count(s: &str) -> usize {
     s.chars().count()
 }
 
-/// Setting never written by an import (defence in depth: the front already drops it).
-const EXCLUDED_SETTING_KEY: &str = "dashboard.last";
+/// Settings never written by an import (defence in depth: the front already drops them), on top
+/// of the reserved ones (importing a dashboard must not mute it, nor change how loud it rings):
+/// the last opened dashboard is local to this installation.
+const EXCLUDED_SETTING_KEYS: [&str; 1] = ["dashboard.last"];
 
 fn json_within(text: &str, max_chars: usize) -> Option<Value> {
     if char_count(text) > max_chars {
@@ -557,8 +559,9 @@ async fn run_statements(
 
     // 6. Settings.
     for setting in &plan.settings {
-        // The last opened dashboard is local to this installation: never written by an import.
-        if setting.key == EXCLUDED_SETTING_KEY {
+        if EXCLUDED_SETTING_KEYS.contains(&setting.key.as_str())
+            || is_reserved_setting_key(&setting.key)
+        {
             continue;
         }
         let done = sqlx::query(UPSERT_SETTING)

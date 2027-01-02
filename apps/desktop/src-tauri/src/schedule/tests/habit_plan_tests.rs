@@ -2,8 +2,9 @@
 
 use crate::schedule::error::ScheduleError;
 use crate::schedule::habit::{
-    check_window, days_of, habit_exdates, latest_allowed_day, mask_of, parse_time_of_day,
-    reminder_mask, reminder_rule, ALL_DAYS,
+    check_window, days_of, habit_exdates, latest_allowed_day, mask_of, muted_days,
+    parse_time_of_day, reminder_mask, reminder_rule, week_reached, week_required, week_start,
+    HabitSchedule, ALL_DAYS,
 };
 use crate::schedule::reminder::{spec_of, ReminderRow};
 use crate::time::formats::parse_instant;
@@ -361,4 +362,115 @@ fn l8_next_after_skips_the_muted_fold_day() {
         (key.as_str(), when),
         ("2026-10-26T02:30:00", at("2026-10-26T01:30:00.000Z"))
     );
+}
+
+// ---------------------------------------------------------------------------------------------
+// R-21: weekly goal (CA-49)
+// ---------------------------------------------------------------------------------------------
+
+fn week_of(monday: Date) -> Vec<Date> {
+    (0..7)
+        .map(|offset| monday.checked_add(jiff::ToSpan::days(offset)).expect("day"))
+        .collect()
+}
+
+fn sorted(mut list: Vec<Date>) -> Vec<Date> {
+    list.sort();
+    list.dedup();
+    list
+}
+
+#[test]
+fn a_week_runs_from_monday_to_sunday_across_months_and_years() {
+    let monday = date(2026, 12, 28);
+    for day in [
+        date(2026, 12, 28),
+        date(2026, 12, 31),
+        date(2027, 1, 1),
+        date(2027, 1, 3),
+    ] {
+        assert_eq!(week_start(day), monday, "{day}");
+    }
+    assert_eq!(week_start(date(2027, 1, 4)), date(2027, 1, 4));
+    assert_eq!(week_start(date(2026, 12, 27)), date(2026, 12, 21));
+}
+
+#[test]
+fn the_week_of_the_start_requires_at_most_the_days_left() {
+    let week = date(2026, 11, 16);
+    // Monday start: the whole week is left.
+    assert_eq!(week_required(7, week, date(2026, 11, 16)), 7);
+    // Friday start: 3 days left.
+    assert_eq!(week_required(5, week, date(2026, 11, 20)), 3);
+    assert_eq!(week_required(2, week, date(2026, 11, 20)), 2);
+    // Sunday start: 1 day left.
+    assert_eq!(week_required(3, week, date(2026, 11, 22)), 1);
+    // Any other week asks for the target.
+    assert_eq!(week_required(5, date(2026, 11, 23), date(2026, 11, 20)), 5);
+}
+
+#[test]
+fn a_goal_counts_the_checks_of_its_week_from_the_start_date() {
+    let week = date(2026, 11, 16);
+    let old = date(2026, 11, 2);
+    let checked = [
+        date(2026, 11, 15),
+        date(2026, 11, 16),
+        date(2026, 11, 22),
+        date(2026, 11, 23),
+    ];
+    assert!(week_reached(&checked, 2, week, old));
+    assert!(!week_reached(&checked, 3, week, old));
+    // The Monday check is before the start: only the Sunday one counts.
+    assert!(!week_reached(&checked, 2, week, date(2026, 11, 17)));
+    assert!(week_reached(&checked, 1, week, date(2026, 11, 17)));
+    // Friday start, target 5: the 3 days left are enough.
+    let end = [date(2026, 11, 20), date(2026, 11, 21), date(2026, 11, 22)];
+    assert!(week_reached(&end, 5, week, date(2026, 11, 20)));
+    assert!(!week_reached(&end[..2], 5, week, date(2026, 11, 20)));
+}
+
+#[test]
+fn muted_days_add_the_whole_of_each_reached_week_of_the_window() {
+    let old = date(2026, 11, 2);
+    let weekly = |target| HabitSchedule::Weekly { target };
+    let checked = [date(2026, 11, 16), date(2026, 11, 17), date(2026, 11, 18)];
+    let (from, to) = (date(2026, 11, 17), date(2026, 11, 19));
+    assert_eq!(
+        sorted(muted_days(weekly(3), old, &checked, from, to)),
+        week_of(date(2026, 11, 16))
+    );
+    // Not reached, or a `days` habit: the checked days of the window only.
+    let window = vec![date(2026, 11, 17), date(2026, 11, 18)];
+    assert_eq!(
+        sorted(muted_days(weekly(4), old, &checked, from, to)),
+        window
+    );
+    let daily = HabitSchedule::Days { mask: 127 };
+    assert_eq!(sorted(muted_days(daily, old, &checked, from, to)), window);
+    // Window from Sunday to Tuesday: last week is reached, not the new one.
+    let (from, to) = (date(2026, 11, 22), date(2026, 11, 24));
+    assert_eq!(
+        sorted(muted_days(weekly(3), old, &checked, from, to)),
+        week_of(date(2026, 11, 16))
+    );
+    // Both weeks reached: 14 days at most.
+    let both = [date(2026, 11, 22), date(2026, 11, 23)];
+    let all = sorted(muted_days(weekly(1), old, &both, from, to));
+    assert_eq!(all.len(), 14);
+    assert_eq!(all[0], date(2026, 11, 16));
+    assert_eq!(all[13], date(2026, 11, 29));
+}
+
+#[test]
+fn the_exceptions_of_a_reached_week_hold_over_the_change_of_clock() {
+    // Week of the spring change (Sunday 2027-03-28), written on Saturday evening: 02:30 does not
+    // exist on Sunday and is still muted.
+    let keys = habit_exdates(
+        &week_of(date(2027, 3, 22)),
+        time(2, 30, 0, 0),
+        &paris(),
+        at("2027-03-27T20:00:00.000Z"),
+    );
+    assert_eq!(keys, Ok(vec!["2027-03-28T02:30:00".to_owned()]));
 }

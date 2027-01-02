@@ -1,5 +1,5 @@
 import { DOCUMENT } from '@angular/common';
-import { DestroyRef, Injectable, Signal, inject, signal } from '@angular/core';
+import { DestroyRef, Injectable, Signal, computed, inject, signal } from '@angular/core';
 import {
   CLOCK,
   DataError,
@@ -12,6 +12,7 @@ import {
 } from '../../data';
 import { REMINDER_REPOSITORY } from '../../data/schedule.tokens';
 import { CalendarChanges } from '../calendar/calendar-changes';
+import { SoundChanges } from '../sound/sound-changes';
 import { DueRefresher } from '../time';
 
 /** Rust accepts at most 200 deliveries per read (spec 4.4). */
@@ -35,6 +36,7 @@ function asDataError(error: unknown): DataError {
 export class ReminderStore {
   private readonly repository = inject(REMINDER_REPOSITORY);
   private readonly calendarChanges = inject(CalendarChanges);
+  private readonly soundChanges = inject(SoundChanges);
   private readonly refresher = new DueRefresher(
     inject(DOCUMENT),
     inject(CLOCK),
@@ -52,6 +54,16 @@ export class ReminderStore {
 
   readonly reminders: Signal<readonly Reminder[]> = this.remindersState.asReadonly();
   readonly unseen: Signal<readonly ReminderDelivery[]> = this.unseenState.asReadonly();
+  /** Unseen deliveries whose ring was not played, latest deadline first. */
+  readonly missed: Signal<readonly ReminderDelivery[]> = computed(() =>
+    this.unseenState()
+      .filter((d) => !d.rang)
+      .sort((a, b) => b.dueAt.localeCompare(a.dueAt)),
+  );
+  /** Unseen deliveries that rang, in the order of `unseen`. */
+  readonly rung: Signal<readonly ReminderDelivery[]> = computed(() =>
+    this.unseenState().filter((d) => d.rang),
+  );
   readonly loading: Signal<boolean> = this.loadingState.asReadonly();
   readonly error: Signal<DataError | null> = this.errorState.asReadonly();
 
@@ -141,12 +153,14 @@ export class ReminderStore {
   private async act<T>(action: () => Promise<T>, calendarChange: boolean): Promise<T> {
     try {
       const result = await action();
+      this.soundChanges.notify();
       if (calendarChange) this.calendarChanges.notify('reminders');
       await this.refresh();
       await this.latest;
       return result;
     } catch (error) {
       const failure = asDataError(error);
+      this.soundChanges.notify();
       await this.refresh();
       await this.latest;
       throw failure;

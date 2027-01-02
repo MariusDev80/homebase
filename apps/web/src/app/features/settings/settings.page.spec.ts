@@ -80,6 +80,17 @@ describe('SettingsPage system section', () => {
     expect(el.querySelector('[data-testid="autostart-toggle"]')).not.toBeNull();
   });
 
+  it('shows the sound card after the time zone, its switch off outside Tauri', async () => {
+    setup({ available: false });
+    const fixture = await render();
+    const el = fixture.nativeElement as HTMLElement;
+    const headings = Array.from(el.querySelectorAll('h2'), (h) => h.textContent?.trim());
+    expect(headings.indexOf('Son')).toBe(headings.indexOf('Fuseau horaire') + 1);
+    const toggle = el.querySelector('#sound [data-testid="sound-muted"]') as HTMLInputElement;
+    expect(toggle.getAttribute('role')).toBe('switch');
+    expect(toggle.disabled).toBe(true);
+  });
+
   it('shows the network access section', async () => {
     setup({ available: true });
     const fixture = await render();

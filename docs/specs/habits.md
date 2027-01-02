@@ -15,10 +15,10 @@ Chaque ligne donne la **recommandation** de l'architecte ; la spec est écrite p
 
 - **H1** Fréquence cible : deux formes seulement, **« certains jours de la semaine »** (dont « tous les jours ») et **« N fois par semaine »** (semaine ISO, du lundi au dimanche, N de 1 à 7). Pas de mensuel ni de RRULE quelconque en v1. *Recommandation : oui.* (H1, H4)
 - **H2** Valeur du jour : une **coche** (fait / pas fait), pas de quantité (« 8 verres ») en v1. On peut cocher un jour **passé** (oubli) à partir de la date de début, jamais un jour futur. Cocher un jour non prévu est permis : c'est un bonus, sans effet sur la série. *Recommandation : oui.* (H1, H4)
-- **H3** Un rappel d'habitude **ne sonne pas** si le jour est déjà coché, sans modifier le planificateur (exceptions dérivées, D3). Une habitude « N fois par semaine » dont l'objectif est atteint continue de sonner les jours non cochés (v1). *Recommandation : oui (alternatives au D3).* (H1, H2)
-- **H4** **Un rappel au plus** par habitude : une heure (HH:MM) et des jours de la semaine (par défaut ceux de l'habitude, ou tous pour « N fois par semaine »). Notification = titre de l'habitude, « Prévu à 20:00 » (textes existants). Pas de « Reporter ». *Recommandation : oui.* (H2, H4)
+- **H3** Un rappel d'habitude **ne sonne pas** si le jour est déjà coché, sans modifier le planificateur (exceptions dérivées, D3). Une habitude « N fois par semaine » dont l'objectif est atteint ne sonne plus jusqu'à la semaine suivante (Marius, 2027-01-01 ; `reliable-reminders.md` §4.7 ; elle continuait de sonner en v1). *Recommandation : oui (alternatives au D3).* (H1, H2)
+- **H4** **Un rappel au plus** par habitude : une heure (HH:MM) et des jours de la semaine (par défaut ceux de l'habitude, ou tous pour « N fois par semaine »). Notification = titre de l'habitude, « Prévu à 20:00 » (textes existants). Pas de « Reporter ». Depuis la refonte, lot 2 (`reliable-reminders.md`), il sonne une minute dans Homebase et s'affiche dans la barre du son ; la notification Windows est muette. *Recommandation : oui.* (H2, H4)
 - **H5** Habitudes **globales**, comme les rappels (M9) : supprimer un widget Habitudes ne les supprime pas ; deux widgets affichent les mêmes. *Recommandation : oui.* (H1)
-- **H6** Les rappels d'habitude **n'apparaissent pas** dans le widget Rappels (ni « À venir » ni « Sonnés ») : ils se règlent dans le widget Habitudes. *Recommandation : oui.* (H1, H2)
+- **H6** Les rappels d'habitude **n'apparaissent pas** dans le widget Rappels (ni « À venir », ni « Manqués », ni « Sonnés ») : ils se règlent dans le widget Habitudes. Ils sont en revanche dans la barre du son (`reliable-reminders.md`). *Recommandation : oui.* (H1, H2)
 - **H7** Archiver = masquer l'habitude en gardant son historique ; son rappel est **désactivé** et le reste après restauration (à réactiver dans la fiche). Supprimer = définitif (coches et rappel compris), avec confirmation en ligne. *Recommandation : oui.* (H2, H4)
 - **H8** Série et réussite (§4.6) : aujourd'hui non coché **ne casse pas** la série ; la semaine de création d'une habitude « N fois par semaine » exige `min(N, jours restants)` ; réussite affichée sur **30 jours** (jours prévus) ou **4 semaines**. *Recommandation : oui.* (H3)
 - **H9** Habitudes et coches sont dans la **sauvegarde** seulement, **pas** dans l'export JSON de configuration (comme les tâches et les rappels, L30). *Recommandation : oui.* (H1)
@@ -30,7 +30,7 @@ Chaque ligne donne la **recommandation** de l'architecte ; la spec est écrite p
 
 PLAN §5 : « Habits : distinct de la TODO ; inclut des rappels de mise à jour périodique (ex. solde des comptes) ». Exemple de référence : habitude « Mettre à jour le solde des comptes », chaque lundi, rappel à 19:00, muet si c'est déjà fait. timers-reminders §4.9 fixe l'accroche : un rappel d'habitude est une ligne de `reminders` possédée par l'habitude (`habit_id`, cascade), sans changement de `tick`, `notice`, `group`.
 
-**Hors périmètre** (ne pas improviser) : quantités ; mensuel ; ordre manuel des habitudes (ordre de création) ; plusieurs rappels par habitude ; silence « objectif hebdomadaire atteint » ; `CalendarSource` des habitudes (tâche « Calendrier agrégé ») ; meilleure série historique ; jours de pause (vacances) ; Playwright.
+**Hors périmètre** (ne pas improviser) : quantités ; mensuel ; ordre manuel des habitudes (ordre de création) ; plusieurs rappels par habitude ; `CalendarSource` des habitudes (tâche « Calendrier agrégé ») ; meilleure série historique ; jours de pause (vacances) ; Playwright.
 
 ---
 
@@ -76,7 +76,7 @@ Une RRULE ne sait pas dire « 3 fois par semaine », et le calcul de série sur 
 | B. Filtre dans `plan_due` derrière un trait, consulté par `fire_one` | Couvre tous les cas au moment de sonner | Modifie le planificateur et ses tests ; lecture des habitudes à chaque déclenchement ; une issue « muette » demande une nouvelle valeur d'`outcome` donc la **reconstruction** de `reminder_deliveries` (V7 immuable) |
 | C. Aucun silence | Le plus simple | Bruit : « Méditer » sonne à 20 h alors que c'est fait depuis 8 h |
 
-**Retenu : A.** Ensemble borné : seules les coches des jours `[J−1, J+1]`, où J = date de `now` dans le fuseau du rappel, sont examinées (une coche porte sur un jour ≤ aujourd'hui) ; une clé dont l'instant résolu (`resolve_local`, `compatible`) est ≤ `now` est retirée (elle n'a plus d'effet, le rappel n'a ni `COUNT` ni `UNTIL`). Les `exdates` d'un rappel d'habitude comptent donc 0 à 2 éléments. Décocher retire la clé ; le cache repart de `next_after(now)` : aucune sonnerie rétroactive. Si Marius choisit C, supprimer `habit_exdates` et passer `exdates = []`.
+**Retenu : A.** Ensemble borné : seules les coches des jours `[J−1, J+1]`, où J = date de `now` dans le fuseau du rappel, sont examinées (une coche porte sur un jour ≤ aujourd'hui) ; une clé dont l'instant résolu (`resolve_local`, `compatible`) est ≤ `now` est retirée (elle n'a plus d'effet, le rappel n'a ni `COUNT` ni `UNTIL`). Les `exdates` d'un rappel d'habitude comptent donc 0 à 2 éléments, 14 au plus quand l'objectif d'une semaine est atteint (`reliable-reminders.md` §4.7). Décocher retire la clé ; le cache repart de `next_after(now)` : aucune sonnerie rétroactive. Si Marius choisit C, supprimer `habit_exdates` et passer `exdates = []`.
 
 ### D4. Rappel d'habitude dérivé de l'habitude (H4)
 Le front envoie `{ id, time: "HH:MM", days, timeZone, enabled }` (`id` : UUID minuscule généré par le front ; à la création il devient l'id du rappel, un id déjà pris donne `Conflict` ; si l'habitude a déjà un rappel, son id est conservé et celui reçu est ignoré) ; le Rust construit la règle (7 jours → `FREQ=DAILY`, sinon `FREQ=WEEKLY;BYDAY=<jours triés MO→SU>`), l'ancre `start_local` = date de `now` dans `timeZone` + `time` (ancre conservée si l'heure et le fuseau n'ont pas changé), le titre = titre de l'habitude, puis passe par `prepare` (validation de timers-reminders). Pas de champ `habitId` dans `ReminderCreateDto` (écart au §4.9 de timers-reminders) : un seul chemin d'écriture, celui des commandes `habit_*`. Les commandes `reminder_update` / `reminder_delete` ne voient pas les rappels d'habitude (`reminder_update` : `NotFound` ; `reminder_delete` : `Ok(false)`, comme pour un id absent) ; `reminder_list` et `reminder_unseen_deliveries` les excluent (H6). Le fuseau d'un rappel existant n'est jamais changé par le formulaire (comme W3).
@@ -290,7 +290,7 @@ export interface HabitRepository {
 - Fake : `core/testing/fake-habit.repository.ts` (sémantique du §4.3, horloge `ManualClock`).
 
 ### 4.5 Notifications
-Aucun changement de `notice.rs` : titre = titre de l'habitude, corps `Prévu à {HH:MM}` ; en retard `Rappel manqué : {titre}` (timers-reminders §4.5). Pas de préfixe « Habitude : » stocké dans le titre du rappel (texte français figé en base).
+*Amendement (refonte, lot 2, `reliable-reminders.md`)* : le son vient de Homebase et non de la notification ; cocher le jour, archiver ou supprimer l'habitude arrête la sonnerie et ferme sa ligne dans la barre du son. Textes de `notice.rs` inchangés : titre = titre de l'habitude, corps `Prévu à {HH:MM}` ; en retard `Rappel manqué : {titre}` (timers-reminders §4.5). Pas de préfixe « Habitude : » stocké dans le titre du rappel (texte français figé en base).
 
 ### 4.6 Calculs (D5, H8)
 T = aujourd'hui (`Today.date()`), S = `startOn`, W = début de fenêtre (T − 399). Coches < S ignorées.
@@ -339,13 +339,13 @@ Dossier autonome (ADR-001), `OnPush`, signaux, textes Transloco sous `widgets.ha
 |---|---|---|
 | L1 | Quotidienne, rappel 20:00 Paris, cochée à 08:00 | `exdates = ["<J>T20:00:00"]`, cache sur demain 20:00 ; aucun toast ce soir |
 | L2 | Décochée à 10:00 | `exdates = []`, cache sur aujourd'hui 20:00 ; le toast sonne |
-| L3 | Cochée à 20:03, après le toast | clé passée : aucune exception ; rien d'autre |
+| L3 | Cochée à 20:03, après le toast | clé passée : aucune exception ; la livraison due précède la coche, qui fait taire le son et ferme la ligne aussitôt (refonte, lot 2) |
 | L4 | Décochée à 21:00 après un jour muet | aucun toast rétroactif (cache = `next_after(now)`) |
 | L5 | Cochée à 08:00, PC en veille de 19:00 à 21:00 | occurrence exclue : aucun « Rappel manqué » |
 | L6 | Heure du rappel changée de 20:00 à 21:00 à 20:30, jour coché | exceptions recalculées : `<J>T21:00:00` ; muet |
 | L7 | Rappel 02:30 Paris, cochée le 2027-03-28 à 01:00 | clé `2027-03-28T02:30:00` résolue 01:30Z > now : exclue (trou, ADR-003 C4) |
 | L8 | Rappel 02:30, cochée le 2026-10-25 à 00:45Z (pli) | clé résolue 00:30Z ≤ now : non ajoutée (déjà sonné une fois) |
-| L9 | « 3 fois/sem. », objectif atteint mercredi, rappel tous les jours | sonne jeudi à dimanche les jours non cochés (H3, v1) |
+| L9 | « 3 fois/sem. », objectif atteint mercredi, rappel tous les jours | rien de jeudi à dimanche ; sonne le lundi suivant (H3, modifié le 2027-01-01) |
 | L10 | Coche d'un jour futur (appel forgé) au-delà de `latest_allowed_day` / avant `start_on` | `InvalidInput { field: "dayOn" }` |
 | L11 | Double clic sur une cellule | cellule désactivée pendant l'appel ; Rust idempotent (`false`) |
 | L12 | Suppression d'une habitude | coches, rappel et livraisons supprimés ; `settle` d'abord (pas de toast perdu ni doublé) |
@@ -405,7 +405,7 @@ Fichiers : `widgets/habits/habit-history.component(.ts|.html)` (+ spec), `habit-
 - **CA-H4b-2** Manuels MH7, MH8.
 
 ## 7. Vérifications manuelles (Marius)
-Sur l'exe release installé pour les toasts (timers-reminders V11), sinon en dev.
+Sur l'exe release installé pour les toasts (timers-reminders V11), sinon en dev. Sans notifications Windows, « toast » se lit « sonnerie et ligne dans la barre du son » (refonte, lot 2).
 - **MH1** Habitude « Mettre à jour le solde des comptes », lundi seulement, rappel lundi dans 2 minutes : toast « Mettre à jour le solde des comptes / Prévu à HH:MM ».
 - **MH2** Même chose, cocher aujourd'hui avant l'heure : aucun toast ; décocher avant l'heure : le toast sonne.
 - **MH3** Le widget Rappels n'affiche ni ce rappel ni sa livraison.

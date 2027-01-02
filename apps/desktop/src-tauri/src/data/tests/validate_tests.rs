@@ -189,6 +189,21 @@ fn json_texts_are_capped_in_bytes() {
 #[test]
 fn setting_keys() {
     assert_eq!(setting_key_for_write("dashboard.last"), Ok(()));
+    // Reserved to `sound_set_muted`, yet not a secret: an import must ignore it, not refuse the
+    // whole file.
+    assert_eq!(
+        setting_key_for_write("sound.muted"),
+        Err(DataError::Forbidden)
+    );
+    assert!(!is_secret_setting_key("sound.muted"));
+    assert_eq!(setting_key_for_write("sound.muted2"), Ok(()));
+    // Same for the volume, reserved to `sound_set_volume`.
+    assert_eq!(
+        setting_key_for_write("sound.volume"),
+        Err(DataError::Forbidden)
+    );
+    assert!(!is_secret_setting_key("sound.volume"));
+    assert_eq!(setting_key_for_write("sound.volume2"), Ok(()));
     assert_eq!(
         setting_key_for_write("github.token"),
         Err(DataError::Forbidden)

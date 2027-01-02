@@ -5,8 +5,9 @@ use crate::backup::sqlite::supported_schema_version;
 use crate::backup::test_support::{make_database, run};
 use crate::schedule::error::ScheduleError;
 use crate::schedule::reminder::{Outcome, ReminderRow};
+use crate::schedule::ring::RingItem;
 use crate::schedule::session::{SessionKind, SessionRow};
-use crate::schedule::store::{self, DeliveryRow, HistoryCursor, SeenTarget, SessionClose};
+use crate::schedule::store::{self, DeliveryRow, HistoryCursor, Imminent, SeenKey, SessionClose};
 use sqlx::SqliteConnection;
 use tempfile::TempDir;
 
@@ -428,17 +429,14 @@ fn unseen_deliveries_mark_seen_and_cascade() {
         );
 
         let now = "2026-11-16T10:00:00.000Z";
+        let all_keys = keys.map(|(key, _)| SeenKey {
+            reminder_id: r.id.clone(),
+            occurrence_key: key.to_owned(),
+        });
         assert_eq!(
-            store::mark_seen(
-                &mut conn,
-                SeenTarget::One {
-                    reminder_id: &r.id,
-                    occurrence_key: "2026-11-15T09:00:00"
-                },
-                now
-            )
-            .await
-            .expect("one"),
+            store::mark_seen(&mut conn, &all_keys[1..2], now)
+                .await
+                .expect("one"),
             1
         );
         let seen = store::get_delivery(&mut conn, &r.id, "2026-11-15T09:00:00")
@@ -448,13 +446,13 @@ fn unseen_deliveries_mark_seen_and_cascade() {
         assert_eq!(seen.seen_at.as_deref(), Some(now));
         assert_eq!(seen.updated_at, now);
         assert_eq!(
-            store::mark_seen(&mut conn, SeenTarget::All, now)
+            store::mark_seen(&mut conn, &all_keys, now)
                 .await
-                .expect("all"),
+                .expect("many"),
             2
         );
         assert_eq!(
-            store::mark_seen(&mut conn, SeenTarget::All, now)
+            store::mark_seen(&mut conn, &all_keys, now)
                 .await
                 .expect("again"),
             0
@@ -967,5 +965,241 @@ fn the_database_itself_refuses_a_second_running_pomodoro() {
         assert!(!refused(&mut conn, &raw(5, "countdown", false)).await);
         assert!(!refused(&mut conn, &raw(6, "countdown", false)).await);
         store::close(conn).await;
+    });
+}
+
+// ---- reliable-reminders: the open lines (`alert_open`, spec 3.1) ----
+
+async fn open_of(conn: &mut SqliteConnection, sql: &str) -> Vec<i64> {
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql.to_owned()))
+        .fetch_all(conn)
+        .await
+        .expect("open")
+}
+
+const DELIVERIES_OPEN: &str = "SELECT alert_open FROM reminder_deliveries ORDER BY occurrence_key";
+
+async fn fire(conn: &mut SqliteConnection, id: &str, key: &str, outcome: Outcome) -> bool {
+    let current: Option<String> =
+        sqlx::query_scalar("SELECT next_fire_at FROM reminders WHERE id = ?1")
+            .bind(id)
+            .fetch_one(&mut *conn)
+            .await
+            .expect("cache");
+    let row = DeliveryRow {
+        outcome,
+        skipped_count: 0,
+        ..delivery(id, key, AT)
+    };
+    store::record_firing(conn, id, current.as_deref(), Some(&row), Some((DUE, KEY)))
+        .await
+        .expect("fire")
+}
+
+#[test]
+fn a_reminder_delivery_opens_a_line_whatever_its_outcome() {
+    let (_dir, path) = db();
+    run(async {
+        let mut conn = connect(&path).await;
+        let r = reminder(1);
+        store::insert_reminder(&mut conn, &r).await.expect("insert");
+        for (day, outcome) in [
+            ("01", Outcome::OnTime),
+            ("02", Outcome::Late),
+            ("03", Outcome::Missed),
+        ] {
+            let key = format!("2026-11-{day}T09:00:00");
+            assert!(fire(&mut conn, &r.id, &key, outcome).await);
+        }
+        assert_eq!(open_of(&mut conn, DELIVERIES_OPEN).await, [1, 1, 1]);
+    });
+}
+
+#[test]
+fn a_habit_delivery_opens_a_line_only_on_time_and_keeps_one() {
+    let (_dir, path) = db();
+    run(async {
+        let mut conn = connect(&path).await;
+        sqlx::query(
+            "INSERT INTO habits (id, title, kind, days_mask, weekly_target, start_on, \
+             archived_at, created_at, updated_at) \
+             VALUES (?1, 'H', 'days', 127, NULL, '2026-01-01', NULL, ?2, ?2)",
+        )
+        .bind(uuid(9))
+        .bind(AT)
+        .execute(&mut conn)
+        .await
+        .expect("habit");
+        let mut r = reminder(1);
+        r.habit_id = Some(uuid(9));
+        store::insert_reminder(&mut conn, &r).await.expect("insert");
+        // Missed (more than seven days old) and late: no line.
+        fire(&mut conn, &r.id, "2026-11-01T09:00:00", Outcome::Missed).await;
+        fire(&mut conn, &r.id, "2026-11-02T09:00:00", Outcome::Late).await;
+        assert_eq!(open_of(&mut conn, DELIVERIES_OPEN).await, [0, 0]);
+        // On time: it replaces the one of the day before; a late one leaves it.
+        fire(&mut conn, &r.id, "2026-11-03T09:00:00", Outcome::OnTime).await;
+        fire(&mut conn, &r.id, "2026-11-04T09:00:00", Outcome::OnTime).await;
+        fire(&mut conn, &r.id, "2026-11-05T09:00:00", Outcome::Late).await;
+        assert_eq!(open_of(&mut conn, DELIVERIES_OPEN).await, [0, 0, 0, 1, 0]);
+        // A delivery already recorded closes and reopens nothing.
+        assert!(!fire(&mut conn, &r.id, "2026-11-03T09:00:00", Outcome::OnTime).await);
+        assert_eq!(open_of(&mut conn, DELIVERIES_OPEN).await, [0, 0, 0, 1, 0]);
+
+        // Closing a day, then everything.
+        store::close_habit_alerts(&mut conn, &uuid(9), Some("2026-11-03"), AT)
+            .await
+            .expect("other day");
+        assert_eq!(open_of(&mut conn, DELIVERIES_OPEN).await, [0, 0, 0, 1, 0]);
+        const CLOSED_AT: &str = "2026-11-06T00:00:00.000Z";
+        store::close_habit_alerts(&mut conn, &uuid(9), None, CLOSED_AT)
+            .await
+            .expect("all");
+        assert_eq!(open_of(&mut conn, DELIVERIES_OPEN).await, [0; 5]);
+        // Only the line that was open is touched.
+        let stamps: Vec<String> = sqlx::query_scalar(
+            "SELECT updated_at FROM reminder_deliveries ORDER BY occurrence_key",
+        )
+        .fetch_all(&mut conn)
+        .await
+        .expect("stamps");
+        assert_eq!(stamps[3], CLOSED_AT);
+        assert_eq!(stamps.iter().filter(|at| *at == CLOSED_AT).count(), 1);
+    });
+}
+
+#[test]
+fn a_line_says_whether_an_item_still_waits() {
+    let (_dir, path) = db();
+    run(async {
+        let mut conn = connect(&path).await;
+        let r = reminder(1);
+        store::insert_reminder(&mut conn, &r).await.expect("insert");
+        fire(&mut conn, &r.id, KEY, Outcome::OnTime).await;
+        let mut phase = countdown(2, "2026-11-16T07:00:00.000Z", DUE);
+        phase.kind = SessionKind::PomodoroWork;
+        store::insert_session(&mut conn, &phase, 20)
+            .await
+            .expect("phase");
+        assert!(store::complete_session(&mut conn, &phase.id, DUE, true)
+            .await
+            .expect("complete"));
+        let items = vec![
+            RingItem::Session(phase.id.clone()),
+            RingItem::Delivery {
+                reminder_id: r.id.clone(),
+                occurrence_key: KEY.to_owned(),
+            },
+        ];
+        // The pomodoro does not "ring" in the database, yet it waits.
+        assert!(store::handled_items(&mut conn, items.clone())
+            .await
+            .expect("open")
+            .is_empty());
+        sqlx::raw_sql(
+            "UPDATE time_sessions SET alert_open = 0; \
+             UPDATE reminder_deliveries SET alert_open = 0",
+        )
+        .execute(&mut conn)
+        .await
+        .expect("close");
+        assert_eq!(
+            store::handled_items(&mut conn, items.clone())
+                .await
+                .expect("closed"),
+            items
+        );
+    });
+}
+
+// ---------------------------------------------------------------------------------------------
+// « Quitter » (spec reliable-reminders 7.1)
+// ---------------------------------------------------------------------------------------------
+
+const UNTIL: &str = "2026-11-17T08:00:00.000Z";
+
+/// A one-off reminder whose cache says it fires at `at`.
+fn due_at(n: u32, at: &str) -> ReminderRow {
+    ReminderRow {
+        next_fire_at: Some(at.to_owned()),
+        ..reminder(n)
+    }
+}
+
+#[test]
+fn the_imminent_reminders_stop_at_the_bound_to_the_millisecond() {
+    let (_dir, path) = db();
+    run(async {
+        let mut conn = connect(&path).await;
+        let later = due_at(1, "2026-11-17T08:00:00.001Z");
+        store::insert_reminder(&mut conn, &later)
+            .await
+            .expect("later");
+        assert_eq!(store::imminent_reminders(&mut conn, UNTIL).await, Ok(None));
+        let bound = due_at(2, UNTIL);
+        store::insert_reminder(&mut conn, &bound)
+            .await
+            .expect("bound");
+        let found = store::imminent_reminders(&mut conn, UNTIL).await;
+        assert_eq!(
+            found,
+            Ok(Some(Imminent {
+                count: 1,
+                title: "Rappel 2".to_owned(),
+                time_zone: "Europe/Paris".to_owned(),
+                key: KEY.to_owned(),
+            }))
+        );
+    });
+}
+
+#[test]
+fn the_imminent_reminders_count_alarms_and_overdue_ones_but_no_habit_or_disabled_one() {
+    let (_dir, path) = db();
+    run(async {
+        let mut conn = connect(&path).await;
+        sqlx::query(
+            "INSERT INTO habits (id, title, kind, days_mask, start_on, created_at, updated_at) \
+             VALUES (?1, 'Sport', 'days', 127, '2026-01-01', ?2, ?2)",
+        )
+        .bind(uuid(100))
+        .bind(AT)
+        .execute(&mut conn)
+        .await
+        .expect("habit");
+        let mut habit = due_at(1, "2026-11-16T07:00:00.000Z");
+        habit.habit_id = Some(uuid(100));
+        let mut disabled = reminder(2);
+        disabled.enabled = false;
+        disabled.next_fire_at = None;
+        disabled.next_fire_key = None;
+        let mut exhausted = reminder(3);
+        exhausted.next_fire_at = None;
+        exhausted.next_fire_key = None;
+        for row in [&habit, &disabled, &exhausted] {
+            store::insert_reminder(&mut conn, row).await.expect("out");
+        }
+        // A running countdown is not a reminder.
+        let timer = countdown(9, "2026-11-16T07:00:00.000Z", DUE);
+        store::insert_session(&mut conn, &timer, 20)
+            .await
+            .expect("timer");
+        assert_eq!(store::imminent_reminders(&mut conn, UNTIL).await, Ok(None));
+
+        // Overdue by a day and not handled yet; an alarm; two at the same instant.
+        let mut alarm = due_at(6, "2026-11-16T09:00:00.000Z");
+        alarm.alarm = true;
+        let mut first = due_at(5, "2026-11-15T07:00:00.000Z");
+        first.title = "Premier".to_owned();
+        let tie = due_at(7, "2026-11-15T07:00:00.000Z");
+        // Inserted out of order: the instant, then the identifier, decide.
+        for row in [&alarm, &tie, &first] {
+            store::insert_reminder(&mut conn, row).await.expect("in");
+        }
+        let found = store::imminent_reminders(&mut conn, UNTIL)
+            .await
+            .expect("read")
+            .expect("some");
+        assert_eq!((found.count, found.title.as_str()), (3, "Premier"));
     });
 }

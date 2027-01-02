@@ -1,5 +1,5 @@
 {
-  "initialBytes": 481840,
-  "updatedAt": "2026-12-31",
+  "initialBytes": 483750,
+  "updatedAt": "2027-01-02",
   "note": "Raw initial total (JS + CSS) as printed by ng build; enforced within +/- 2 kB by scripts/check-initial-size.mjs. Update with: npm run web:bundle-baseline"
 }

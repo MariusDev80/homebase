@@ -175,6 +175,28 @@ describe('buildConfigExport', () => {
     expect(Object.keys(doc.settings)).toEqual(['theme']);
   });
 
+  it('never exports sound.muted', () => {
+    const doc = buildConfigExport({
+      ...input,
+      settings: new Map<string, JsonValue>([
+        ['sound.muted', true],
+        ['theme', 'dark'],
+      ]),
+    });
+    expect(Object.keys(doc.settings)).toEqual(['theme']);
+  });
+
+  it('never exports sound.volume', () => {
+    const doc = buildConfigExport({
+      ...input,
+      settings: new Map<string, JsonValue>([
+        ['sound.volume', 70],
+        ['theme', 'dark'],
+      ]),
+    });
+    expect(Object.keys(doc.settings)).toEqual(['theme']);
+  });
+
   it('serializes with two-space indentation', () => {
     expect(serializeConfigExport(buildConfigExport(input))).toContain('\n  "format"');
   });
@@ -359,6 +381,22 @@ describe('parseConfigImport: accepted files', () => {
 
   it('ignores dashboard.last without error', () => {
     const result = mutated((d) => (d.settings = { 'dashboard.last': 'abc', theme: 'dark' }));
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value.plan.settings).toEqual([{ key: 'theme', value: '"dark"' }]);
+    }
+  });
+
+  it('ignores sound.muted and imports the rest', () => {
+    const result = mutated((d) => (d.settings = { 'sound.muted': true, theme: 'dark' }));
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value.plan.settings).toEqual([{ key: 'theme', value: '"dark"' }]);
+    }
+  });
+
+  it('ignores sound.volume and imports the rest', () => {
+    const result = mutated((d) => (d.settings = { 'sound.volume': 10, theme: 'dark' }));
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.value.plan.settings).toEqual([{ key: 'theme', value: '"dark"' }]);

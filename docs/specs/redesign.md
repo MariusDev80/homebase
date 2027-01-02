@@ -19,7 +19,7 @@ Les critiques de ChatGPT et de Claude sont fusionnées. Leurs points communs son
 | Import de configuration | L’aperçu sert de confirmation. Une sauvegarde de sécurité est faite juste avant, et les widgets et tableaux remplacés partent à la corbeille |
 | Sauvegardes de sécurité | Elles ne suppriment et ne retardent jamais une sauvegarde quotidienne |
 | Rappels et corbeille | Les rappels sonnent toujours, même si le widget Rappels est supprimé |
-| Sonneries | Homebase joue lui-même le son des rappels et du Pomodoro. Une sourdine générale les coupe |
+| Sonneries | Homebase joue lui-même le son des rappels, des habitudes et du Pomodoro. Une sourdine générale les coupe |
 | Habillage des widgets | Trois apparences au choix : complet, sans titre, sans cadre |
 | Déplacement | Uniquement dans le mode « Modifier la disposition » |
 | Tâches | Actions secondaires en icônes au survol, clic sur le texte pour ouvrir la fiche |
@@ -90,26 +90,43 @@ Aujourd’hui, une confirmation précède la suppression, mais les données sont
 
 Homebase fait sonner lui-même ses rappels, sans dépendre des notifications de Windows, et un rappel tombé pendant une absence doit être retrouvé au retour.
 
-**Comportement** *(décisions de Marius du 2026-12-31, qui remplacent le bandeau de blocage et l’option « Sonner aussi »)*
+**Comportement** *(décisions de Marius du 2026-12-31, qui remplacent le bandeau de blocage et l’option « Sonner aussi », complétées le 2027-01-01)*
 
-- Rappels et Pomodoro utilisent le même système de son que les minuteurs. Tous les rappels sonnent, sans option.
+- Rappels, habitudes et Pomodoro utilisent le même système de son que les minuteurs. Tous les rappels sonnent, sans option.
 - La notification Windows reste un simple affichage, sans son. Homebase ne cherche pas à savoir si Windows la bloque.
-- La sonnerie d’un rappel ou d’une fin de phase du Pomodoro s’arrête seule après une minute.
+- La sonnerie d’un rappel, d’une habitude ou d’une fin de phase du Pomodoro s’arrête seule après une minute.
 - Une sonnerie peut être arrêtée depuis n’importe quelle page, même sans le widget concerné sur le tableau.
-- Un mode sourdine, dans les Réglages, coupe toutes les sonneries : rappels, Pomodoro, minuteurs et alarmes. Les notifications d’habitudes deviennent aussi silencieuses.
+- Un mode sourdine, dans les Réglages, coupe toutes les sonneries : rappels, habitudes, Pomodoro, minuteurs et alarmes.
 - Quand la sourdine est active, une icône le montre sur toutes les pages.
 - « Sonnés » contient les rappels dont le son a été joué. « Manqués » contient ceux qui sont tombés application fermée ou en sourdine, avec leur heure prévue. « Manqués » passe en premier.
 - Au retour, un rappel manqué de plus de 5 minutes ne sonne pas.
-- La notification au retour, pour les rappels de moins de 7 jours, reste affichée. Les rappels d’habitudes restent en dehors de ces groupes et ne sonnent pas.
+- La notification au retour, pour les rappels de moins de 7 jours, reste affichée.
 - « Quitter » prévient seulement si un rappel tombe dans les 24 heures, et propose « Réduire » à la place. Les habitudes ne comptent pas.
+
+*Ajouts de Marius du 2027-01-01 : ses notifications Windows restent coupées.*
+
+- Une barre en haut de toutes les pages nomme ce qui sonne : rappel, habitude, minuteur ou phase du Pomodoro.
+- « Arrêter la sonnerie » dans la barre coupe le son et retire la ligne. Le rappel reste dans « Sonnés ».
+- Si le son s’arrête tout seul, ou en sourdine, la ligne reste affichée sans son, avec l’heure prévue, jusqu’à ce qu’on la ferme. Elle est retrouvée après un redémarrage.
+- Au lancement, une seule ligne résume les rappels tombés application fermée (« 3 rappels manqués »), avec un accès à la liste.
+- La barre reste sur une seule rangée et propose « Tout fermer ». Elle ne masque pas le tableau, même en 800 × 600. Quand la place manque, elle n’écrit qu’un seul nom après le résumé ; les autres sont dans la liste.
+- Fermer une ligne ne valide ni ne supprime rien. Traiter le rappel dans le widget, ou cocher l’habitude, retire sa ligne.
+- **Habitudes :** une habitude déjà cochée ne sonne pas. La cocher pendant la sonnerie coupe le son. Manqué, son rappel ne sonne pas et n’entre pas dans le résumé. Les habitudes n’apparaissent ni dans « Sonnés » ni dans « Manqués ».
+
+*Précisions validées le même jour :* démarrer une phase du Pomodoro retire la ligne de la précédente ; un minuteur ou un Pomodoro fini application fermée a sa propre ligne ; un rappel en retard de 5 minutes au plus sonne et a sa propre ligne ; la veille du PC compte comme une absence ; arrêter le son depuis le menu près de l’horloge laisse la ligne, car ce menu ne dit pas ce qui sonnait.
+
+*Précisions validées ensuite :* dans la barre, seules partent les lignes dont le nom est écrit ; une habitude a une seule ligne à la fois ; une habitude manquée n’est visible que dans son widget ; une habitude « N fois par semaine » ne sonne plus une fois son objectif atteint, jusqu’à la semaine suivante.
+
+*Ajouts de Marius du 2027-01-02 :* un nouveau rappel propose la date et l’heure du moment, et refuse une heure déjà passée avec un message à côté du champ. Un volume des sonneries, de 10 à 100 %, est dans les Réglages à côté de la sourdine, avec un bouton « Tester » (`sound-volume.md`).
 
 **C’est fini quand**
 
-- Notifications coupées dans Windows, un rappel sonne quand même.
+- Notifications coupées dans Windows, un rappel sonne quand même, et le rappel d’une habitude non cochée aussi.
 - Fenêtre réduite près de l’horloge, le son part à l’heure.
 - Application quittée à 9 h, rappel à 10 h, relance à 11 h : le rappel est dans « Manqués », pas dans « Sonnés », et ne sonne pas.
 - En sourdine, rien ne sonne, l’icône est visible sur chaque page et le rappel est dans « Manqués ».
-- Une sonnerie s’arrête depuis Ressources ou Réglages.
+- Une sonnerie s’arrête depuis Ressources ou Réglages, et sa ligne disparaît.
+- Sans notification Windows, ouvrir la fenêtre sur n’importe quelle page dit ce qui sonne, ou ce qui a sonné et n’a pas encore été vu.
 
 ## Lot 3 : apparences, en-tête et nom des cartes
 

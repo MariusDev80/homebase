@@ -210,12 +210,14 @@ const WIDGET_KEYS = [
     'title',
     'description',
     'rung',
-    'missed',
-    'missedAt',
+    'missedSection',
+    'plannedAt',
     'dayAtTime',
     'dateTime',
     'ok',
     'markAllSeen',
+    'markAllMissedOf',
+    'markAllRungOf',
     'upcoming',
     'paused',
     'finishedSection',
@@ -230,6 +232,7 @@ const WIDGET_KEYS = [
     'preview',
     'empty',
     'errors.past',
+    'errors.pastTime',
     'errors.tooFar',
     'repeat.monthlyNth',
     'label.weekly',
@@ -436,5 +439,75 @@ describe('fr.json', () => {
   it('uses Transloco interpolation for parameters', () => {
     expect(lookup('widgets.hello.greeting')).toContain('{{ name }}');
     expect(lookup('widgetHost.unknownType')).toContain('{{ type }}');
+  });
+});
+
+// Spec sound-volume 1.1: the exact words.
+describe('fr.json past reminder texts', () => {
+  it.each([
+    [
+      'widgets.reminders.errors.pastTime',
+      'Cette heure est déjà passée. Choisissez une heure à venir.',
+    ],
+    ['widgets.reminders.errors.past', 'Cette date est déjà passée. Choisissez une date à venir.'],
+  ])('writes %s', (key, text) => {
+    expect(lookup(key)).toBe(text);
+  });
+});
+
+// Spec reliable-reminders 5.1 and 5.2: the exact words.
+describe('fr.json sound texts', () => {
+  it.each([
+    ['sound.ringing', 'Sonne : '],
+    ['sound.stop', 'Arrêter la sonnerie'],
+    ['sound.stopTitle', 'Arrête le son et retire la ligne, sans rien valider.'],
+    ['sound.close', 'Fermer'],
+    ['sound.closeAll', 'Tout fermer'],
+    ['sound.closeTitle', 'Retire de la barre sans rien valider.'],
+    [
+      'sound.stopError',
+      "Impossible d'arrêter la sonnerie. Utilisez l'icône de Homebase près de l'horloge.",
+    ],
+    ['sound.closeAfterStopError', "Son arrêté, mais la ligne n'a pas pu être retirée."],
+    ['sound.closeError', 'Impossible de fermer. Réessayez.'],
+    ['sound.others_one', 'et {{ count }} autre'],
+    ['sound.others_other', 'et {{ count }} autres'],
+    ['sound.mutedLink', 'Sourdine active. Ouvrir les réglages du son.'],
+    ['sound.missed.one', '1 rappel manqué'],
+    ['sound.missed.many', '{{ count }} rappels manqués'],
+    ['sound.announce.stopButton', 'Bouton « Arrêter la sonnerie » en haut de la page.'],
+    ['sound.announce.muted', 'Sourdine active'],
+    ['sound.announce.unmuted', 'Sourdine désactivée'],
+    ['sound.list.show', 'Voir la liste ({{ total }})'],
+    ['sound.list.title', 'Rappels et minuteurs'],
+    ['sound.list.hide', 'Masquer la liste'],
+    ['sound.list.ringing', 'sonne'],
+    ['sound.list.missed', 'Manqués pendant que Homebase était fermé ou en veille'],
+    ['sound.list.planned', 'Prévu : {{ date }}, {{ time }}'],
+    ['sound.list.skipped', '+{{ count }}'],
+    ['sound.list.skippedTextOne', '{{ count }} occurrence précédente sautée'],
+    ['sound.list.skippedTextMany', '{{ count }} occurrences précédentes sautées'],
+    ['sound.list.newest', 'Les 200 plus récents sur {{ total }}'],
+    ['sound.list.closeOf', 'Fermer : '],
+    ['sound.list.closeMissed', 'Fermer : rappels manqués'],
+    ['settings.sound.muted', 'Sourdine'],
+    [
+      'settings.sound.help',
+      "Coupe la sonnerie des rappels, des habitudes, du Pomodoro, des minuteurs et des alarmes. Ce qui tombe en sourdine s'affiche toujours en haut de la page, et les rappels vont dans « Manqués ».",
+    ],
+    ['settings.sound.volume', 'Volume des sonneries'],
+    ['settings.sound.volumeValue', '{{ value }} %'],
+    [
+      'settings.sound.windowsVolume',
+      "Ce volume s'ajoute à celui de Windows. Homebase ne peut pas savoir si celui de Windows est à zéro.",
+    ],
+    ['settings.sound.test', 'Tester'],
+    ['settings.sound.testRinging', 'Une sonnerie est déjà en cours, à ce volume.'],
+    ['settings.sound.testMuted', 'La sourdine reste active : les rappels ne sonneront pas.'],
+    ['settings.sound.testError', 'Impossible de jouer le son.'],
+    ['settings.sound.volumeError', 'Impossible de changer le volume.'],
+    ['settings.sound.error', 'Impossible de changer la sourdine.'],
+  ])('writes %s', (key, text) => {
+    expect(lookup(key)).toBe(text);
   });
 });

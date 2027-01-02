@@ -181,7 +181,7 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
 3. intégrer ses corrections, et soumettre à Marius celles qui changent une de ses décisions ;
 4. obtenir la validation de Marius.
 
-- [ ] **Lot 1 : corbeille et annulation** (`docs/specs/trash.md`, acceptée le 2026-12-31)
+- [x] **Lot 1 : corbeille et annulation** (`docs/specs/trash.md`, acceptée le 2026-12-31 ; fusionné le 2027-01-01, PR 66). Reportés : M-C-2 au lot 2 (M-R-10) ; groupes impossibles à restaurer et export avec un widget invalide, tous deux obligatoires avant la première utilisation réelle
   - [x] (Marius) Valider la spec (T-Q1 à T-Q4, précisions T-P1 à T-P4)
   - [x] (O, `architect`) Relire la spec avant C1 (2026-12-31 : OK avec corrections, intégrées)
   - [x] (Marius) Feu vert sur la version corrigée (2026-12-31)
@@ -192,7 +192,13 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
   - [x] (S, revue O) C5 : Réglages › Corbeille, restauration, choix du tableau (revu deux fois ; limites connues : `trash.md` §6.3)
   - [x] (O) Retrait des formats d'export 1 et 2 et de la configuration v1 du Calendrier (refus clair, sans rien changer ; décision de Marius du 2026-12-31)
   - [x] (Marius) Vérifications manuelles M-C-1, M-C-3, M-C-4 et M-C-5 (2027-01-01) : OK. M-C-2 reportée au lot 2 (M-R-10)
-- [ ] **Lot 2 : rappels fiables** (O pour la spec, S ; `docs/specs/reliable-reminders.md`) : sonnerie jouée par l'application pour tous les rappels et le Pomodoro, sourdine générale avec icône sur toutes les pages, arrêt depuis n'importe quelle page, « Manqués » séparé de « Sonnés », avertissement à la fermeture ; sans notification Windows, savoir ce qui sonne dès l'ouverture de la fenêtre, sur toutes les pages (R-11)
+- [ ] **Lot 2 : rappels fiables** (O pour la spec, S ; `docs/specs/reliable-reminders.md`) : sonnerie jouée par l'application pour tous les rappels, les habitudes et le Pomodoro, barre sur toutes les pages qui garde ce qui a sonné, sourdine générale avec icône sur toutes les pages, arrêt depuis n'importe quelle page, « Manqués » séparé de « Sonnés », avertissement à la fermeture ; sans notification Windows, savoir ce qui sonne dès l'ouverture de la fenêtre, sur toutes les pages (R-11)
+  - [x] (O) Spec relue deux fois contre le code par un second architecte, validée par Marius (2027-01-01) ; ajouts R-22 et R-23 (`docs/specs/sound-volume.md`) relus et validés (2027-01-02)
+  - [x] (S, revue O) Rust : R1 (migration V16, sonneries, lignes gardées), R1b (objectif de la semaine atteint), R2 (commandes de la barre), R3 (« Quitter »), R4 (retrait de `all`), V1 (volume)
+  - [x] (S, revue O) Front : F1 (barre du son, sourdine), F2 (« Manqués » et « Sonnés »), F3 (liste), F4 (nouveau rappel à l'heure actuelle), V2 (curseur et « Tester »)
+  - [x] (Marius) Premier essai du son (2027-01-02, notifications Windows coupées) : rappel et Pomodoro, fenêtre ouverte et fermée par la croix, pendant un jeu, arrêt depuis la barre et près de l'horloge, arrêt seul après une minute : OK
+  - [x] (Marius) Vérifications manuelles de fin de lot (2027-01-02) : nouveau rappel, volume et sourdine, manqués et liste, fenêtre de dialogue ouverte, « Quitter », habitudes, rappel sans son widget ni son tableau (M-R-10, ex M-C-2), petite fenêtre, veille : OK
+  - [ ] (Marius) Non demandées, sans urgence : fenêtre cachée une heure (M-R-1), « Ne pas déranger » (M-R-2), phases du Pomodoro (M-R-5), Narrateur (M-R-9)
 - [ ] **Lot 3 : cartes** (S, revue O ; `docs/specs/widget-cards.md`, validée le 2026-12-31) : amender d'abord `DESIGN.md` (déplacement permanent, « + » vert, taille des décomptes), puis apparences, en-tête réduit, nom personnalisé, compteur, widget Heure
 - [ ] **Lot 4 : barre de tableau et mode « Modifier la disposition »** (S, revue O) ; dépend du lot 3
 - [ ] **Lot 5 : widget Tâches** (S) : actions au survol, ordre au clavier, « Annuler » pour une tâche et pour les terminées (sur le mécanisme du lot 1)
@@ -222,6 +228,7 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
 
 ### Avant la première utilisation réelle
 - [ ] (S, revue O) **Obligatoire.** Corbeille : rendre restaurable un groupe qui contient plusieurs widgets d'un type limité à un par tableau et un widget d'un autre tableau, leurs tableaux d'origine étant effacés. Un tableau est demandé pour chaque widget en trop (Marius, 2027-01-01 ; `trash.md` §6.3). Correctif séparé, après la fusion de la corbeille
+- [ ] (S, revue O) **Obligatoire.** Export de configuration : si un widget est en « Configuration invalide », prévenir avant d'écrire le fichier et nommer le widget et son tableau. Sans cela, le fichier exporté est refusé à l'import (Marius, 2027-01-01 ; limite notée dans `backup-restore.md` §4.12)
 - [ ] (O) Regrouper les migrations `V1` à `V<n>` en un seul schéma de départ, juste avant la base neuve et avant la vérification ci-dessous (décidé le 2026-12-31) : schéma final identique, prouvé par comparaison avec l'enchaînement des migrations ; sommes de contrôle, `db.rs` et tests par version adaptés. Garder le mécanisme de migration, la sauvegarde `pre-migration` et le refus des versions plus récentes
 - [ ] (Marius) Repartir de zéro : base, images, sauvegardes et réglages neufs (décidé le 2026-12-31). Aucune donnée à migrer ; les fichiers `V<n>` créent simplement la base neuve. À partir de là, migrations immuables et compatibilité des sauvegardes et des exports redeviennent obligatoires.
 - [ ] (O, puis Marius) Vérification avant la première vraie utilisation, sur l'application installée (pas en mode dev). À ne pas commencer avant que tout le reste de la phase 6 soit terminé :

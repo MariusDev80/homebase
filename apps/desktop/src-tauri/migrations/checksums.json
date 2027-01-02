@@ -13,5 +13,6 @@
   "V12__resources.sql": "66625c914cc51cf2b193a41760c83f49283f2b42dcc30f605b5e0cc6a0588a66",
   "V13__timer_ringing.sql": "670ce9ddf3a27985780be06bc0ef3f3eec74fe856f34c7c13fcb989d55798296",
   "V14__resource_pins.sql": "7bf3e4827aa41cd2cff7540b09806700511f2dc4b60f87dc31298b949d57dbf9",
-  "V15__trash.sql": "8c40303073c6c6c9a73b5ce55b08886125af6541d8e544bf2cccadea1a7ee51a"
+  "V15__trash.sql": "8c40303073c6c6c9a73b5ce55b08886125af6541d8e544bf2cccadea1a7ee51a",
+  "V16__sound_bar.sql": "75e9bc384afef4a3be6d168b463c49685eaba0f3e0bcc0382a32bad90e2f5543"
 }

@@ -915,4 +915,100 @@ describe('migrations', () => {
       }
     });
   });
+
+  describe('V16 (sound bar: rang and alert_open)', () => {
+    const AT = '2026-01-01T00:00:00.000Z';
+    const START = '2026-11-16T07:00:00.000Z';
+    const END = '2026-11-16T07:10:00.000Z';
+    const R1 = '00000000-0000-4000-8000-000000000001';
+    const S1 = '00000000-0000-4000-8000-000000000011';
+
+    type Db = ReturnType<typeof createTestDatabase>;
+
+    /** An unseen delivery and a completed countdown, as a V15 database holds them. */
+    async function seed(db: Db): Promise<void> {
+      await db.execute(
+        "INSERT INTO time_sessions (id, kind, label, started_at, ends_at, ended_at, end_reason, created_at, updated_at) VALUES ($1, 'countdown', '', $2, $3, $3, 'completed', $4, $4)",
+        [S1, START, END, AT],
+      );
+      await db.execute(
+        "INSERT INTO reminders (id, title, start_local, time_zone, rrule, exdates, enabled, next_fire_at, next_fire_key, created_at, updated_at) VALUES ($1, 'T', '2026-11-16T09:00:00', 'Europe/Paris', NULL, '[]', 1, NULL, NULL, $2, $2)",
+        [R1, AT],
+      );
+      await db.execute(
+        "INSERT INTO reminder_deliveries (reminder_id, occurrence_key, due_at, outcome, skipped_count, seen_at, created_at, updated_at) VALUES ($1, '2026-11-16T09:00:00', $2, 'on_time', 0, NULL, $3, $3)",
+        [R1, START, AT],
+      );
+    }
+
+    it('opens no line and records no sound on the existing history', async () => {
+      const db = createTestDatabase(15);
+      try {
+        await seed(db);
+        const v16 = listMigrationFiles().find((m) => m.version === 16);
+        expect(v16?.name).toBe('sound_bar');
+        db.exec('BEGIN');
+        db.exec(v16?.sql ?? '');
+        db.exec('COMMIT');
+        expect(
+          await db.select('SELECT rang, alert_open, updated_at FROM reminder_deliveries'),
+        ).toEqual([{ rang: 0, alert_open: 0, updated_at: AT }]);
+        expect(await db.select('SELECT alert_open, updated_at FROM time_sessions')).toEqual([
+          { alert_open: 0, updated_at: AT },
+        ]);
+        expect(await db.select('PRAGMA integrity_check')).toEqual([{ integrity_check: 'ok' }]);
+        expect(await db.select('PRAGMA foreign_key_check')).toEqual([]);
+      } finally {
+        db.close();
+      }
+    });
+
+    it('checks the new columns', async () => {
+      const db = createTestDatabase();
+      try {
+        await seed(db);
+        const delivery = (assignments: string) =>
+          db.execute(`UPDATE reminder_deliveries SET ${assignments}`);
+        const session = (assignments: string) =>
+          db.execute(`UPDATE time_sessions SET ${assignments}`);
+        const refused = (promise: Promise<unknown>, label: string) =>
+          expect(promise, label).rejects.toMatchObject({ kind: 'constraint' });
+
+        await refused(delivery('rang = 2'), 'rang 2');
+        await refused(delivery("rang = 1, outcome = 'late'"), 'rang and late');
+        await refused(delivery("rang = 1, outcome = 'missed'"), 'rang and missed');
+        await refused(delivery('alert_open = 2'), 'delivery alert_open 2');
+        await refused(delivery(`alert_open = 1, seen_at = '${AT}'`), 'open but seen');
+        await delivery('rang = 1, alert_open = 1');
+
+        await refused(session('alert_open = 2'), 'session alert_open 2');
+        await refused(session("alert_open = 1, kind = 'stopwatch'"), 'open stopwatch');
+        await refused(session("alert_open = 1, end_reason = 'stopped'"), 'open but stopped');
+        await refused(
+          session('alert_open = 1, ended_at = NULL, end_reason = NULL'),
+          'open but running',
+        );
+        await session('alert_open = 1');
+        await session("kind = 'pomodoro_work'");
+      } finally {
+        db.close();
+      }
+    });
+
+    it('reads the open lines through the partial indexes', async () => {
+      const db = createTestDatabase();
+      try {
+        const plan = async (sql: string) =>
+          JSON.stringify(await db.select(`EXPLAIN QUERY PLAN ${sql}`));
+        expect(await plan('SELECT * FROM reminder_deliveries WHERE alert_open = 1')).toContain(
+          'reminder_deliveries_alert_open_idx',
+        );
+        expect(await plan('SELECT * FROM time_sessions WHERE alert_open = 1')).toContain(
+          'time_sessions_alert_open_idx',
+        );
+      } finally {
+        db.close();
+      }
+    });
+  });
 });

@@ -230,6 +230,8 @@ export interface ReminderDelivery {
   readonly seenAt: InstantIso | null;
   readonly alarm: boolean;
   readonly createdAt: InstantIso;
+  /** The ring was actually played for this delivery (spec reliable-reminders 3.2). */
+  readonly rang: boolean;
 }
 
 export type TimeSessionKind =
@@ -251,6 +253,55 @@ export interface TimeSession {
   readonly ringing: boolean;
   readonly createdAt: InstantIso;
   readonly updatedAt: InstantIso;
+}
+
+/** What holds a line of the sound bar, as sent back to `sound_close` (spec reliable-reminders 4.4). */
+export type SoundAlertKey =
+  | {
+      readonly kind: 'reminder';
+      readonly reminderId: string;
+      readonly occurrenceKey: LocalDateTimeIso;
+    }
+  | { readonly kind: 'session'; readonly id: string };
+
+/** An open line of the sound bar. */
+export type SoundAlert =
+  | {
+      readonly kind: 'reminder';
+      readonly reminderId: string;
+      readonly occurrenceKey: LocalDateTimeIso;
+      readonly habit: boolean;
+      /** Current title, possibly empty. */
+      readonly name: string;
+      readonly timeZone: TimeZoneId;
+      readonly dueAt: InstantIso;
+      readonly outcome: DeliveryOutcome;
+      readonly rang: boolean;
+      readonly skippedCount: number;
+      /** Ring time left; null when the item is not ringing. */
+      readonly leftMs: number | null;
+    }
+  | {
+      readonly kind: 'session';
+      readonly id: string;
+      readonly sessionKind: TimeSessionKind;
+      readonly name: string;
+      readonly dueAt: InstantIso;
+      readonly leftMs: number | null;
+    };
+
+/** What `sound_test` did (spec sound-volume 2.3). */
+export type SoundTestOutcome = 'played' | 'ringing' | 'failed';
+
+export interface SoundState {
+  readonly muted: boolean;
+  /** Ring volume: 10 to 100, by steps of 10. */
+  readonly volume: number;
+  /** Open lines, by `dueAt` descending, 200 at most. */
+  readonly alerts: readonly SoundAlert[];
+  /** Real number of open lines. */
+  readonly total: number;
+  readonly nextDueAt: InstantIso | null;
 }
 
 export type WeekdayCode = 'MO' | 'TU' | 'WE' | 'TH' | 'FR' | 'SA' | 'SU';

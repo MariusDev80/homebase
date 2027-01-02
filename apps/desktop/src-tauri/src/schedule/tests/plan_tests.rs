@@ -356,20 +356,10 @@ fn spec_of_sorts_and_dedups_exceptions() {
 // render
 // ---------------------------------------------------------------------------------------------
 
-fn toast(title: &str, body: &str, sound: &'static str) -> Toast {
+fn toast(title: &str, body: &str) -> Toast {
     Toast {
         title: title.to_owned(),
         body: body.to_owned(),
-        sound: Some(sound),
-    }
-}
-
-/// The toast of what Homebase rings for.
-fn silent(title: &str, body: &str) -> Toast {
-    Toast {
-        title: title.to_owned(),
-        body: body.to_owned(),
-        sound: None,
     }
 }
 
@@ -380,7 +370,6 @@ fn reminder_notice(outcome: Outcome, skipped: u32) -> Notice {
         outcome,
         skipped,
         due_at: at("2026-11-16T08:05:00.000Z"),
-        alarm: false,
     }
 }
 
@@ -403,38 +392,31 @@ fn session_notice(
 fn render_reminders() {
     assert_eq!(
         render(&reminder_notice(Outcome::OnTime, 0)),
-        toast("Appeler Léa", "Prévu à 09:05", "Reminder")
+        toast("Appeler Léa", "Prévu à 09:05")
     );
     assert_eq!(
         render(&reminder_notice(Outcome::OnTime, 2)),
         toast(
             "Appeler Léa",
-            "Prévu à 09:05 · 2 occurrences précédentes manquées",
-            "Reminder"
+            "Prévu à 09:05 · 2 occurrences précédentes manquées"
         )
     );
     assert_eq!(
         render(&reminder_notice(Outcome::Late, 0)),
-        toast(
-            "Rappel manqué : Appeler Léa",
-            "Prévu le 16/11 à 09:05",
-            "Reminder"
-        )
+        toast("Rappel manqué : Appeler Léa", "Prévu le 16/11 à 09:05")
     );
     assert_eq!(
         render(&reminder_notice(Outcome::Late, 1)),
         toast(
             "Rappel manqué : Appeler Léa",
-            "Prévu le 16/11 à 09:05 · 1 occurrence précédente manquée",
-            "Reminder"
+            "Prévu le 16/11 à 09:05 · 1 occurrence précédente manquée"
         )
     );
     assert_eq!(
         render(&reminder_notice(Outcome::Late, 6)),
         toast(
             "Rappel manqué : Appeler Léa",
-            "Prévu le 16/11 à 09:05 · 6 occurrences précédentes manquées",
-            "Reminder"
+            "Prévu le 16/11 à 09:05 · 6 occurrences précédentes manquées"
         )
     );
 }
@@ -447,7 +429,6 @@ fn render_truncates_a_long_title_to_200_code_points() {
         outcome: Outcome::OnTime,
         skipped: 0,
         due_at: at("2026-11-16T08:05:00.000Z"),
-        alarm: false,
     };
     assert_eq!(render(&notice).title.chars().count(), 200);
 }
@@ -462,11 +443,11 @@ fn render_sessions() {
             ten_min,
             None
         )),
-        silent("Minuteur terminé", "Thé")
+        toast("Minuteur terminé", "Thé")
     );
     assert_eq!(
         render(&session_notice(SessionKind::Countdown, "", ten_min, None)),
-        silent("Minuteur terminé", "Minuteur de 10 min")
+        toast("Minuteur terminé", "Minuteur de 10 min")
     );
     assert_eq!(
         render(&session_notice(
@@ -475,7 +456,7 @@ fn render_sessions() {
             SignedDuration::from_mins(25),
             None
         )),
-        toast("Pomodoro terminé", "C'est l'heure de la pause.", "Alarm")
+        toast("Pomodoro terminé", "C'est l'heure de la pause.")
     );
     assert_eq!(
         render(&session_notice(
@@ -484,11 +465,7 @@ fn render_sessions() {
             SignedDuration::from_mins(25),
             None
         )),
-        toast(
-            "Pomodoro terminé",
-            "C'est l'heure de la pause. (Rapport)",
-            "Alarm"
-        )
+        toast("Pomodoro terminé", "C'est l'heure de la pause. (Rapport)")
     );
     for kind in [
         SessionKind::PomodoroShortBreak,
@@ -501,11 +478,7 @@ fn render_sessions() {
                 SignedDuration::from_mins(5),
                 None
             )),
-            toast(
-                "Pause terminée",
-                "Prêt pour le prochain pomodoro ?",
-                "Alarm"
-            )
+            toast("Pause terminée", "Prêt pour le prochain pomodoro ?")
         );
     }
 }
@@ -522,8 +495,7 @@ fn render_late_sessions_add_the_absence_suffixes() {
         )),
         toast(
             "Minuteur terminé pendant l'absence",
-            "Thé · il y a 2 h 5 min",
-            "Alarm"
+            "Thé · il y a 2 h 5 min"
         )
     );
     assert_eq!(
@@ -535,8 +507,7 @@ fn render_late_sessions_add_the_absence_suffixes() {
         )),
         toast(
             "Pause terminée pendant l'absence",
-            "Prêt pour le prochain pomodoro ? · il y a 2 h 5 min",
-            "Alarm"
+            "Prêt pour le prochain pomodoro ? · il y a 2 h 5 min"
         )
     );
 }
@@ -553,8 +524,7 @@ fn render_summary_singular_and_plural() {
         summary(3, 0),
         toast(
             "Homebase",
-            "3 autres rappels. Ouvrez Homebase pour les voir.",
-            "Default"
+            "3 autres rappels. Ouvrez Homebase pour les voir."
         )
     );
     assert_eq!(
@@ -576,23 +546,30 @@ fn render_summary_singular_and_plural() {
 }
 
 #[test]
-fn every_toast_names_a_sound_unless_homebase_rings_for_it() {
-    for notice in [
-        reminder_notice(Outcome::OnTime, 0),
-        session_notice(
-            SessionKind::Countdown,
-            "",
-            SignedDuration::from_secs(5),
-            None,
-        ),
-        Notice::Summary {
-            reminders: 1,
-            sessions: 0,
-        },
+fn homebase_rings_for_every_item_on_time_and_for_no_other() {
+    use SessionKind::*;
+    let five = SignedDuration::from_secs(5);
+    assert!(reminder_notice(Outcome::OnTime, 0).rings());
+    assert!(!reminder_notice(Outcome::Late, 0).rings());
+    assert!(!reminder_notice(Outcome::Missed, 0).rings());
+    for kind in [
+        Countdown,
+        PomodoroWork,
+        PomodoroShortBreak,
+        PomodoroLongBreak,
     ] {
-        let silent = notice.rings();
-        assert_eq!(render(&notice).sound.is_none(), silent, "{notice:?}");
+        assert!(session_notice(kind, "", five, None).rings(), "{kind:?}");
+        assert!(
+            !session_notice(kind, "", five, Some(five)).rings(),
+            "{kind:?}"
+        );
     }
+    assert!(!session_notice(Stopwatch, "", five, None).rings());
+    assert!(!Notice::Summary {
+        reminders: 1,
+        sessions: 0
+    }
+    .rings());
 }
 
 #[test]
@@ -624,7 +601,6 @@ fn numbered(outcome: Outcome, minute: u32) -> Notice {
         due_at: at("2026-11-16T08:00:00.000Z")
             .checked_add(SignedDuration::from_mins(i64::from(minute)))
             .expect("add"),
-        alarm: false,
     }
 }
 

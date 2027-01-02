@@ -20,10 +20,9 @@ import {
   RECURRENCE_ENGINE,
   TimeDisplay,
   UserTimeZone,
-  addDays,
   addDuration,
   isValidLocalDate,
-  toLocalDate,
+  toLocalDateTime,
 } from '../../core/time';
 import type { Weekday } from '../../core/time';
 import { injectWidgetContext } from '../../core/widgets';
@@ -56,7 +55,6 @@ const PREVIEW_RANGE_MS = 400 * 86_400_000;
 const PREVIEW_COUNT = 3;
 /** Wait for the typing to pause before asking the engine. */
 const PREVIEW_DELAY_MS = 200;
-const DEFAULT_TIME = '09:00';
 const FIELD_ORDER: readonly FormField[] = [
   'title',
   'date',
@@ -97,7 +95,7 @@ export class ReminderDetailComponent {
   protected readonly weekdays = WEEKDAYS;
   protected readonly ends: readonly EndChoice[] = ['never', 'count', 'until'];
 
-  protected readonly state = signal<FormState>(newFormState('2000-01-01', DEFAULT_TIME));
+  protected readonly state = signal<FormState>(newFormState('2000-01-01', '00:00'));
   /** The form as opened: the "past date" check and the unsaved-changes guard compare to it. */
   private readonly initial = signal<FormState | null>(null);
   protected readonly errors = signal<FormErrors>({});
@@ -191,7 +189,7 @@ export class ReminderDetailComponent {
   /** Everything the engine needs to preview; null when the form is not (yet) schedulable. */
   private readonly schedule = computed(() => {
     try {
-      const result = scheduleOf(this.state(), this.zone(), this.clock.nowIso(), this.initial());
+      const result = scheduleOf(this.state(), this.zone(), this.clock.nowIso(), this.baseline());
       return 'schedule' in result ? result.schedule : null;
     } catch {
       return null;
@@ -252,9 +250,18 @@ export class ReminderDetailComponent {
     afterNextRender(() => this.focusField('title'), { injector: this.injector });
   }
 
+  /** The current minute in the user's zone, from a single reading of the clock. */
   private blankState(): FormState {
-    const tomorrow = addDays(toLocalDate(this.clock.nowIso(), this.userZone.id()), 1);
-    return newFormState(tomorrow, DEFAULT_TIME);
+    const local = toLocalDateTime(this.clock.nowIso(), this.userZone.id());
+    return newFormState(local.slice(0, 10), local.slice(11, 16));
+  }
+
+  /**
+   * What the "past date" check compares to. A new reminder, or one that cannot be read, has
+   * none: its proposed time is already past and would never ring.
+   */
+  private baseline(): FormState | null {
+    return this.isNew() || this.unreadable() ? null : this.initial();
   }
 
   private async loadPreview(
@@ -362,15 +369,17 @@ export class ReminderDetailComponent {
       }
       if (old.until < date) change.until = date;
     }
-    this.patch(change, 'date', 'until');
+    this.patch(change, 'date', 'time', 'until');
   }
 
   protected onTime(event: Event): void {
-    this.patch({ time: this.text(event) }, 'time');
+    this.patch({ time: this.text(event) }, 'time', 'date');
   }
 
   protected onRepeat(event: Event): void {
-    this.patch({ repeat: this.text(event) as RepeatChoice }, 'repeat');
+    const repeat = this.text(event) as RepeatChoice;
+    // A series may start in the past: the message on the date or the time no longer holds.
+    this.patch({ repeat }, 'repeat', 'date', 'time');
   }
 
   protected onInterval(event: Event): void {
@@ -405,7 +414,7 @@ export class ReminderDetailComponent {
     this.customError.set(null);
     this.busy.set(true);
     try {
-      const result = formToInput(this.state(), this.zone(), this.clock.nowIso(), this.initial());
+      const result = formToInput(this.state(), this.zone(), this.clock.nowIso(), this.baseline());
       if ('errors' in result) {
         this.showErrors(result.errors);
         return;

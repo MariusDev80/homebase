@@ -7,6 +7,7 @@ mod db;
 mod feed;
 mod net;
 mod probe;
+mod quit;
 mod schedule;
 mod spike;
 mod time;
@@ -79,6 +80,12 @@ fn invoke_handler<R: tauri::Runtime>(
         schedule::habit_commands::habit_delete,
         schedule::habit_commands::habit_checks,
         schedule::habit_commands::habit_set_check,
+        schedule::sound_commands::sound_state,
+        schedule::sound_commands::sound_stop,
+        schedule::sound_commands::sound_set_muted,
+        schedule::sound_commands::sound_set_volume,
+        schedule::sound_commands::sound_test,
+        schedule::sound_commands::sound_close,
         data::settings::setting_get,
         data::settings::setting_list,
         data::settings::setting_set,
@@ -211,6 +218,12 @@ fn invoke_handler<R: tauri::Runtime>(
         schedule::habit_commands::habit_delete,
         schedule::habit_commands::habit_checks,
         schedule::habit_commands::habit_set_check,
+        schedule::sound_commands::sound_state,
+        schedule::sound_commands::sound_stop,
+        schedule::sound_commands::sound_set_muted,
+        schedule::sound_commands::sound_set_volume,
+        schedule::sound_commands::sound_test,
+        schedule::sound_commands::sound_close,
         data::settings::setting_get,
         data::settings::setting_list,
         data::settings::setting_set,
@@ -454,6 +467,26 @@ mod tests {
         ])));
     }
 
+    /// CA-27: the tray goes through the warning of « Quitter », and no other way out does (a
+    /// Windows shutdown or the restart after a restoration must never open a dialog).
+    #[test]
+    fn only_the_tray_entry_goes_through_the_quit_warning() {
+        let tray = include_str!("tray.rs");
+        assert!(!tray.contains("exit("));
+        assert!(tray.contains("MENU_QUIT => crate::quit::request(app),"));
+
+        let source = include_str!("lib.rs").replace("\r\n", "\n");
+        let production = source
+            .split("#[cfg(test)]\nmod tests")
+            .next()
+            .expect("production part");
+        let run = production.split(".run(|app, event|").nth(1).expect(".run(");
+        assert!(!run.contains("quit::"));
+        assert!(!run.contains("ExitRequested"));
+        // Nor the window events, nor the startup.
+        assert!(!production.contains("quit::"));
+    }
+
     #[test]
     fn setup_refreshes_autostart_then_shows_the_window_unless_minimized() {
         let source = include_str!("lib.rs");
@@ -535,6 +568,12 @@ mod tests {
             "schedule::habit_commands::habit_delete",
             "schedule::habit_commands::habit_checks",
             "schedule::habit_commands::habit_set_check",
+            "schedule::sound_commands::sound_state",
+            "schedule::sound_commands::sound_stop",
+            "schedule::sound_commands::sound_set_muted",
+            "schedule::sound_commands::sound_set_volume",
+            "schedule::sound_commands::sound_test",
+            "schedule::sound_commands::sound_close",
             "data::settings::setting_get",
             "data::settings::setting_list",
             "data::settings::setting_set",
@@ -671,6 +710,12 @@ mod tests {
             "habit_delete",
             "habit_checks",
             "habit_set_check",
+            "sound_state",
+            "sound_stop",
+            "sound_set_muted",
+            "sound_set_volume",
+            "sound_test",
+            "sound_close",
             "setting_get",
             "setting_list",
             "setting_set",
