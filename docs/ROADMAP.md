@@ -197,7 +197,8 @@ Spec : `docs/specs/dashboards-sidebar.md`. Vérifications manuelles M1 à M17 (e
   - [x] (S, revue O) Rust : R1 (migration V16, sonneries, lignes gardées), R1b (objectif de la semaine atteint), R2 (commandes de la barre), R3 (« Quitter »), R4 (retrait de `all`), V1 (volume)
   - [x] (S, revue O) Front : F1 (barre du son, sourdine), F2 (« Manqués » et « Sonnés »), F3 (liste), F4 (nouveau rappel à l'heure actuelle), V2 (curseur et « Tester »)
   - [x] (Marius) Premier essai du son (2027-01-02, notifications Windows coupées) : rappel et Pomodoro, fenêtre ouverte et fermée par la croix, pendant un jeu, arrêt depuis la barre et près de l'horloge, arrêt seul après une minute : OK
-  - [ ] (Marius) Vérifications manuelles restantes : `reliable-reminders.md` §14 (M-R-1 à M-R-19) et `sound-volume.md` §5 (M-R-20, M-R-21)
+  - [x] (Marius) Vérifications manuelles de fin de lot (2027-01-02) : nouveau rappel, volume et sourdine, manqués et liste, fenêtre de dialogue ouverte, « Quitter », habitudes, rappel sans son widget ni son tableau (M-R-10, ex M-C-2), petite fenêtre, veille : OK
+  - [ ] (Marius) Non demandées, sans urgence : fenêtre cachée une heure (M-R-1), « Ne pas déranger » (M-R-2), phases du Pomodoro (M-R-5), Narrateur (M-R-9)
 - [ ] **Lot 3 : cartes** (S, revue O ; `docs/specs/widget-cards.md`, validée le 2026-12-31) : amender d'abord `DESIGN.md` (déplacement permanent, « + » vert, taille des décomptes), puis apparences, en-tête réduit, nom personnalisé, compteur, widget Heure
 - [ ] **Lot 4 : barre de tableau et mode « Modifier la disposition »** (S, revue O) ; dépend du lot 3
 - [ ] **Lot 5 : widget Tâches** (S) : actions au survol, ordre au clavier, « Annuler » pour une tâche et pour les terminées (sur le mécanisme du lot 1)
