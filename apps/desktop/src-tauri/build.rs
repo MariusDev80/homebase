@@ -80,6 +80,8 @@ fn main() {
                 "sound_state",
                 "sound_stop",
                 "sound_set_muted",
+                "sound_set_volume",
+                "sound_test",
                 "sound_close",
                 "setting_get",
                 "setting_list",

@@ -34,19 +34,19 @@ use std::time::Duration;
 use tempfile::TempDir;
 
 /// Monday 09:00 in Paris (CET).
-const NOW: &str = "2026-11-16T08:00:00.000Z";
+pub(super) const NOW: &str = "2026-11-16T08:00:00.000Z";
 const PARIS: &str = "Europe/Paris";
 /// The nominal time of every reminder here, ten minutes after `NOW`.
 const AT_0910: &str = "2026-11-16T09:10:00";
 const MIN: i64 = 60;
 
 // Identifiers, in the order the lines of `everything_rings` come out.
-const REMINDER: u32 = 1;
-const ALARM: u32 = 2;
+pub(super) const REMINDER: u32 = 1;
+pub(super) const ALARM: u32 = 2;
 const HABIT: u32 = 3;
-const HABIT_REMINDER: u32 = 4;
-const POMODORO: u32 = 5;
-const TIMER: u32 = 6;
+pub(super) const HABIT_REMINDER: u32 = 4;
+pub(super) const POMODORO: u32 = 5;
+pub(super) const TIMER: u32 = 6;
 
 fn uuid(n: u32) -> String {
     format!("00000000-0000-4000-8000-{n:012x}")
@@ -64,7 +64,7 @@ fn later(seconds: i64) -> String {
     )
 }
 
-fn reminder_key(n: u32) -> AlertKeyDto {
+pub(super) fn reminder_key(n: u32) -> AlertKeyDto {
     AlertKeyDto::Reminder {
         reminder_id: uuid(n),
         occurrence_key: AT_0910.to_owned(),
@@ -111,15 +111,15 @@ fn assert_silent_lines(state: &SoundStateDto) {
     assert!(state.alerts.iter().all(|a| line(a).1.is_none()));
 }
 
-struct Fx {
+pub(super) struct Fx {
     dir: Arc<TempDir>,
-    ctx: Arc<SchedulerCtx>,
+    pub(super) ctx: Arc<SchedulerCtx>,
     clock: Arc<FixedClock>,
-    ringer: Arc<RecordingRinger>,
+    pub(super) ringer: Arc<RecordingRinger>,
 }
 
 impl Fx {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let dir = Arc::new(TempDir::new().expect("tmp"));
         make_database(
             &dir.path().join("homebase.db"),
@@ -130,7 +130,7 @@ impl Fx {
     }
 
     /// Any command that reaches the disk fails with `Database`.
-    fn without_database() -> Self {
+    pub(super) fn without_database() -> Self {
         Self::on(Arc::new(TempDir::new().expect("tmp")), "missing.db", NOW)
     }
 
@@ -156,23 +156,23 @@ impl Fx {
     }
 
     /// Sets the clock `seconds` after `NOW`.
-    fn to(&self, seconds: i64) {
+    pub(super) fn to(&self, seconds: i64) {
         self.clock.set(at(&later(seconds)));
     }
 
-    async fn tick(&self) {
+    pub(super) async fn tick(&self) {
         tick(&self.ctx, Phase::Regular).await.expect("tick");
     }
 
-    async fn state(&self) -> SoundStateDto {
+    pub(super) async fn state(&self) -> SoundStateDto {
         read_sound_state(&self.ctx).await.expect("state")
     }
 
-    async fn close(&self, items: Vec<AlertKeyDto>) -> u64 {
+    pub(super) async fn close(&self, items: Vec<AlertKeyDto>) -> u64 {
         close_alerts(&self.ctx, items).await.expect("close")
     }
 
-    async fn reminder(&self, n: u32, alarm: bool) {
+    pub(super) async fn reminder(&self, n: u32, alarm: bool) {
         create_reminder(
             &self.ctx,
             ReminderCreateDto {
@@ -191,7 +191,7 @@ impl Fx {
     }
 
     /// A daily habit whose reminder rings at 09:10.
-    async fn habit(&self) {
+    pub(super) async fn habit(&self) {
         let week: Vec<String> = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"]
             .map(str::to_owned)
             .to_vec();
@@ -215,7 +215,7 @@ impl Fx {
         .expect("habit");
     }
 
-    async fn session(&self, n: u32, kind: SessionKind, label: &str, minutes: i64) {
+    pub(super) async fn session(&self, n: u32, kind: SessionKind, label: &str, minutes: i64) {
         start_session(
             &self.ctx,
             SessionStartDto {
@@ -244,7 +244,7 @@ impl Fx {
         self.tick().await;
     }
 
-    async fn exec(&self, sql: &str) {
+    pub(super) async fn exec(&self, sql: &str) {
         let mut conn = store::connect(&self.ctx.db).await.expect("connect");
         sqlx::query(sqlx::AssertSqlSafe(sql.to_string()))
             .execute(&mut conn)
@@ -274,7 +274,7 @@ impl Fx {
     }
 
     /// Takes the write lock of the database: reads still work, every write fails.
-    async fn lock_database(&self) -> sqlx::SqliteConnection {
+    pub(super) async fn lock_database(&self) -> sqlx::SqliteConnection {
         let mut conn = store::connect(&self.ctx.db).await.expect("connect");
         sqlx::query("BEGIN IMMEDIATE")
             .execute(&mut conn)
@@ -285,7 +285,7 @@ impl Fx {
 }
 
 /// Polls a future long enough for it to queue on the gate, which must keep it pending.
-async fn assert_waits<T>(future: &mut Pin<Box<impl Future<Output = T>>>) {
+pub(super) async fn assert_waits<T>(future: &mut Pin<Box<impl Future<Output = T>>>) {
     assert!(
         tokio::time::timeout(Duration::from_millis(100), future)
             .await
@@ -304,7 +304,7 @@ fn an_empty_base_has_no_line_and_no_deadline() {
     run(async {
         assert_eq!(
             serde_json::to_value(fx.state().await).expect("json"),
-            json!({"muted": false, "alerts": [], "total": 0, "nextDueAt": null})
+            json!({"muted": false, "volume": 100, "alerts": [], "total": 0, "nextDueAt": null})
         );
     });
 }
@@ -322,6 +322,7 @@ fn the_state_has_the_shape_of_the_contract() {
             serde_json::to_value(fx.state().await).expect("json"),
             json!({
                 "muted": false,
+                "volume": 100,
                 "total": 2,
                 "nextDueAt": null,
                 "alerts": [

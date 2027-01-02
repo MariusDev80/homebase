@@ -82,11 +82,11 @@ pub(crate) async fn set_setting(
     })
 }
 
-/// `true` if a row was removed; a key outside the shape matches nothing. The mute is reserved to
-/// `sound_set_muted` (`forbidden`).
+/// `true` if a row was removed; a key outside the shape matches nothing. The mute and the volume
+/// are reserved to `sound_set_muted` and `sound_set_volume` (`forbidden`).
 pub(crate) async fn delete_setting(ctx: &DataCtx, key: &str) -> Result<bool, DataError> {
     ctx.ensure_writable()?;
-    if key == validate::SOUND_MUTED_KEY {
+    if validate::is_reserved_setting_key(key) {
         return Err(DataError::Forbidden);
     }
     with_conn!(ctx, conn => {

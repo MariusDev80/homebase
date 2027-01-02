@@ -9,6 +9,7 @@
 //! await.
 
 use super::ringer::Ringer;
+use super::volume::Volume;
 use crate::time::clock::Clock;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -35,7 +36,23 @@ pub struct RingEntry {
 
 /// Each item and its deadline, in [`Clock::monotonic`] time: a change of the system time neither
 /// cuts the ring nor prolongs it. Empty when nothing rings.
-type Current = HashMap<RingItem, Duration>;
+type Items = HashMap<RingItem, Duration>;
+
+struct Current {
+    items: Items,
+    /// The last volume given to the [`Ringer`].
+    volume: Volume,
+}
+
+/// What a test of the volume did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TestOutcome {
+    Played,
+    /// Something rings already, at this volume: nothing more is played.
+    Ringing,
+    Failed,
+}
 
 pub struct Ring {
     ringer: Arc<dyn Ringer>,
@@ -46,7 +63,10 @@ impl Ring {
     pub fn new(ringer: Arc<dyn Ringer>) -> Self {
         Self {
             ringer,
-            current: Mutex::new(Current::new()),
+            current: Mutex::new(Current {
+                items: Items::new(),
+                volume: Volume::DEFAULT,
+            }),
         }
     }
 
@@ -57,11 +77,11 @@ impl Ring {
 
     /// Drops the items whose time is over; the sound stops with the last one.
     fn expire_locked(&self, current: &mut Current, now: Duration) {
-        if current.is_empty() {
+        if current.items.is_empty() {
             return;
         }
-        current.retain(|_, deadline| now < *deadline);
-        if current.is_empty() {
+        current.items.retain(|_, deadline| now < *deadline);
+        if current.items.is_empty() {
             self.ringer.stop();
         }
     }
@@ -77,10 +97,10 @@ impl Ring {
         let mut current = self.lock();
         let now = clock.monotonic();
         self.expire_locked(&mut current, now);
-        if current.is_empty() && !self.ringer.start() {
+        if current.items.is_empty() && !self.ringer.start() {
             return false;
         }
-        current.extend(
+        current.items.extend(
             entries
                 .into_iter()
                 .map(|entry| (entry.item, now + entry.max)),
@@ -88,15 +108,41 @@ impl Ring {
         true
     }
 
+    /// Gives the [`Ringer`] a new volume, and it makes a ring in progress go on at this level: no
+    /// deadline moves. Nothing to do if the volume is the same. Call it under the module gate.
+    pub fn set_volume(&self, volume: Volume, clock: &dyn Clock) {
+        let mut current = self.lock();
+        self.expire_locked(&mut current, clock.monotonic());
+        if current.volume == volume {
+            return;
+        }
+        current.volume = volume;
+        self.ringer.set_volume(volume, !current.items.is_empty());
+    }
+
+    /// Plays the ring once at `volume`, unless something rings. Nothing is kept.
+    pub fn test(&self, volume: Volume, clock: &dyn Clock) -> TestOutcome {
+        let mut current = self.lock();
+        self.expire_locked(&mut current, clock.monotonic());
+        if !current.items.is_empty() {
+            TestOutcome::Ringing
+        } else if self.ringer.play_once(volume) {
+            TestOutcome::Played
+        } else {
+            TestOutcome::Failed
+        }
+    }
+
     /// The items of the ring in progress (empty if none).
     pub fn items(&self) -> Vec<RingItem> {
-        self.lock().keys().cloned().collect()
+        self.lock().items.keys().cloned().collect()
     }
 
     /// The items still ringing and the time each one has left.
     pub fn active(&self, clock: &dyn Clock) -> Vec<(RingItem, Duration)> {
         let now = clock.monotonic();
         self.lock()
+            .items
             .iter()
             .filter(|(_, deadline)| now < **deadline)
             .map(|(item, deadline)| (item.clone(), *deadline - now))
@@ -106,13 +152,13 @@ impl Ring {
     /// Forgets the items that no longer wait for the user; the ring stops with the last one.
     pub fn forget(&self, handled: &[RingItem]) {
         let mut current = self.lock();
-        if current.is_empty() {
+        if current.items.is_empty() {
             return;
         }
         for item in handled {
-            current.remove(item);
+            current.items.remove(item);
         }
-        if current.is_empty() {
+        if current.items.is_empty() {
             self.ringer.stop();
         }
     }
@@ -124,14 +170,14 @@ impl Ring {
 
     /// Time until the first item of the ring is over.
     pub fn time_left(&self, clock: &dyn Clock) -> Option<Duration> {
-        let first = self.lock().values().min().copied()?;
+        let first = self.lock().items.values().min().copied()?;
         Some(first.saturating_sub(clock.monotonic()))
     }
 
     /// Tray entry and shutdown: stops the sound and forgets everything, acknowledging nothing.
     pub fn silence(&self) {
         let mut current = self.lock();
-        current.clear();
+        current.items.clear();
         // Even with no state: asking for silence must always give it.
         self.ringer.stop();
     }

@@ -283,9 +283,9 @@ Les longueurs comptent les **unités UTF-16** (`s.encode_utf16().count()`) parto
 | rectangle de grille | entiers, `x, y` 0..=10 000, `w, h` 1..=10 000 (bornes de l'import) | `invalid_input { field: "grid" }` |
 | lot (`items`, `ids`) | vide → 0 / rien, **sans** accès disque ; ≤ 1 000 ; ids distincts | `invalid_input { field: "items" \| "ids" }` |
 | `configJson`, `valueJson` | ≤ 262 144 octets (plafond IPC) ; le reste (JSON valide, objet, ≤ 65 536 caractères) est le `CHECK` | `invalid_input` au-delà du plafond, sinon `constraint` |
-| clé de réglage (`setting_set`) | 1) secrète (`is_secret_setting_key`) ; 2) réservée (`sound.muted`) ; 3) forme (`is_setting_key_shape`) | 1) et 2) `forbidden` ; 3) `invalid_input { field: "key" }` |
+| clé de réglage (`setting_set`) | 1) secrète (`is_secret_setting_key`) ; 2) réservée (`sound.muted`, `sound.volume`) ; 3) forme (`is_setting_key_shape`) | 1) et 2) `forbidden` ; 3) `invalid_input { field: "key" }` |
 | clé de réglage (`setting_get`) | aucune ; une clé hors forme renvoie `null` | — |
-| clé de réglage (`setting_delete`) | réservée (`sound.muted`) ; sinon aucune : une clé hors forme renvoie `false` | `forbidden` pour la clé réservée |
+| clé de réglage (`setting_delete`) | réservée (`sound.muted`, `sound.volume`) ; sinon aucune : une clé hors forme renvoie `false` | `forbidden` pour la clé réservée |
 | titre de note ≤ 200, corps ≤ 100 000 | unités UTF-16 ; plafond IPC 400 000 octets pour le corps | `invalid_input { field: "title" \| "body" }` |
 | libellé de raccourci | trim, 1..=80 | `invalid_input { field: "label" }` |
 | URL de raccourci | ≤ 2 048 et commence par `http://` ou `https://` (sensible à la casse, comme `/^https?:\/\//`) | `invalid_input { field: "url" }` |
@@ -313,7 +313,7 @@ pub async fn setting_delete(backup, key: String) -> Result<bool, DataError>;
 ```
 `setting_set` : contrôles §4.4 ; `BEGIN IMMEDIATE` ; upsert de `SqliteSettingsRepository.set` ; puis `COUNT(*) > MAX_SETTINGS` → `LimitReached` (annulé ; une clé existante ne fait jamais dépasser). `created_at` conservé, `updated_at = now`.
 
-`sound.muted` est réservée à `sound_set_muted` *(amendement, spec reliable-reminders, refonte lot 2)* : `setting_set` et `setting_delete` répondent `forbidden`, avant tout accès au disque. Elle reste lisible par `setting_get` et `setting_list`, et n'est pas une clé secrète.
+`sound.muted` est réservée à `sound_set_muted` *(amendement, spec reliable-reminders, refonte lot 2)* : `setting_set` et `setting_delete` répondent `forbidden`, avant tout accès au disque. Elle reste lisible par `setting_get` et `setting_list`, et n'est pas une clé secrète. Même règle pour `sound.volume`, réservée à `sound_set_volume`.
 
 #### 4.5.2 Tableaux (`data/dashboards.rs`)
 ```rust

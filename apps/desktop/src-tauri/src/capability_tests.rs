@@ -105,6 +105,8 @@ fn main_window_permissions_are_exactly_the_expected_ones() {
             "allow-sound-state",
             "allow-sound-stop",
             "allow-sound-set-muted",
+            "allow-sound-set-volume",
+            "allow-sound-test",
             "allow-sound-close",
             "allow-setting-get",
             "allow-setting-list",
@@ -403,12 +405,12 @@ fn schedule_commands_add_no_plugin_permission() {
 
 /// Sound bar (spec reliable-reminders 4.4): one permission per command, and nothing else.
 #[test]
-fn sound_commands_add_exactly_four_permissions() {
+fn sound_commands_add_exactly_six_permissions() {
     let count = permissions()
         .iter()
         .filter(|p| p.as_str().is_some_and(|s| s.starts_with("allow-sound-")))
         .count();
-    assert_eq!(count, 4);
+    assert_eq!(count, 6);
 }
 
 /// Typed data commands (spec typed-data-commands, lot TC2: settings, dashboards, widget

@@ -7,6 +7,7 @@ use super::reminder::{next_fire, plan_due, spec_of, Outcome, ReminderRow};
 use super::ring::{RingEntry, RingItem};
 use super::session::SessionKind;
 use super::store::{self, DeliveryRow};
+use super::volume;
 use super::{
     SchedulerCtx, CATCHUP_WINDOW, DUE_BATCH, GRACE, RING_MAX, RING_POMODORO, RING_REMINDER,
 };
@@ -82,7 +83,16 @@ pub(super) async fn announce(
         eprintln!("schedule: reading the mute failed ({e:?})");
         false
     });
-    if muted || !ctx.ring.add(ringing.to_vec(), ctx.clock.as_ref()) {
+    if muted {
+        return;
+    }
+    // Read at each ring, so that a restored backup applies too. A failed read keeps the last
+    // level known (100 at launch): the sound starts anyway.
+    match volume::sound_volume(conn).await {
+        Ok(volume) => ctx.ring.set_volume(volume, ctx.clock.as_ref()),
+        Err(e) => eprintln!("schedule: reading the volume failed ({e:?})"),
+    }
+    if !ctx.ring.add(ringing.to_vec(), ctx.clock.as_ref()) {
         return;
     }
     let items: Vec<&RingItem> = ringing.iter().map(|entry| &entry.item).collect();
