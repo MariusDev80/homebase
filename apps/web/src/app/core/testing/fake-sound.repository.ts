@@ -5,14 +5,20 @@ import {
   type SoundAlertKey,
   type SoundRepository,
   type SoundState,
+  type SoundTestOutcome,
 } from '../../data';
 
-type Method = 'state' | 'stop' | 'setMuted' | 'close';
+type Method = 'state' | 'stop' | 'setMuted' | 'setVolume' | 'test' | 'close';
 
 /** In-memory SoundRepository: lines are added by hand, the commands follow spec 4.4. */
 export class FakeSoundRepository implements SoundRepository {
   alerts: SoundAlert[] = [];
   muted = false;
+  volume = 100;
+  testOutcome: SoundTestOutcome = 'played';
+  /** Arguments of every `setVolume` and `test` call, in order. */
+  readonly volumesWritten: number[] = [];
+  readonly volumesTested: number[] = [];
   nextDueAt: InstantIso | null = null;
   /** Real number of open lines when more than those read; null: the number of `alerts`. */
   total: number | null = null;
@@ -42,6 +48,7 @@ export class FakeSoundRepository implements SoundRepository {
     // Answered with what was there when the call left.
     const answer: SoundState = {
       muted: this.muted,
+      volume: this.volume,
       alerts: [...this.alerts],
       total: this.total ?? this.alerts.length,
       nextDueAt: this.nextDueAt,
@@ -59,6 +66,19 @@ export class FakeSoundRepository implements SoundRepository {
     await this.enter('setMuted');
     this.muted = muted;
     if (muted) this.silence();
+  }
+
+  async setVolume(volume: number): Promise<void> {
+    this.volumesWritten.push(volume);
+    await this.enter('setVolume');
+    this.volume = volume;
+  }
+
+  async test(volume: number): Promise<SoundTestOutcome> {
+    this.volumesTested.push(volume);
+    const answer = this.testOutcome;
+    await this.enter('test');
+    return answer;
   }
 
   async close(items: readonly SoundAlertKey[]): Promise<number> {

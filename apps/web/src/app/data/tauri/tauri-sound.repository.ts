@@ -1,4 +1,4 @@
-import type { SoundAlertKey, SoundState } from '../models';
+import type { SoundAlertKey, SoundState, SoundTestOutcome } from '../models';
 import type { SoundRepository } from '../repositories';
 import { invokeCommand } from './invoke-command';
 
@@ -14,6 +14,14 @@ export class TauriSoundRepository implements SoundRepository {
 
   async setMuted(muted: boolean): Promise<void> {
     await invokeCommand<null>('sound_set_muted', { muted });
+  }
+
+  async setVolume(volume: number): Promise<void> {
+    await invokeCommand<null>('sound_set_volume', { volume });
+  }
+
+  test(volume: number): Promise<SoundTestOutcome> {
+    return invokeCommand<SoundTestOutcome>('sound_test', { volume });
   }
 
   close(items: readonly SoundAlertKey[]): Promise<number> {

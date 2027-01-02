@@ -338,7 +338,14 @@
       "title": "Son",
       "muted": "Sourdine",
       "help": "Coupe la sonnerie des rappels, des habitudes, du Pomodoro, des minuteurs et des alarmes. Ce qui tombe en sourdine s'affiche toujours en haut de la page, et les rappels vont dans « Manqués ».",
-      "volume": "Homebase ne peut pas savoir si le volume de Windows est à zéro.",
+      "volume": "Volume des sonneries",
+      "volumeValue": "{{ value }} %",
+      "windowsVolume": "Ce volume s'ajoute à celui de Windows. Homebase ne peut pas savoir si celui de Windows est à zéro.",
+      "test": "Tester",
+      "testRinging": "Une sonnerie est déjà en cours, à ce volume.",
+      "testMuted": "La sourdine reste active : les rappels ne sonneront pas.",
+      "testError": "Impossible de jouer le son.",
+      "volumeError": "Impossible de changer le volume.",
       "error": "Impossible de changer la sourdine."
     },
     "system": {

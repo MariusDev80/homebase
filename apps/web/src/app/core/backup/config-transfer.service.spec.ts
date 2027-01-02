@@ -183,10 +183,12 @@ describe('ConfigTransferService', () => {
       await seed();
       settings.values.set('dashboard.last', JSON.stringify(uuid(2)));
       settings.values.set('sound.muted', 'true');
+      settings.values.set('sound.volume', '70');
       await service.exportToFile();
       const text = backup.saveConfigFile.mock.calls[0][0];
       expect(text).not.toContain('dashboard.last');
       expect(text).not.toContain('sound.muted');
+      expect(text).not.toContain('sound.volume');
       const analysis = await service.analyze(text);
       expect(analysis.ok).toBe(true);
       if (analysis.ok) {
