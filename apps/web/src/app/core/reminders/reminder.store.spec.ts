@@ -16,6 +16,12 @@ const INPUT: ReminderInput = {
   enabled: true,
 };
 
+const UNKNOWN = {
+  kind: 'one',
+  reminderId: 'unknown',
+  occurrenceKey: '2026-01-01T08:00:00',
+} as const;
+
 interface Deferred<T> {
   readonly promise: Promise<T>;
   resolve(value: T): void;
@@ -68,7 +74,7 @@ describe('ReminderStore', () => {
       });
       const before = repo.calls.list;
       if (outcome === 'failure') repo.failNext(new DataError('busy', 'Busy'));
-      await store.markSeen({ kind: 'all' }).catch(() => undefined);
+      await store.markSeen(UNKNOWN).catch(() => undefined);
       expect(readsAtNotify).toEqual([before]);
       expect(repo.calls.list).toBe(before + 1);
     },
@@ -84,6 +90,27 @@ describe('ReminderStore', () => {
     expect(store.unseen()).toHaveLength(1);
     expect(store.loading()).toBe(false);
     expect(store.error()).toBeNull();
+  });
+
+  it('splits the unseen deliveries into missed (latest deadline first) and rung', async () => {
+    const add = (reminderId: string, rang: boolean, dueAt: string, createdAt: string) =>
+      repo.addDelivery({ reminderId, rang, dueAt, createdAt });
+    // The read order (by creation) differs from the deadline order.
+    add('old', false, '2026-11-14T08:00:00.000Z', '2026-11-16T09:00:03.000Z');
+    add('recent', false, '2026-11-16T08:00:00.000Z', '2026-11-16T09:00:01.000Z');
+    add('middle', false, '2026-11-15T08:00:00.000Z', '2026-11-16T09:00:02.000Z');
+    add('first', true, '2026-11-10T08:00:00.000Z', '2026-11-16T09:00:05.000Z');
+    add('second', true, '2026-11-12T08:00:00.000Z', '2026-11-16T09:00:04.000Z');
+    const store = await create();
+    expect(store.missed().map((d) => d.reminderId)).toEqual(['recent', 'middle', 'old']);
+    expect(store.rung().map((d) => d.reminderId)).toEqual(['first', 'second']);
+    expect(store.unseen().map((d) => d.reminderId)).toEqual([
+      'first',
+      'second',
+      'old',
+      'middle',
+      'recent',
+    ]);
   });
 
   it('re-reads 1 s after the next deadline', async () => {
@@ -122,7 +149,11 @@ describe('ReminderStore', () => {
     repo.addDelivery({ reminderId: created.id });
     await store.refresh();
     expect(store.unseen()).toHaveLength(1);
-    await expect(store.markSeen({ kind: 'all' })).resolves.toBe(1);
+    const items = store.unseen().map(({ reminderId, occurrenceKey }) => ({
+      reminderId,
+      occurrenceKey,
+    }));
+    await expect(store.markSeen({ kind: 'many', items })).resolves.toBe(1);
     expect(store.unseen()).toHaveLength(0);
     await expect(store.remove(created.id)).resolves.toBe(true);
     expect(store.reminders()).toEqual([]);
@@ -158,7 +189,7 @@ describe('ReminderStore', () => {
     const changes = TestBed.inject(CalendarChanges);
     repo.failNext(new DataError('invalid_input', 'title'));
     await expect(store.create(INPUT)).rejects.toBeInstanceOf(DataError);
-    await store.markSeen({ kind: 'all' });
+    await store.markSeen(UNKNOWN);
     expect(changes.version()).toBe(0);
   });
 

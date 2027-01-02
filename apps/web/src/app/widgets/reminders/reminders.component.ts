@@ -13,9 +13,10 @@ import {
 } from '@angular/core';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { ReminderStore } from '../../core/reminders';
+import { GestureGuard, ignoreKeyRepeat } from '../../core/sound/sound.store';
 import { TimeDisplay, UserTimeZone, createNowSignal } from '../../core/time';
 import { injectWidgetContext } from '../../core/widgets';
-import type { Reminder, ReminderDelivery } from '../../data';
+import { CLOCK, type Reminder, type ReminderDelivery } from '../../data';
 import { ReminderDetailComponent } from './reminder-detail.component';
 import type { ReminderDetailResult } from './reminder-detail.component';
 import { problemOf } from './reminder-form';
@@ -30,6 +31,9 @@ const ANNOUNCE: Record<Exclude<ReminderDetailResult, 'cancelled'>, string> = {
   'not-ringing': 'widgets.reminders.notRinging',
 };
 
+/** Time the live region stays empty before an identical announcement. */
+const ANNOUNCE_GAP_MS = 100;
+
 interface Row {
   readonly reminder: Reminder;
   readonly when: string;
@@ -40,6 +44,14 @@ interface DeliveryRow {
   readonly delivery: ReminderDelivery;
   readonly when: string;
   readonly skippedKey: string;
+}
+
+interface DeliverySection {
+  readonly id: 'missed' | 'rung';
+  readonly headingId: string;
+  readonly titleKey: string;
+  readonly markAllLabelKey: string;
+  readonly rows: readonly DeliveryRow[];
 }
 
 @Component({
@@ -69,6 +81,7 @@ export class RemindersComponent {
   /** i18n key of the last failed action (mark as seen, delete). */
   protected readonly actionError = signal<string | null>(null);
   protected readonly announcement = signal('');
+  private speaking: ReturnType<typeof setTimeout> | undefined;
   /** Warning shown after a save the scheduler will never ring. */
   protected readonly notice = signal<string | null>(null);
   /** Id of the unreadable reminder whose deletion is awaiting confirmation. */
@@ -82,6 +95,9 @@ export class RemindersComponent {
 
   private failedAt: readonly Reminder[] | null = null;
   private openerKey = 'new';
+  private formOpenings = 0;
+  private readonly gestures = new GestureGuard(inject(CLOCK));
+  protected readonly ignoreKeyRepeat = ignoreKeyRepeat;
 
   private safe(build: () => string): string {
     try {
@@ -99,6 +115,17 @@ export class RemindersComponent {
         ? this.t('widgets.reminders.noNext')
         : this.safe(() => upcomingLabel(at, r.nextFireKey, r.timeZone, this.now(), zone, this.fmt));
     return { reminder: r, when, recurring: r.rrule !== null };
+  }
+
+  private deliveryRow(delivery: ReminderDelivery): DeliveryRow {
+    return {
+      delivery,
+      when: this.safe(() => deliveryLabel(delivery, this.now(), this.userZone.id(), this.fmt)),
+      skippedKey:
+        delivery.skippedCount === 1
+          ? 'widgets.reminders.skippedTextOne'
+          : 'widgets.reminders.skippedTextMany',
+    };
   }
 
   protected readonly upcoming = computed<readonly Row[]>(() =>
@@ -128,21 +155,32 @@ export class RemindersComponent {
   protected readonly invalid = computed(() =>
     this.store.reminders().filter((r) => r.status === 'invalid'),
   );
-  protected readonly rung = computed<readonly DeliveryRow[]>(() =>
-    this.store.unseen().map((delivery) => ({
-      delivery,
-      when: this.safe(() => deliveryLabel(delivery, this.now(), this.userZone.id(), this.fmt)),
-      skippedKey:
-        delivery.skippedCount === 1
-          ? 'widgets.reminders.skippedTextOne'
-          : 'widgets.reminders.skippedTextMany',
-    })),
-  );
+  /** "Manqués" then "Sonnés"; an empty section is not rendered. */
+  protected readonly deliverySections = computed<readonly DeliverySection[]>(() => {
+    const sections: readonly DeliverySection[] = [
+      {
+        id: 'missed',
+        headingId: `reminders-missed-${this.ctx.instanceId}`,
+        titleKey: 'widgets.reminders.missedSection',
+        markAllLabelKey: 'widgets.reminders.markAllMissedOf',
+        rows: this.store.missed().map((d) => this.deliveryRow(d)),
+      },
+      {
+        id: 'rung',
+        headingId: `reminders-rung-${this.ctx.instanceId}`,
+        titleKey: 'widgets.reminders.rung',
+        markAllLabelKey: 'widgets.reminders.markAllRungOf',
+        rows: this.store.rung().map((d) => this.deliveryRow(d)),
+      },
+    ];
+    return sections.filter((section) => section.rows.length > 0);
+  });
   protected readonly isEmpty = computed(
     () => this.store.reminders().length === 0 && this.store.unseen().length === 0,
   );
 
   constructor() {
+    inject(DestroyRef).onDestroy(() => clearTimeout(this.speaking));
     // A successful re-read after a failed action clears its message.
     effect(() => {
       const list = this.store.reminders();
@@ -176,7 +214,8 @@ export class RemindersComponent {
 
   private openForm(reminder: Reminder | null, key: string): void {
     this.openerKey = key;
-    this.announcement.set('');
+    this.formOpenings++;
+    this.announce('');
     this.notice.set(null);
     this.confirmingInvalid.set(null);
     this.editing.set(reminder);
@@ -187,9 +226,9 @@ export class RemindersComponent {
     this.view.set('main');
     this.editing.set(null);
     if (result === 'cancelled') {
-      this.announcement.set('');
+      this.announce('');
     } else {
-      this.announcement.set(this.t(ANNOUNCE[result]));
+      this.announce(this.t(ANNOUNCE[result]));
       if (result === 'not-ringing') this.notice.set(ANNOUNCE[result]);
     }
     this.focus(result === 'saved' || result === 'cancelled' ? this.openerKey : null);
@@ -214,7 +253,7 @@ export class RemindersComponent {
     try {
       await this.store.remove(id);
       this.confirmingInvalid.set(null);
-      this.announcement.set(this.t('widgets.reminders.announce.deleted'));
+      this.announce(this.t('widgets.reminders.announce.deleted'));
     } catch (error) {
       this.failedAt = this.store.reminders();
       this.actionError.set(problemOf(error).key);
@@ -224,41 +263,76 @@ export class RemindersComponent {
     this.focus(null);
   }
 
-  protected async markSeen(delivery: ReminderDelivery): Promise<void> {
-    await this.seen({
-      kind: 'one',
+  protected async markSeen(delivery: ReminderDelivery, event: MouseEvent): Promise<void> {
+    await this.seen(
+      { kind: 'one', reminderId: delivery.reminderId, occurrenceKey: delivery.occurrenceKey },
+      event,
+    );
+  }
+
+  /** Only the rows on screen: a delivery arrived since then, or the other section, stays unseen. */
+  protected async markAllSeen(rows: readonly DeliveryRow[], event: MouseEvent): Promise<void> {
+    const items = rows.map(({ delivery }) => ({
       reminderId: delivery.reminderId,
       occurrenceKey: delivery.occurrenceKey,
-    });
+    }));
+    await this.seen({ kind: 'many', items }, event);
   }
 
-  protected async markAllSeen(): Promise<void> {
-    await this.seen({ kind: 'all' });
-  }
-
-  private async seen(target: Parameters<ReminderStore['markSeen']>[0]): Promise<void> {
-    if (this.busy()) return;
+  private async seen(
+    target: Parameters<ReminderStore['markSeen']>[0],
+    event: MouseEvent,
+  ): Promise<void> {
+    // A double click must not reach the button that took the place of the first one.
+    if (this.busy() || !this.gestures.accepts(event)) return;
+    const button = event.currentTarget as HTMLElement;
+    const openings = this.formOpenings;
+    const previous = this.announcement();
+    this.announce('');
     this.busy.set(true);
     this.actionError.set(null);
+    let failed = false;
     try {
       await this.store.markSeen(target);
-      this.announcement.set(this.t('widgets.reminders.announce.seen'));
+      this.announce(this.t('widgets.reminders.announce.seen'), previous);
     } catch (error) {
+      failed = true;
       this.failedAt = this.store.reminders();
       this.actionError.set(problemOf(error).key);
     } finally {
       this.busy.set(false);
     }
-    this.focus(null);
+    // The form opened meanwhile owns the focus.
+    if (openings === this.formOpenings) this.focus(failed ? button : null);
   }
 
-  /** Returns the focus to the control that opened the form, else to the first useful control. */
-  private focus(key: string | null): void {
+  /**
+   * Writes the live region. A text equal to `previous` waits, so that the emptied region is
+   * rendered first and a screen reader says it again.
+   */
+  private announce(text: string, previous = ''): void {
+    clearTimeout(this.speaking);
+    if (text === '' || text !== previous) {
+      this.announcement.set(text);
+      return;
+    }
+    this.speaking = setTimeout(() => this.announcement.set(text), ANNOUNCE_GAP_MS);
+  }
+
+  /**
+   * Returns the focus to the given control (an element, or the key of the one that opened the
+   * form), else to the first useful control.
+   */
+  private focus(wanted: HTMLElement | string | null): void {
     afterNextRender(
       () => {
         const host = this.host.nativeElement;
         const target =
-          (key === null ? null : host.querySelector<HTMLElement>(`[data-focus-key="${key}"]`)) ??
+          (typeof wanted === 'string'
+            ? host.querySelector<HTMLElement>(`[data-focus-key="${wanted}"]`)
+            : wanted?.isConnected
+              ? wanted
+              : null) ??
           host.querySelector<HTMLElement>('[data-focus-key="rung"]') ??
           host.querySelector<HTMLElement>(`#${CSS.escape(this.headingId)}`) ??
           host;

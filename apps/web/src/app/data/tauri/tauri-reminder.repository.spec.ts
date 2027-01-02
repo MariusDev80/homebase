@@ -64,13 +64,26 @@ describe('TauriReminderRepository', () => {
     expect(invoke).toHaveBeenCalledWith('reminder_unseen_deliveries', { limit: 50 });
   });
 
-  it('markSeen all and one', async () => {
-    await repo.markSeen({ kind: 'all' });
-    expect(invoke).toHaveBeenLastCalledWith('reminder_mark_seen', { target: { kind: 'all' } });
-    await repo.markSeen({ kind: 'one', reminderId: 'r1', occurrenceKey: '2026-11-17T08:00:00' });
-    expect(invoke).toHaveBeenLastCalledWith('reminder_mark_seen', {
-      target: { kind: 'one', reminderId: 'r1', occurrenceKey: '2026-11-17T08:00:00' },
+  it('markSeen one sends the key and no extra field', async () => {
+    const target = { kind: 'one', reminderId: 'r1', occurrenceKey: '2026-11-17T08:00:00' } as const;
+    await repo.markSeen({ ...target, title: 'x' } as typeof target);
+    expect(vi.mocked(invoke).mock.lastCall).toStrictEqual([
+      'reminder_mark_seen',
+      { target: { ...target } },
+    ]);
+  });
+
+  it('markSeen many sends the listed keys and no extra field', async () => {
+    const first = { reminderId: 'r1', occurrenceKey: '2026-11-17T08:00:00' } as const;
+    const second = { reminderId: 'r2', occurrenceKey: '2026-11-16T08:00:00' } as const;
+    await repo.markSeen({
+      kind: 'many',
+      items: [{ ...first, title: 'x' } as typeof first, second],
     });
+    expect(vi.mocked(invoke).mock.lastCall).toStrictEqual([
+      'reminder_mark_seen',
+      { target: { kind: 'many', items: [first, second] } },
+    ]);
   });
 
   it('is unavailable outside Tauri', async () => {

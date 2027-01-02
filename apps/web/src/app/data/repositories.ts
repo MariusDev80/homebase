@@ -271,9 +271,15 @@ export interface TodoRepository {
   search(query: string, limit: number): Promise<TodoSearchHit[]>;
 }
 
+export interface DeliveryKey {
+  readonly reminderId: string;
+  readonly occurrenceKey: LocalDateTimeIso;
+}
+
 export type MarkSeenTarget =
-  | { readonly kind: 'all' }
-  | { readonly kind: 'one'; readonly reminderId: string; readonly occurrenceKey: LocalDateTimeIso };
+  | ({ readonly kind: 'one' } & DeliveryKey)
+  /** The listed deliveries, 1 to 200 (spec reliable-reminders 4.5). */
+  | { readonly kind: 'many'; readonly items: readonly DeliveryKey[] };
 
 /**
  * Reminders and their deliveries. Implemented by Rust commands (data/tauri), never by SQL in the

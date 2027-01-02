@@ -55,6 +55,8 @@ export class FakeReminderRepository implements ReminderRepository {
       seenAt: null,
       alarm: false,
       createdAt: now,
+      // Only an on-time delivery can have rung (V16 CHECK).
+      rang: (delivery.outcome ?? 'on_time') === 'on_time',
       ...delivery,
     });
   }
@@ -129,13 +131,19 @@ export class FakeReminderRepository implements ReminderRepository {
   async markSeen(target: MarkSeenTarget): Promise<number> {
     this.calls.markSeen++;
     this.check();
+    if (
+      target.kind === 'many' &&
+      (target.items.length < 1 || target.items.length > SCHEDULE_LIMITS.listMaxLimit)
+    ) {
+      throw new DataError('invalid_input', 'items');
+    }
+    const keys = target.kind === 'many' ? target.items : [target];
     const now = this.clock.nowIso();
     let marked = 0;
     this.deliveries = this.deliveries.map((d) => {
       const hit =
         d.seenAt === null &&
-        (target.kind === 'all' ||
-          (d.reminderId === target.reminderId && d.occurrenceKey === target.occurrenceKey));
+        keys.some((k) => d.reminderId === k.reminderId && d.occurrenceKey === k.occurrenceKey);
       if (!hit) return d;
       marked++;
       return { ...d, seenAt: now };

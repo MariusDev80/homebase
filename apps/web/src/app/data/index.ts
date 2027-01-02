@@ -62,6 +62,7 @@ export type {
   DashboardRepository,
   GoalRepository,
   HabitRepository,
+  DeliveryKey,
   MarkSeenTarget,
   NoteRepository,
   ReminderRepository,
