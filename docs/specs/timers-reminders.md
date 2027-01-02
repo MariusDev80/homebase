@@ -466,7 +466,7 @@ pub struct DeliveryDto { pub reminder_id: String, pub title: String, pub time_zo
     pub due_at: String, pub outcome: String /* on_time | late | missed */, pub skipped_count: u32,
     pub seen_at: Option<String>, pub created_at: String, pub rang: bool /* refonte, lot 2 */ }
 #[derive(serde::Deserialize)] #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
-pub enum MarkSeenDto { All, #[serde(rename_all = "camelCase")] One { reminder_id: String, occurrence_key: String } }
+pub enum MarkSeenDto { /* refonte, lot 2 : `All` retiré, Many { items } ajouté */ #[serde(rename_all = "camelCase")] One { reminder_id: String, occurrence_key: String } }
 #[derive(serde::Deserialize)] #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SessionStartDto { pub id: String, pub kind: SessionKind, pub label: String, pub duration_ms: Option<i64> }
 #[derive(serde::Deserialize)] #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -497,7 +497,7 @@ pub async fn session_delete(state, id: String) -> Result<bool, ScheduleError>;
 | `reminder_update` | mêmes contrôles (sans limite) | remplace titre, ancre, règle, exceptions, activation ; recalcule le cache ; 0 ligne → `NotFound` | oui |
 | `reminder_delete` | `id` | `DELETE` (cascade sur les livraisons) ; `false` si absent | oui |
 | `reminder_unseen_deliveries` | `limit` 1..=200 | livraisons `seen_at IS NULL` jointes au titre et au fuseau, `ORDER BY d.created_at DESC, d.reminder_id, d.occurrence_key` | non |
-| `reminder_mark_seen` | `One` : `id` et clé (heure murale stricte) | `UPDATE … SET seen_at = now, updated_at = now WHERE seen_at IS NULL [AND reminder_id = ?2 AND occurrence_key = ?3]` ; renvoie le nombre de lignes. Refonte, lot 2 : cible `many` (200 au plus), qui remplace `all` (`reliable-reminders.md` §4.5) | non |
+| `reminder_mark_seen` | `One` : `id` et clé (heure murale stricte) | `UPDATE … SET seen_at = now, updated_at = now WHERE seen_at IS NULL AND reminder_id = ?2 AND occurrence_key = ?3` ; renvoie le nombre de lignes. Refonte, lot 2 : cible `many` (200 au plus), qui remplace `all` (`reliable-reminders.md` §4.5) | non |
 | `session_list_running` | — | `WHERE ended_at IS NULL ORDER BY started_at, id` | non |
 | `session_history` | `limit` 1..=200 ; curseur : instant strict + UUID | `WHERE ended_at IS NOT NULL AND (?1 IS NULL OR started_at < ?1 OR (started_at = ?1 AND id < ?2)) ORDER BY started_at DESC, id DESC LIMIT ?3` | non |
 | `session_start` | `id`, `label`, `check_duration` ; en transaction `BEGIN IMMEDIATE` : sessions en cours ≥ 20 → `LimitReached` ; `kind` pomodoro et un pomodoro en cours → `AlreadyRunning` | `started_at = now`, `ends_at = now + durée` (ou `NULL`) ; id existant → `Conflict` | oui |

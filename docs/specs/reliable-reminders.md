@@ -147,7 +147,7 @@ Les changements du 2027-01-01 ne modifient que les commentaires de ce fichier : 
 | Livraison d'un rappel (`record_firing_detailed`) | 1 dans le même `INSERT`, quel que soit `outcome` |
 | Livraison d'un rappel d'habitude | 1 si `outcome` vaut `on_time`, et 0 sur les autres livraisons du même rappel, dans la même transaction (I-7) ; `late` ou `missed` : 0, et rien d'autre ne change |
 | Fin d'un minuteur ou d'une phase (`complete_session`) | 1 dans le même `UPDATE` si la fin date de 7 jours au plus (`CATCHUP_WINDOW`), la condition actuelle de `ringing` ; sinon 0 |
-| `mark_seen` (`One`, `Many`, et `All` tant qu'il existe) | 0 dans le même `UPDATE` ; le `CHECK` l'exige |
+| `mark_seen` (`One`, `Many` ; `All` retiré par R4) | 0 dans le même `UPDATE` ; le `CHECK` l'exige |
 | `acknowledge_session`, et donc « Terminer » et « Relancer » | 0 dans le même `UPDATE` |
 | Démarrage d'une phase de Pomodoro (`insert_session`) | 0 sur les autres phases, dans la transaction de l'insertion : au plus une ligne de Pomodoro (I-1) |
 | Cocher un jour (`set_habit_check`, `done = true`) | 0 sur la livraison de **ce jour**, dans la transaction de la coche |
@@ -309,7 +309,7 @@ Permissions : `allow-sound-state`, `allow-sound-stop`, `allow-sound-set-muted`, 
 ### 4.5 `reminder_mark_seen` et `DeliveryDto`
 
 - `DeliveryDto` gagne `rang: bool`. L'ancien front l'ignore.
-- `MarkSeenDto` : `One` est inchangé, `Many { items: Vec<SeenKeyDto> }` est **ajouté**. `All` et `SeenTarget::All` restent acceptés jusqu'au sous-lot R4, qui les retire.
+- `MarkSeenDto` : `One` est inchangé, `Many { items: Vec<SeenKeyDto> }` est **ajouté**. `All` et `SeenTarget::All` ont été retirés par R4.
   - `SeenKeyDto { reminderId, occurrenceKey }`, `deny_unknown_fields`, chaque champ vérifié comme pour `One`.
   - De 1 à 200 éléments (`LIST_MAX_LIMIT`), vérifiés avant tout accès au disque ; une transaction ; un élément déjà vu ou supprimé est ignoré ; renvoie le nombre marqué. Un élément mal formé refuse tout.
 - Marquer vu ferme aussi la ligne (§3.1).
