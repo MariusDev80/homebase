@@ -34,7 +34,11 @@ export const SETTING_KEY_PATTERN = /^[a-z][a-z0-9._-]{0,127}$/;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** Local to this installation: never exported, ignored when found in a file to import. */
-export const EXCLUDED_SETTING_KEYS: readonly string[] = ['dashboard.last', 'sound.muted'];
+export const EXCLUDED_SETTING_KEYS: readonly string[] = [
+  'dashboard.last',
+  'sound.muted',
+  'sound.volume',
+];
 
 /** Limits of spec 4.3, identical in Rust (`config_transfer.rs`). Lengths are in code points. */
 export const CONFIG_LIMITS = {

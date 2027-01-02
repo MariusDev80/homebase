@@ -495,7 +495,17 @@ describe('fr.json sound texts', () => {
       'settings.sound.help',
       "Coupe la sonnerie des rappels, des habitudes, du Pomodoro, des minuteurs et des alarmes. Ce qui tombe en sourdine s'affiche toujours en haut de la page, et les rappels vont dans « Manqués ».",
     ],
-    ['settings.sound.volume', 'Homebase ne peut pas savoir si le volume de Windows est à zéro.'],
+    ['settings.sound.volume', 'Volume des sonneries'],
+    ['settings.sound.volumeValue', '{{ value }} %'],
+    [
+      'settings.sound.windowsVolume',
+      "Ce volume s'ajoute à celui de Windows. Homebase ne peut pas savoir si celui de Windows est à zéro.",
+    ],
+    ['settings.sound.test', 'Tester'],
+    ['settings.sound.testRinging', 'Une sonnerie est déjà en cours, à ce volume.'],
+    ['settings.sound.testMuted', 'La sourdine reste active : les rappels ne sonneront pas.'],
+    ['settings.sound.testError', 'Impossible de jouer le son.'],
+    ['settings.sound.volumeError', 'Impossible de changer le volume.'],
     ['settings.sound.error', 'Impossible de changer la sourdine.'],
   ])('writes %s', (key, text) => {
     expect(lookup(key)).toBe(text);

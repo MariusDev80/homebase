@@ -29,6 +29,7 @@ export type {
   SoundAlert,
   SoundAlertKey,
   SoundState,
+  SoundTestOutcome,
   Todo,
   TodoChanges,
   TodoList,

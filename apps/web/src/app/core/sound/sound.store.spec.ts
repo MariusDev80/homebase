@@ -266,6 +266,54 @@ describe('SoundStore', () => {
     expect(store.state()?.muted).toBe(true);
   });
 
+  it('shows the new volume before the next read, and keeps the old one on failure', async () => {
+    const store = await create();
+    const releaseRead = repo.hold('state');
+    expect(await store.setVolume(40)).toBe(true);
+    expect(store.state()?.volume).toBe(40);
+    releaseRead();
+    await flush();
+    repo.failNext('setVolume');
+    expect(await store.setVolume(60)).toBe(false);
+    await flush();
+    expect(store.state()?.volume).toBe(40);
+  });
+
+  it('writes one volume at a time, then only the latest', async () => {
+    const store = await create();
+    const done = repo.hold('setVolume');
+    const first = store.setVolume(60);
+    void store.setVolume(50);
+    const last = store.setVolume(20);
+    expect(store.pendingVolume()).toBe(20);
+    expect(repo.volumesWritten).toEqual([60]);
+    done();
+    expect(await first).toBe(true);
+    expect(await last).toBe(true);
+    expect(repo.volumesWritten).toEqual([60, 20]);
+    expect(store.pendingVolume()).toBeNull();
+    expect(store.volumeWrites()).toBeNull();
+  });
+
+  it('ignores a read that left before setVolume()', async () => {
+    const store = await create();
+    const release = repo.hold('state');
+    const stale = store.refresh();
+    await store.setVolume(30);
+    release();
+    await stale;
+    expect(store.state()?.volume).toBe(30);
+  });
+
+  it('tests without reading the state again, and answers failed when refused', async () => {
+    const store = await create();
+    expect(await store.test(20)).toBe('played');
+    repo.failNext('test');
+    expect(await store.test(20)).toBe('failed');
+    await flush();
+    expect(reads()).toBe(1);
+  });
+
   it('survives every command failing', async () => {
     const store = await create();
     for (const method of ['stop', 'close', 'setMuted'] as const) {

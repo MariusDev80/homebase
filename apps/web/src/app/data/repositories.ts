@@ -28,6 +28,7 @@ import {
   ShortcutFields,
   SoundAlertKey,
   SoundState,
+  SoundTestOutcome,
   Todo,
   TodoChanges,
   TodoList,
@@ -308,6 +309,10 @@ export interface SoundRepository {
   /** Silence only: no line is closed. */
   stop(): Promise<void>;
   setMuted(muted: boolean): Promise<void>;
+  /** 10 to 100, by steps of 10; also applies to the sound in progress. */
+  setVolume(volume: number): Promise<void>;
+  /** Plays the sound once, even when muted; nothing is stored. */
+  test(volume: number): Promise<SoundTestOutcome>;
   /** 1 to 200 keys; returns how many lines were closed. */
   close(items: readonly SoundAlertKey[]): Promise<number>;
 }

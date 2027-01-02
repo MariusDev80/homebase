@@ -290,8 +290,13 @@ export type SoundAlert =
       readonly leftMs: number | null;
     };
 
+/** What `sound_test` did (spec sound-volume 2.3). */
+export type SoundTestOutcome = 'played' | 'ringing' | 'failed';
+
 export interface SoundState {
   readonly muted: boolean;
+  /** Ring volume: 10 to 100, by steps of 10. */
+  readonly volume: number;
   /** Open lines, by `dueAt` descending, 200 at most. */
   readonly alerts: readonly SoundAlert[];
   /** Real number of open lines. */

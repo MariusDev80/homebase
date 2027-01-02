@@ -7,6 +7,7 @@ import {
   type SoundAlert,
   type SoundAlertKey,
   type SoundState,
+  type SoundTestOutcome,
 } from '../../data';
 import { SOUND_REPOSITORY } from '../../data/schedule.tokens';
 import { isTauriRuntime } from '../../tauri-runtime';
@@ -56,6 +57,14 @@ export class SoundStore {
   private actions = 0;
   /** No backend (outside Tauri): nothing is read again. */
   private unavailable = false;
+
+  private readonly pendingVolumeSignal = signal<number | null>(null);
+  /** Volume still to write; `wantedVolume` is null once it has left. */
+  private wantedVolume: number | null = null;
+  private volumeDrain: Promise<boolean> | null = null;
+
+  /** Latest volume asked and not yet settled, whatever page asked it; null when none. */
+  readonly pendingVolume: Signal<number | null> = this.pendingVolumeSignal.asReadonly();
 
   /** null before the first successful read. */
   readonly state: Signal<SoundState | null> = this.stateSignal.asReadonly();
@@ -156,6 +165,54 @@ export class SoundStore {
       }));
       return true;
     });
+  }
+
+  /**
+   * One write at a time, then only the latest value asked meanwhile. Resolves once nothing is left:
+   * false when Rust refused the last one, and the volume and the sound are then unchanged by it.
+   */
+  setVolume(volume: number): Promise<boolean> {
+    this.wantedVolume = volume;
+    this.pendingVolumeSignal.set(volume);
+    this.volumeDrain ??= this.writeVolumes();
+    return this.volumeDrain;
+  }
+
+  /** The writes in progress, for a page that comes back during them. */
+  volumeWrites(): Promise<boolean> | null {
+    return this.volumeDrain;
+  }
+
+  private async writeVolumes(): Promise<boolean> {
+    let saved = true;
+    try {
+      while (this.wantedVolume !== null) {
+        const volume: number = this.wantedVolume;
+        this.wantedVolume = null;
+        saved = await this.act(async () => {
+          try {
+            await this.repository.setVolume(volume);
+          } catch {
+            return false;
+          }
+          this.update((state) => ({ ...state, volume }));
+          return true;
+        });
+      }
+    } finally {
+      this.volumeDrain = null;
+      this.pendingVolumeSignal.set(null);
+    }
+    return saved;
+  }
+
+  /** Changes no state, so no read is held. Never rejects. */
+  async test(volume: number): Promise<SoundTestOutcome> {
+    try {
+      return await this.repository.test(volume);
+    } catch {
+      return 'failed';
+    }
   }
 
   private async act<T>(action: () => Promise<T>): Promise<T> {

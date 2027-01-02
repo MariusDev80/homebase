@@ -12,13 +12,18 @@ describe('TauriSoundRepository', () => {
     vi.mocked(isTauri).mockReturnValue(true);
   });
 
-  it('calls the four commands of the contract', async () => {
+  it('calls the six commands of the contract', async () => {
     await repo.state();
     expect(invoke).toHaveBeenLastCalledWith('sound_state', undefined);
     await repo.stop();
     expect(invoke).toHaveBeenLastCalledWith('sound_stop', undefined);
     await repo.setMuted(true);
     expect(invoke).toHaveBeenLastCalledWith('sound_set_muted', { muted: true });
+    await repo.setVolume(70);
+    expect(invoke).toHaveBeenLastCalledWith('sound_set_volume', { volume: 70 });
+    vi.mocked(invoke).mockResolvedValueOnce('ringing');
+    expect(await repo.test(30)).toBe('ringing');
+    expect(invoke).toHaveBeenLastCalledWith('sound_test', { volume: 30 });
     const items = [{ kind: 'session', id: 's1' }] as const;
     await repo.close(items);
     expect(invoke).toHaveBeenLastCalledWith('sound_close', { items });
