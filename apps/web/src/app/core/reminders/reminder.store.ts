@@ -1,5 +1,5 @@
 import { DOCUMENT } from '@angular/common';
-import { DestroyRef, Injectable, Signal, inject, signal } from '@angular/core';
+import { DestroyRef, Injectable, Signal, computed, inject, signal } from '@angular/core';
 import {
   CLOCK,
   DataError,
@@ -54,6 +54,16 @@ export class ReminderStore {
 
   readonly reminders: Signal<readonly Reminder[]> = this.remindersState.asReadonly();
   readonly unseen: Signal<readonly ReminderDelivery[]> = this.unseenState.asReadonly();
+  /** Unseen deliveries whose ring was not played, latest deadline first. */
+  readonly missed: Signal<readonly ReminderDelivery[]> = computed(() =>
+    this.unseenState()
+      .filter((d) => !d.rang)
+      .sort((a, b) => b.dueAt.localeCompare(a.dueAt)),
+  );
+  /** Unseen deliveries that rang, in the order of `unseen`. */
+  readonly rung: Signal<readonly ReminderDelivery[]> = computed(() =>
+    this.unseenState().filter((d) => d.rang),
+  );
   readonly loading: Signal<boolean> = this.loadingState.asReadonly();
   readonly error: Signal<DataError | null> = this.errorState.asReadonly();
 

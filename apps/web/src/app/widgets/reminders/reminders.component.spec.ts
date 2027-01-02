@@ -268,8 +268,348 @@ describe('RemindersComponent', () => {
       },
     });
     expect(view.all('reminders-rung-item')).toHaveLength(2);
-    await view.click(view.q('reminders-mark-all'));
+    await view.click(view.q('reminders-mark-all-rung'));
     expect(view.q('reminders-rung')).toBeNull();
+  });
+
+  describe('missed and rung', () => {
+    const key = (day: number) => `2026-11-${String(day).padStart(2, '0')}T09:00:00`;
+
+    // jsdom has no CSS.escape, used by the fallback of the focus on the title.
+    beforeEach(() => vi.stubGlobal('CSS', { escape: (value: string) => value }));
+    afterEach(() => vi.unstubAllGlobals());
+
+    function deliver(
+      repo: FakeReminderRepository,
+      title: string,
+      day: number,
+      rang: boolean,
+    ): void {
+      repo.addDelivery({
+        reminderId: title,
+        title,
+        occurrenceKey: key(day),
+        dueAt: `${key(day).slice(0, 10)}T08:00:00.000Z`,
+        rang,
+      });
+    }
+
+    const both = () =>
+      render({
+        prepare: (repo) => {
+          deliver(repo, 'Rang', 16, true);
+          deliver(repo, 'Older', 14, false);
+          deliver(repo, 'Newer', 16, false);
+        },
+      });
+
+    const names = (items: HTMLElement[]) =>
+      items.map((i) => i.querySelector('p')?.textContent?.trim());
+
+    const unseen = (view: Awaited<ReturnType<typeof render>>) =>
+      view.repo.deliveries.filter((d) => d.seenAt === null).map((d) => d.title);
+
+    it('lists Manqués first, then Sonnés, then the other sections', async () => {
+      const view = await render({
+        prepare: async (repo) => {
+          await seed(repo, 'Later', { at: '2026-11-17T08:00:00.000Z', key: key(17) });
+          deliver(repo, 'Rang', 16, true);
+          deliver(repo, 'Older', 14, false);
+          deliver(repo, 'Newer', 16, false);
+        },
+      });
+      expect(Array.from(view.el.querySelectorAll('h4'), (h) => h.textContent?.trim())).toEqual([
+        'Manqués',
+        'Sonnés',
+        'À venir',
+      ]);
+      expect(names(view.all('reminders-missed-item'))).toEqual(['Newer', 'Older']);
+      expect(names(view.all('reminders-rung-item'))).toEqual(['Rang']);
+      expect(view.all('reminders-missed-item')[0].textContent).toMatch(/Prévu : lun\.? 16 nov/);
+      expect(view.text('reminders-rung')).not.toContain('Prévu');
+    });
+
+    it('renders no empty section', async () => {
+      const view = await render({ prepare: (repo) => deliver(repo, 'Late', 15, false) });
+      expect(view.q('reminders-missed')).not.toBeNull();
+      expect(view.q('reminders-rung')).toBeNull();
+      expect(view.q('reminders-empty')).toBeNull();
+      await view.click(view.q('reminders-ok'));
+      expect(view.q('reminders-missed')).toBeNull();
+      expect(view.q('reminders-empty')).not.toBeNull();
+    });
+
+    it('names each mark-all button after its section', async () => {
+      const view = await both();
+      for (const [id, label] of [
+        ['missed', 'Tout marquer comme vu : manqués'],
+        ['rung', 'Tout marquer comme vu : sonnés'],
+      ]) {
+        const button = view.q(`reminders-mark-all-${id}`);
+        expect(button?.textContent?.trim()).toBe('Tout marquer comme vu');
+        expect(button?.getAttribute('aria-label')).toBe(label);
+      }
+      expect(view.all('reminders-ok').map((b) => b.getAttribute('aria-label'))).toEqual([
+        'Marquer comme vu : Newer',
+        'Marquer comme vu : Older',
+        'Marquer comme vu : Rang',
+      ]);
+    });
+
+    it.each([
+      ['missed', ['Rang']],
+      ['rung', ['Older', 'Newer']],
+    ])('marking all of %s leaves the other section unseen', async (id, left) => {
+      const view = await both();
+      await view.click(view.q(`reminders-mark-all-${id}`));
+      expect(unseen(view)).toEqual(left);
+      expect(view.q(`reminders-${id}`)).toBeNull();
+      expect(view.text('reminders-status')).toBe('Marqué comme vu.');
+    });
+
+    it('leaves a delivery that is not on screen yet unseen', async () => {
+      const view = await both();
+      deliver(view.repo, 'Arrived', 15, false);
+      await view.store.refresh();
+      // No change detection since the re-read: the button still shows the two former rows.
+      expect(view.all('reminders-missed-item')).toHaveLength(2);
+      await view.click(view.q('reminders-mark-all-missed'));
+      expect(unseen(view)).toEqual(['Rang', 'Arrived']);
+      expect(names(view.all('reminders-missed-item'))).toEqual(['Arrived']);
+    });
+
+    it('marks 200 rows at most, then shows and marks the following ones', async () => {
+      const view = await render({
+        prepare: (repo) => {
+          for (let i = 0; i < 230; i++) deliver(repo, `R${i}`, 14, false);
+        },
+      });
+      expect(view.all('reminders-missed-item')).toHaveLength(200);
+      await view.click(view.q('reminders-mark-all-missed'));
+      expect(view.q('reminders-action-error')).toBeNull();
+      expect(view.all('reminders-missed-item')).toHaveLength(30);
+      await view.click(view.q('reminders-mark-all-missed'));
+      expect(unseen(view)).toEqual([]);
+    });
+
+    it('moves the focus to the first remaining OK of both sections, else to the title', async () => {
+      const view = await both();
+      const ok = () => view.all('reminders-ok');
+      await view.click(ok()[2]);
+      expect(document.activeElement).toBe(ok()[0]);
+      expect(ok()[0].getAttribute('aria-label')).toBe('Marquer comme vu : Newer');
+      await view.click(ok()[0]);
+      expect(document.activeElement).toBe(ok()[0]);
+      await view.click(ok()[0]);
+      expect(document.activeElement).toBe(view.el.querySelector('h3'));
+    });
+
+    it('moves the focus to the OK left in the other section after marking all', async () => {
+      const view = await both();
+      await view.click(view.q('reminders-mark-all-missed'));
+      expect(document.activeElement).toBe(view.q('reminders-ok'));
+      await view.click(view.q('reminders-mark-all-rung'));
+      expect(document.activeElement).toBe(view.el.querySelector('h3'));
+    });
+
+    /** A real click: `detail` counts the clicks of a series. */
+    async function press(
+      view: Awaited<ReturnType<typeof render>>,
+      target: HTMLElement | null,
+      detail: number,
+    ): Promise<void> {
+      if (!target) throw new Error('element not found');
+      target.dispatchEvent(new MouseEvent('click', { bubbles: true, detail }));
+      await view.settle();
+    }
+
+    const status = (view: Awaited<ReturnType<typeof render>>) => view.text('reminders-status');
+
+    /** Holds the next `markSeen` calls until the returned function is called. */
+    function hold(repo: FakeReminderRepository): () => void {
+      let release = (): void => undefined;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const original = repo.markSeen.bind(repo);
+      vi.spyOn(repo, 'markSeen').mockImplementation(async (target) => {
+        await gate;
+        return original(target);
+      });
+      return () => release();
+    }
+
+    it('ignores the second click of a double click on mark-all', async () => {
+      const view = await both();
+      const first = () => view.el.querySelector<HTMLElement>('[data-testid^="reminders-mark-all"]');
+      await press(view, first(), 1);
+      // "Sonnés" took the place of "Manqués" under the pointer.
+      await press(view, first(), 2);
+      expect(unseen(view)).toEqual(['Rang']);
+      await press(view, first(), 1);
+      expect(unseen(view)).toEqual([]);
+    });
+
+    it('ignores the second click of a double click on OK, not separate clicks', async () => {
+      const view = await both();
+      await press(view, view.q('reminders-ok'), 1);
+      await press(view, view.q('reminders-ok'), 2);
+      expect(unseen(view)).toEqual(['Rang', 'Older']);
+      await press(view, view.q('reminders-ok'), 1);
+      await press(view, view.q('reminders-ok'), 1);
+      expect(unseen(view)).toEqual([]);
+    });
+
+    it.each(['reminders-mark-all-missed', 'reminders-mark-all-rung', 'reminders-ok'])(
+      'does not let a held key repeat on %s',
+      async (id) => {
+        const view = await both();
+        const prevented = (key: string, repeat: boolean) => {
+          const event = new KeyboardEvent('keydown', { key, repeat, cancelable: true });
+          view.q(id)?.dispatchEvent(event);
+          return event.defaultPrevented;
+        };
+        expect(prevented('Enter', true)).toBe(true);
+        expect(prevented(' ', true)).toBe(true);
+        expect(prevented('Enter', false)).toBe(false);
+        expect(prevented('Tab', true)).toBe(false);
+      },
+    );
+
+    it('sends one command for three synchronous clicks', async () => {
+      const view = await both();
+      const button = view.q('reminders-mark-all-missed');
+      button?.click();
+      button?.click();
+      view.q('reminders-mark-all-rung')?.click();
+      await view.settle();
+      expect(view.repo.calls.markSeen).toBe(1);
+      expect(unseen(view)).toEqual(['Rang']);
+    });
+
+    it('says the same announcement again, after the region was rendered empty', async () => {
+      const view = await both();
+      await view.click(view.q('reminders-ok'));
+      expect(status(view)).toBe('Marqué comme vu.');
+      const release = hold(view.repo);
+      await view.click(view.q('reminders-ok'));
+      expect(status(view)).toBe('');
+      release();
+      await view.settle();
+      expect(status(view)).toBe('');
+      await view.settle(99);
+      expect(status(view)).toBe('');
+      await view.settle(1);
+      expect(status(view)).toBe('Marqué comme vu.');
+    });
+
+    it('leaves no stale announcement after a failure', async () => {
+      const view = await both();
+      await view.click(view.q('reminders-ok'));
+      view.repo.failNext(new DataError('busy', 'busy'));
+      await view.click(view.q('reminders-ok'));
+      await view.settle(200);
+      expect(status(view)).toBe('');
+    });
+
+    it('drops the delayed announcement when the form opens', async () => {
+      const view = await both();
+      await view.click(view.q('reminders-ok'));
+      await view.click(view.q('reminders-ok'));
+      await view.click(view.q('reminders-new'));
+      await view.settle(200);
+      expect(status(view)).toBe('');
+    });
+
+    it('lets the mark-all button wrap under the section title in a narrow card', async () => {
+      const view = await both();
+      for (const heading of view.el.querySelectorAll('h4')) {
+        if (heading.parentElement?.querySelector('button') === null) continue;
+        expect(heading.parentElement?.classList).toContain('flex-wrap');
+        expect(heading.classList).not.toContain('min-w-0');
+      }
+    });
+
+    it('cancels the delayed announcement when destroyed', async () => {
+      const view = await both();
+      await view.click(view.q('reminders-ok'));
+      await view.click(view.q('reminders-ok'));
+      const component = view.fixture.componentInstance as unknown as { announcement(): string };
+      view.fixture.destroy();
+      await vi.advanceTimersByTimeAsync(200);
+      expect(component.announcement()).toBe('');
+    });
+
+    it('labels each list with its own heading', async () => {
+      const view = await both();
+      for (const [id, title] of [
+        ['missed', 'Manqués'],
+        ['rung', 'Sonnés'],
+      ]) {
+        const list = view.q(`reminders-${id}`)?.querySelector('ul');
+        const labelledBy = list?.getAttribute('aria-labelledby');
+        expect(labelledBy).toBe(`reminders-${id}-inst-1`);
+        expect(view.el.querySelector(`[id="${labelledBy}"]`)?.textContent?.trim()).toBe(title);
+      }
+    });
+
+    it('isolates the titles', async () => {
+      const view = await render({
+        prepare: async (repo) => {
+          const bad = await seed(repo, 'Broken');
+          repo.items = repo.items.map((r) => (r.id === bad.id ? { ...r, status: 'invalid' } : r));
+          deliver(repo, 'Rang', 16, true);
+          deliver(repo, 'Older', 14, false);
+        },
+      });
+      expect(Array.from(view.el.querySelectorAll('bdi'), (b) => b.textContent)).toEqual([
+        'Older',
+        'Rang',
+        'Broken',
+      ]);
+    });
+
+    it.each(['reminders-mark-all-rung', 'reminders-mark-all-missed'])(
+      'gives the focus back to %s when it fails',
+      async (id) => {
+        const view = await both();
+        view.repo.failNext(new DataError('busy', 'busy'));
+        await view.click(view.q(id));
+        expect(document.activeElement).toBe(view.q(id));
+      },
+    );
+
+    it('gives the focus back to the OK used when it fails', async () => {
+      const view = await both();
+      view.repo.failNext(new DataError('busy', 'busy'));
+      await view.click(view.all('reminders-ok')[2]);
+      expect(document.activeElement).toBe(view.all('reminders-ok')[2]);
+    });
+
+    it.each([false, true])(
+      'leaves the focus alone when the form opened meanwhile (closed again: %s)',
+      async (closed) => {
+        const view = await both();
+        const release = hold(view.repo);
+        await view.click(view.q('reminders-mark-all-missed'));
+        await view.click(view.q('reminders-new'));
+        if (closed) await view.click(view.q('reminder-back'));
+        const owner = closed ? view.q('reminders-new') : view.q('reminder-title');
+        owner?.focus();
+        release();
+        await view.settle();
+        expect(document.activeElement).toBe(owner);
+      },
+    );
+
+    it('keeps both sections and shows a message when marking all fails', async () => {
+      const view = await both();
+      view.repo.failNext(new DataError('busy', 'busy'));
+      await view.click(view.q('reminders-mark-all-missed'));
+      expect(view.q('reminders-action-error')).not.toBeNull();
+      expect(view.all('reminders-missed-item')).toHaveLength(2);
+      expect(view.all('reminders-rung-item')).toHaveLength(1);
+      expect(view.text('reminders-status')).toBe('');
+      expect(view.q<HTMLButtonElement>('reminders-mark-all-missed')?.disabled).toBe(false);
+    });
   });
 
   it('keeps the rung list and shows a message when marking fails', async () => {

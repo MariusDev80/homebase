@@ -48,27 +48,34 @@
       </button>
     </div>
 
-    @if (rung().length > 0) {
-      <section class="flex flex-col" data-testid="reminders-rung">
-        <div class="flex items-center gap-2">
-          <h4 class="m-0 min-w-0 flex-1 text-xs font-semibold">
-            {{ 'widgets.reminders.rung' | transloco }}
+    @for (section of deliverySections(); track section.id) {
+      <section class="flex flex-col" [attr.data-testid]="'reminders-' + section.id">
+        <div class="flex flex-wrap items-center gap-2">
+          <h4 class="m-0 flex-1 text-xs font-semibold" [id]="section.headingId">
+            {{ section.titleKey | transloco }}
           </h4>
           <button
             type="button"
             class="btn btn-invisible btn-compact"
-            data-testid="reminders-mark-all"
+            [attr.data-testid]="'reminders-mark-all-' + section.id"
+            [attr.aria-label]="section.markAllLabelKey | transloco"
             [disabled]="busy()"
-            (click)="markAllSeen()"
+            (keydown)="ignoreKeyRepeat($event)"
+            (click)="markAllSeen(section.rows, $event)"
           >
             {{ 'widgets.reminders.markAllSeen' | transloco }}
           </button>
         </div>
-        <ul class="m-0 list-none p-0">
-          @for (row of rung(); track row.delivery.reminderId + row.delivery.occurrenceKey) {
-            <li class="box-row flex items-center gap-2" data-testid="reminders-rung-item">
+        <ul class="m-0 list-none p-0" [attr.aria-labelledby]="section.headingId">
+          @for (row of section.rows; track row.delivery.reminderId + row.delivery.occurrenceKey) {
+            <li
+              class="box-row flex items-center gap-2"
+              [attr.data-testid]="'reminders-' + section.id + '-item'"
+            >
               <div class="min-w-0 flex-1">
-                <p class="m-0 truncate font-semibold">{{ row.delivery.title }}</p>
+                <p class="m-0 truncate font-semibold">
+                  <bdi>{{ row.delivery.title }}</bdi>
+                </p>
                 <p class="m-0 text-xs text-fg-muted tabular-nums">{{ row.when }}</p>
               </div>
               @if (row.delivery.skippedCount > 0) {
@@ -94,7 +101,8 @@
                 [attr.aria-label]="
                   'widgets.reminders.okOf' | transloco: { name: row.delivery.title }
                 "
-                (click)="markSeen(row.delivery)"
+                (keydown)="ignoreKeyRepeat($event)"
+                (click)="markSeen(row.delivery, $event)"
               >
                 {{ 'widgets.reminders.ok' | transloco }}
               </button>
@@ -184,7 +192,7 @@
             data-testid="reminders-invalid-item"
           >
             <span class="min-w-0 flex-1">
-              <span class="font-semibold">{{ r.title }}</span>
+              <bdi class="font-semibold">{{ r.title }}</bdi>
               : {{ 'widgets.reminders.invalid' | transloco }}
             </span>
             @if (confirmingInvalid() === r.id) {

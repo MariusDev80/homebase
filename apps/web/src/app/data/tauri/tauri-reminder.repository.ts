@@ -1,6 +1,6 @@
 import type { IdGenerator } from '../clock';
 import type { Reminder, ReminderDelivery, ReminderInput } from '../models';
-import type { MarkSeenTarget, ReminderRepository } from '../repositories';
+import type { DeliveryKey, MarkSeenTarget, ReminderRepository } from '../repositories';
 import { invokeCommand } from './invoke-command';
 
 /** Exact wire shape of ReminderInputDto: no extra field (deny_unknown_fields on the Rust side). */
@@ -44,10 +44,15 @@ export class TauriReminderRepository implements ReminderRepository {
   }
 
   markSeen(target: MarkSeenTarget): Promise<number> {
+    // Exact wire shape of MarkSeenDto and SeenKeyDto (deny_unknown_fields).
+    const key = ({ reminderId, occurrenceKey }: DeliveryKey): DeliveryKey => ({
+      reminderId,
+      occurrenceKey,
+    });
     const wire =
-      target.kind === 'all'
-        ? { kind: 'all' }
-        : { kind: 'one', reminderId: target.reminderId, occurrenceKey: target.occurrenceKey };
+      target.kind === 'many'
+        ? { kind: 'many', items: target.items.map(key) }
+        : { kind: 'one', ...key(target) };
     return invokeCommand<number>('reminder_mark_seen', { target: wire });
   }
 }

@@ -230,6 +230,8 @@ export interface ReminderDelivery {
   readonly seenAt: InstantIso | null;
   readonly alarm: boolean;
   readonly createdAt: InstantIso;
+  /** The ring was actually played for this delivery (spec reliable-reminders 3.2). */
+  readonly rang: boolean;
 }
 
 export type TimeSessionKind =

@@ -101,6 +101,7 @@ describe('deliveryLabel', () => {
       seenAt: null,
       alarm: false,
       createdAt: NOW,
+      rang: true,
       ...change,
     };
   }
@@ -109,25 +110,30 @@ describe('deliveryLabel', () => {
     expect(deliveryLabel(delivery({}), NOW, PARIS, fmt)).toBe('09:00');
   });
 
-  it('prefixes a missed delivery and shows the month', () => {
-    const label = deliveryLabel(
-      delivery({ outcome: 'missed', dueAt: '2026-11-09T08:00:00.000Z' }),
-      NOW,
-      PARIS,
-      fmt,
+  it('always writes the day of a missed delivery, even of today', () => {
+    expect(deliveryLabel(delivery({ rang: false }), NOW, PARIS, fmt)).toMatch(
+      /^Prévu : lun\.? 16 nov\.?, 09:00$/,
     );
-    expect(label).toMatch(/^manqué · lun\.? 9 nov\.?, 09:00$/);
-  });
-
-  it('shows the day and month of a late delivery', () => {
     expect(
       deliveryLabel(
-        delivery({ outcome: 'late', dueAt: '2026-11-14T08:00:00.000Z' }),
+        delivery({ outcome: 'missed', rang: false, dueAt: '2026-11-09T08:00:00.000Z' }),
         NOW,
         PARIS,
         fmt,
       ),
-    ).toMatch(/^sam\.? 14 nov\.?, 09:00$/);
+    ).toMatch(/^Prévu : lun\.? 9 nov\.?, 09:00$/);
+  });
+
+  it('writes the day of a rung delivery of another day, without prefix', () => {
+    expect(deliveryLabel(delivery({ dueAt: '2026-11-14T08:00:00.000Z' }), NOW, PARIS, fmt)).toMatch(
+      /^sam\.? 14 nov\.?, 09:00$/,
+    );
+  });
+
+  it('keeps the zone suffix on a missed delivery', () => {
+    expect(deliveryLabel(delivery({ rang: false }), NOW, 'America/New_York', fmt)).toMatch(
+      /^Prévu : lun\.? 16 nov\.?, 03:00 \(09:00 Paris\)$/,
+    );
   });
 });
 

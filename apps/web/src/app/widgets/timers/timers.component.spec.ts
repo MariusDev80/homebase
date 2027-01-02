@@ -1049,6 +1049,20 @@ describe('TimersComponent', () => {
       expect(t.text('timers-action-error')).toContain('Homebase est occupé');
     });
 
+    it('still shows an alarm that fell while muted, which did not ring', async () => {
+      const t = await render({
+        prepare: (_, reminders) =>
+          reminders.addDelivery({
+            reminderId: 'a',
+            title: 'Réveil',
+            alarm: true,
+            outcome: 'on_time',
+            rang: false,
+          }),
+      });
+      expect(t.all('timers-ring-name').map((n) => n.textContent?.trim())).toEqual(['Réveil']);
+    });
+
     it('rings for an unseen alarm delivery, not for a missed one or a plain reminder', async () => {
       const t = await render({
         prepare: (_, reminders) => {

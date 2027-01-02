@@ -70,7 +70,10 @@ export function upcomingLabel(
   return `${day} ${time}${suffix === '' ? '' : ` ${suffix}`}`;
 }
 
-/** Label of a delivery: "09:00" today, otherwise "lun. 16 nov., 09:00"; "manqué · …" when missed. */
+/**
+ * Label of a delivery. Rung: "09:00" today, otherwise "lun. 16 nov., 09:00". Missed (the ring was
+ * not played): "Prévu : lun. 16 nov., 09:00", the day always written.
+ */
 export function deliveryLabel(
   delivery: ReminderDelivery,
   now: InstantIso,
@@ -83,13 +86,12 @@ export function deliveryLabel(
     date: fmt.formatDate(date, 'weekday-day-month'),
     time,
   });
-  const when =
-    delivery.outcome === 'on_time' && date === toLocalDate(now, userZone) ? time : withDay;
+  const short =
+    delivery.rang && delivery.outcome === 'on_time' && date === toLocalDate(now, userZone);
+  const when = short ? time : withDay;
   const suffix = zoneSuffix(delivery.occurrenceKey, delivery.timeZone, userZone);
   const text = suffix === '' ? when : `${when} ${suffix}`;
-  return delivery.outcome === 'missed'
-    ? fmt.t(P + 'missedAt', { missed: fmt.t(P + 'missed'), text })
-    : text;
+  return delivery.rang ? text : fmt.t(P + 'plannedAt', { text });
 }
 
 function weekdayName(day: Weekday, fmt: LabelFormat): string {
